@@ -1,0 +1,29 @@
+<div class="thesis-workspace" data-workspace>
+  <aside class="chat-sidebar" aria-label="会话栏">
+    <div class="sidebar-top"><strong>博士论文 Agent</strong><button data-action="toggle-sidebar" title="收起会话栏" aria-label="收起会话栏">◀</button></div>
+    <button class="new-chat" data-action="new">＋ 新建聊天</button>
+    <nav class="chat-history" aria-label="历史会话" data-history></nav>
+    <div class="sidebar-bottom"><button data-action="library">文献库</button><button data-action="settings">设置</button></div>
+  </aside>
+  <div class="sidebar-grip" role="separator" aria-label="调整会话栏宽度" aria-orientation="vertical" tabindex="0" data-resize="sidebar"></div>
+  <main class="chat-main">
+    <header class="chat-header">
+      <button class="sidebar-show" data-action="toggle-sidebar" title="打开会话栏" aria-label="打开会话栏">☰</button>
+      <h1 data-title>新聊天</h1>
+      <button data-action="read-mode" data-read-button>展开阅读</button>
+    </header>
+    <div class="chat-scroll" data-scroll aria-label="聊天消息" tabindex="0"><div class="chat-messages" data-messages></div></div>
+    <div class="composer-area">
+      <button class="jump-latest" data-action="latest" hidden>↓ 回到最新</button>
+      <form class="chat-composer" data-composer>
+        <div class="composer-grip" data-resize="composer" role="separator" aria-label="调整输入区高度" tabindex="0"></div>
+        <div class="composer-quote" data-quote hidden><blockquote data-quote-text></blockquote><button type="button" data-action="unquote" aria-label="取消引用" title="取消引用">×</button></div>
+        <textarea data-question aria-label="输入问题" placeholder="输入问题…" title="Enter 发送，Shift＋Enter 换行" rows="1"></textarea>
+        <div class="composer-controls"><span data-notice role="status"></span><select data-model aria-label="选择 Agent 模型" title="选择后续任务的模型"></select><button class="send-icon" type="submit" data-send aria-label="发送" title="发送（Enter）"><span aria-hidden="true">↑</span></button></div>
+      </form>
+    </div>
+  </main>
+  <button data-action="quote" class="selection-quote" hidden>引用提问</button>
+  <dialog data-settings><h2>设置</h2><p>布局和默认模型保存在此浏览器。任务提交时固定所用模型。</p><button data-action="reset-layout">恢复默认布局</button><button data-action="close-dialog">关闭</button></dialog>
+  <dialog data-assets><h2>文献图表</h2><label>文献 <select data-asset-document></select></label><label>图表 <select data-asset-choice></select></label><div data-asset-content></div><button data-action="close-dialog">关闭</button></dialog>
+</div>

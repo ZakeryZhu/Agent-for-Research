@@ -1,0 +1,38 @@
+{
+  "connections": [
+    {
+      "id": "deepseek",
+      "name": "DeepSeek",
+      "provider": "deepseek",
+      "base_url": "https://api.deepseek.com"
+    },
+    {
+      "id": "siliconflow",
+      "name": "SiliconFlow",
+      "provider": "siliconflow",
+      "base_url": "https://api.siliconflow.cn/v1"
+    }
+  ],
+  "roles": {
+    "main": {
+      "connection": "deepseek",
+      "model": "deepseek-flash"
+    },
+    "memory": {
+      "connection": "deepseek",
+      "model": "deepseek-flash"
+    },
+    "expansion": {
+      "connection": "deepseek",
+      "model": "deepseek-flash"
+    },
+    "rerank": {
+      "connection": "siliconflow",
+      "model": "Qwen/Qwen3-VL-Reranker-8B"
+    },
+    "embedding": {
+      "connection": "siliconflow",
+      "model": "BAAI/bge-m3"
+    }
+  }
+}

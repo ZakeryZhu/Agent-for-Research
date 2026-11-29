@@ -1,0 +1,20 @@
+{
+  "manifest_version": 2,
+  "name": "Agent for Research",
+  "version": "0.3.34",
+  "description": "本地科研 Agent：文献自动同步、连续聊天与来源定位。另需 Windows 或 Apple Silicon Mac 本地运行组件。",
+  "applications": {
+    "zotero": {
+      "id": "research-agent@zra.local",
+      "update_url": "https://updates.zra.invalid/updates.json",
+      "strict_min_version": "10.0",
+      "strict_max_version": "10.0.*"
+    }
+  },
+  "icons": {
+    "32": "icons/agent-32.png",
+    "64": "icons/agent-64.png",
+    "96": "icons/agent-96.png",
+    "128": "icons/agent-128.png"
+  }
+}

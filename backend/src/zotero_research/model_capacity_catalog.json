@@ -1,0 +1,896 @@
+{
+  "schema_version": 1,
+  "revision": "2026-11-29.1",
+  "verified_on": "2026-11-28",
+  "policy": "Manufacturer official specifications, shared across hosting platforms by explicit model ID/alias. Existing user/provider values take precedence. Unknown fields stay null. K/M-only publications use labelled conservative decimal budgets; conditional limits are recorded separately.",
+  "models": [
+    {
+      "platform": "OpenAI",
+      "model": "gpt-6.2-astra",
+      "base_urls": [
+        "https://api.openai.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "published_context": "1050000",
+      "published_output": "128000",
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-6.2-astra"
+      ],
+      "note": "",
+      "aliases": [
+        "openai/gpt-6.2-astra"
+      ]
+    },
+    {
+      "platform": "OpenAI",
+      "model": "gpt-6.2-sol",
+      "base_urls": [
+        "https://api.openai.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "published_context": "1050000",
+      "published_output": "128000",
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-6.2-sol"
+      ],
+      "note": "",
+      "aliases": [
+        "openai/gpt-6.2-sol"
+      ]
+    },
+    {
+      "platform": "OpenAI",
+      "model": "gpt-6.1-terra",
+      "base_urls": [
+        "https://api.openai.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "published_context": "1050000",
+      "published_output": "128000",
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-6.1-terra"
+      ],
+      "note": "",
+      "aliases": [
+        "openai/gpt-6.1-terra"
+      ]
+    },
+    {
+      "platform": "OpenAI",
+      "model": "gpt-6-luna",
+      "base_urls": [
+        "https://api.openai.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1050000,
+      "max_output_tokens": 128000,
+      "published_context": "1050000",
+      "published_output": "128000",
+      "source_urls": [
+        "https://developers.openai.com/api/docs/models/gpt-6-luna"
+      ],
+      "note": "",
+      "aliases": [
+        "openai/gpt-6-luna"
+      ]
+    },
+    {
+      "platform": "DeepSeek",
+      "model": "deepseek-flash",
+      "base_urls": [
+        "https://api.deepseek.com",
+        "https://api.deepseek.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 393216,
+      "published_context": "1048576",
+      "published_output": "393216",
+      "source_urls": [
+        "https://api-docs.deepseek.com/api/list-models/",
+        "https://api-docs.deepseek.com/quick_start/pricing/"
+      ],
+      "note": "",
+      "aliases": [
+        "deepseek-ai/DeepSeek-V4.1-Flash",
+        "deepseek-ai/DeepSeek-V4.1-Flash-1017"
+      ]
+    },
+    {
+      "platform": "DeepSeek",
+      "model": "deepseek-v4-pro",
+      "base_urls": [
+        "https://api.deepseek.com",
+        "https://api.deepseek.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 393216,
+      "published_context": "1048576",
+      "published_output": "393216",
+      "source_urls": [
+        "https://api-docs.deepseek.com/api/list-models/",
+        "https://api-docs.deepseek.com/quick_start/pricing/"
+      ],
+      "note": "",
+      "aliases": [
+        "deepseek-ai/DeepSeek-V4-Pro",
+        "Pro/deepseek-ai/DeepSeek-V4-Pro"
+      ]
+    },
+    {
+      "platform": "DeepSeek",
+      "model": "deepseek-v4-flash",
+      "base_urls": [
+        "https://api.deepseek.com",
+        "https://api.deepseek.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 393216,
+      "published_context": "1048576",
+      "published_output": "393216",
+      "source_urls": [
+        "https://api-docs.deepseek.com/quick_start/pricing/",
+        "https://api-docs.deepseek.com/api/list-models/"
+      ],
+      "note": "兼容旧名称，官方现路由到 DeepSeek-V4.1-Flash-1017；不是旧模型本身的规格。"
+    },
+    {
+      "platform": "DeepSeek",
+      "model": "deepseek-v4-flash-vision-exp",
+      "base_urls": [
+        "https://api.deepseek.com",
+        "https://api.deepseek.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 393216,
+      "published_context": "1048576",
+      "published_output": "393216",
+      "source_urls": [
+        "https://api-docs.deepseek.com/quick_start/pricing/",
+        "https://api-docs.deepseek.com/api/list-models/"
+      ],
+      "note": "兼容旧名称，官方现路由到 DeepSeek-V4.1-Flash-1017；不是旧模型本身的规格。"
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-fable-5-2",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-fable-5-2"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-opus-5-5",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-opus-5-5"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-sonnet-5-5",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-sonnet-5-5"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-haiku-5-5",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-haiku-5-5"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-opus-4-6",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-opus-4-6"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-sonnet-4-6",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-sonnet-4-6"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-opus-4-5",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 200000,
+      "max_output_tokens": 64000,
+      "published_context": "200K",
+      "published_output": "64K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-opus-4-5"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-sonnet-4-5",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 200000,
+      "max_output_tokens": 64000,
+      "published_context": "200K",
+      "published_output": "64K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-sonnet-4-5"
+      ]
+    },
+    {
+      "platform": "Anthropic",
+      "model": "claude-haiku-4-5",
+      "base_urls": [
+        "https://api.anthropic.com/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 200000,
+      "max_output_tokens": 64000,
+      "published_context": "200K",
+      "published_output": "64K",
+      "source_urls": [
+        "https://platform.claude.com/docs/en/models/overview"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。 容量资料可用于同型号的兼容接口；原生 Messages 协议支持是另一项功能。",
+      "aliases": [
+        "anthropic/claude-haiku-4-5"
+      ]
+    },
+    {
+      "platform": "Google",
+      "model": "gemini-4-neon",
+      "base_urls": [
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "published_context": "1048576",
+      "published_output": "65,536（普通同步）；1,048,576（long decode）",
+      "source_urls": [
+        "https://aistudio.google.com/docs/models/gemini-4-neon"
+      ],
+      "note": "采用普通同步接口上限；long decode 需要额外接口能力，未自动启用。",
+      "conditional_output_limits": [
+        {
+          "condition": "long decode",
+          "tokens": 1048576
+        }
+      ],
+      "aliases": [
+        "google/gemini-4-neon"
+      ]
+    },
+    {
+      "platform": "Google",
+      "model": "gemini-4-hydrogen",
+      "base_urls": [
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "published_context": "1048576",
+      "published_output": "65,536（普通同步）；1,048,576（long decode）",
+      "source_urls": [
+        "https://aistudio.google.com/docs/models/gemini-4-hydrogen"
+      ],
+      "note": "采用普通同步接口上限；long decode 需要额外接口能力，未自动启用。",
+      "conditional_output_limits": [
+        {
+          "condition": "long decode",
+          "tokens": 1048576
+        }
+      ],
+      "aliases": [
+        "google/gemini-4-hydrogen"
+      ]
+    },
+    {
+      "platform": "Google",
+      "model": "gemini-4-argon",
+      "base_urls": [
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "published_context": "1048576",
+      "published_output": "65,536（普通同步）；1,048,576（long decode）",
+      "source_urls": [
+        "https://aistudio.google.com/docs/models/gemini-4-argon"
+      ],
+      "note": "采用普通同步接口上限；long decode 需要额外接口能力，未自动启用。",
+      "conditional_output_limits": [
+        {
+          "condition": "long decode",
+          "tokens": 1048576
+        }
+      ],
+      "aliases": [
+        "google/gemini-4-argon"
+      ]
+    },
+    {
+      "platform": "Google",
+      "model": "gemini-4-carbon",
+      "base_urls": [
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "published_context": "1048576",
+      "published_output": "65,536（普通同步）；1,048,576（long decode）",
+      "source_urls": [
+        "https://aistudio.google.com/docs/models/gemini-4-carbon"
+      ],
+      "note": "采用普通同步接口上限；long decode 需要额外接口能力，未自动启用。",
+      "conditional_output_limits": [
+        {
+          "condition": "long decode",
+          "tokens": 1048576
+        }
+      ],
+      "aliases": [
+        "google/gemini-4-carbon"
+      ]
+    },
+    {
+      "platform": "Google",
+      "model": "gemini-3.8-flash",
+      "base_urls": [
+        "https://generativelanguage.googleapis.com/v1beta/openai"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1048576,
+      "max_output_tokens": 65536,
+      "published_context": "输入上限 1,048,576",
+      "published_output": "65536",
+      "source_urls": [
+        "https://aistudio.google.com/docs/models/gemini-3.8-flash"
+      ],
+      "note": "来源分别公布输入与输出上限；采用输入上限作为较保守的合计预算，不相加冒充统一窗口。",
+      "aliases": [
+        "google/gemini-3.8-flash"
+      ]
+    },
+    {
+      "platform": "Z.ai",
+      "model": "glm-5.3",
+      "base_urls": [
+        "https://api.z.ai/api/paas/v4",
+        "https://api.z.ai/api/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://docs.z.ai/guides/llm/glm-5.3"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。",
+      "aliases": [
+        "zai-org/GLM-5.3",
+        "Pro/zai-org/GLM-5.3",
+        "z-ai/glm-5.3"
+      ]
+    },
+    {
+      "platform": "Z.ai",
+      "model": "glm-5.2",
+      "base_urls": [
+        "https://api.z.ai/api/paas/v4",
+        "https://api.z.ai/api/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://docs.z.ai/guides/llm/glm-5.2"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。",
+      "aliases": [
+        "zai-org/GLM-5.2",
+        "Pro/zai-org/GLM-5.2",
+        "z-ai/glm-5.2"
+      ]
+    },
+    {
+      "platform": "Z.ai",
+      "model": "glm-5.1",
+      "base_urls": [
+        "https://api.z.ai/api/paas/v4",
+        "https://api.z.ai/api/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 200000,
+      "max_output_tokens": 128000,
+      "published_context": "200K",
+      "published_output": "128K",
+      "source_urls": [
+        "https://docs.z.ai/guides/llm/glm-5.1"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。",
+      "aliases": [
+        "zai-org/GLM-5.1",
+        "Pro/zai-org/GLM-5.1",
+        "z-ai/glm-5.1"
+      ]
+    },
+    {
+      "platform": "Z.ai",
+      "model": "glm-5.3-flash",
+      "base_urls": [
+        "https://api.z.ai/api/paas/v4",
+        "https://api.z.ai/api/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。",
+      "aliases": [
+        "zai-org/GLM-5.3-Flash",
+        "Pro/zai-org/GLM-5.3-Flash",
+        "z-ai/glm-5.3-flash"
+      ]
+    },
+    {
+      "platform": "Z.ai",
+      "model": "glm-5.3-flashx",
+      "base_urls": [
+        "https://api.z.ai/api/paas/v4",
+        "https://api.z.ai/api/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://docs.z.ai/guides/vlm/glm-5.3-flash"
+      ],
+      "note": "官方仅以 K/M 标注；内置运行预算按十进制取整作为保守下界，并非宣称精确的二进制上限。",
+      "aliases": [
+        "zai-org/GLM-5.3-FlashX",
+        "Pro/zai-org/GLM-5.3-FlashX",
+        "z-ai/glm-5.3-flashx"
+      ]
+    },
+    {
+      "platform": "Z.ai Coding Plan",
+      "model": "glm-5.4",
+      "base_urls": [
+        "https://api.z.ai/api/coding/paas/v4"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 128000,
+      "published_context": "1M",
+      "published_output": "128K",
+      "source_urls": [
+        "https://docs.z.ai/guides/llm/glm-5.4"
+      ],
+      "note": "官网标注 1M / 128K，按十进制保守预算；当前仅 Coding Plan 可用，普通 Model API 尚待开放。容量收录不代表接口已可调用。",
+      "aliases": [
+        "zai-org/GLM-5.4",
+        "z-ai/glm-5.4"
+      ]
+    },
+    {
+      "platform": "Alibaba Cloud",
+      "model": "qwen3.8-flash",
+      "base_urls": [
+        "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "published_context": "1000000",
+      "published_output": "131072",
+      "source_urls": [
+        "https://help.aliyun.com/zh/model-studio/qwen3-8-flash"
+      ],
+      "note": "依据千问厂商百炼官方规格；最大输入与思维链另有限制。",
+      "aliases": [
+        "Qwen/Qwen3.8-Flash"
+      ]
+    },
+    {
+      "platform": "Alibaba Cloud",
+      "model": "qwen3.8-max",
+      "base_urls": [
+        "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "published_context": "1000000",
+      "published_output": "131072",
+      "source_urls": [
+        "https://help.aliyun.com/zh/model-studio/qwen3-8-max"
+      ],
+      "note": "依据千问厂商百炼官方规格；最大输入与思维链另有限制。",
+      "aliases": [
+        "Qwen/Qwen3.8-Max"
+      ]
+    },
+    {
+      "platform": "Alibaba Cloud",
+      "model": "qwen3.7-plus",
+      "base_urls": [
+        "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "published_context": "1000000",
+      "published_output": "131072",
+      "source_urls": [
+        "https://help.aliyun.com/zh/model-studio/qwen3-7-plus"
+      ],
+      "note": "依据千问厂商百炼官方规格；最大输入与思维链另有限制。",
+      "aliases": [
+        "Qwen/Qwen3.7-Plus"
+      ]
+    },
+    {
+      "platform": "Alibaba Cloud",
+      "model": "qwen4-max",
+      "base_urls": [
+        "https://dashscope.aliyuncs.com/compatible-mode/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 131072,
+      "published_context": "1000000",
+      "published_output": "131,072（非思考）；262,144（思考+输出）",
+      "source_urls": [
+        "https://help.aliyun.com/zh/model-studio/qwen4-max"
+      ],
+      "note": "采用两种模式均不超出的输出能力下界；思考模式更高上限仅记录，不修改现有推理设置。",
+      "conditional_output_limits": [
+        {
+          "condition": "thinking enabled, reasoning + answer",
+          "tokens": 262144
+        }
+      ],
+      "aliases": [
+        "Qwen/Qwen4-Max"
+      ]
+    },
+    {
+      "platform": "Kimi",
+      "model": "kimi-k3",
+      "base_urls": [
+        "https://api.moonshot.cn/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 1048576,
+      "published_context": "1M",
+      "published_output": "1048576",
+      "source_urls": [
+        "https://platform.kimi.com/docs/api/models-overview",
+        "https://platform.kimi.com/docs/api/chat"
+      ],
+      "note": "官方上下文仅写 1M，运行预算取 1,000,000；输出字段最高可设 1,048,576，服务端会按剩余窗口缩减本次生成长度；默认生成上限 131,072。",
+      "aliases": [
+        "moonshotai/Kimi-K3",
+        "moonshotai/kimi-k3"
+      ]
+    },
+    {
+      "platform": "Kimi",
+      "model": "kimi-k3.1-pro",
+      "base_urls": [
+        "https://api.moonshot.cn/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 1048576,
+      "published_context": "1M",
+      "published_output": "1048576",
+      "source_urls": [
+        "https://platform.kimi.com/docs/api/models-overview",
+        "https://platform.kimi.com/docs/api/chat"
+      ],
+      "note": "官方上下文仅写 1M，运行预算取 1,000,000；输出字段最高可设 1,048,576，服务端会按剩余窗口缩减本次生成长度；默认生成上限 131,072。",
+      "aliases": [
+        "moonshotai/Kimi-K3.1-pro",
+        "moonshotai/kimi-k3.1-pro"
+      ]
+    },
+    {
+      "platform": "Kimi",
+      "model": "kimi-k3.1-pro-highspeed",
+      "base_urls": [
+        "https://api.moonshot.cn/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 1048576,
+      "published_context": "1M",
+      "published_output": "1048576",
+      "source_urls": [
+        "https://platform.kimi.com/docs/api/models-overview",
+        "https://platform.kimi.com/docs/api/chat"
+      ],
+      "note": "官方上下文仅写 1M，运行预算取 1,000,000；输出字段最高可设 1,048,576，服务端会按剩余窗口缩减本次生成长度；默认生成上限 131,072。",
+      "aliases": [
+        "moonshotai/Kimi-K3.1-pro-highspeed",
+        "moonshotai/kimi-k3.1-pro-highspeed"
+      ]
+    },
+    {
+      "platform": "Kimi",
+      "model": "kimi-k2.7-code",
+      "base_urls": [
+        "https://api.moonshot.cn/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 256000,
+      "max_output_tokens": null,
+      "published_context": "256K",
+      "published_output": "未公开",
+      "source_urls": [
+        "https://platform.kimi.com/docs/api/models-overview"
+      ],
+      "note": "上下文预算按十进制保守取整；此来源未给出这些型号的输出上限，留空。",
+      "aliases": [
+        "moonshotai/Kimi-K2.7-Code",
+        "moonshotai/kimi-k2.7-code"
+      ]
+    },
+    {
+      "platform": "Kimi",
+      "model": "kimi-k2.7-code-highspeed",
+      "base_urls": [
+        "https://api.moonshot.cn/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 256000,
+      "max_output_tokens": null,
+      "published_context": "256K",
+      "published_output": "未公开",
+      "source_urls": [
+        "https://platform.kimi.com/docs/api/models-overview"
+      ],
+      "note": "上下文预算按十进制保守取整；此来源未给出这些型号的输出上限，留空。",
+      "aliases": [
+        "moonshotai/Kimi-K2.7-Code-highspeed",
+        "moonshotai/kimi-k2.7-code-highspeed"
+      ]
+    },
+    {
+      "platform": "Kimi",
+      "model": "kimi-k2.6",
+      "base_urls": [
+        "https://api.moonshot.cn/v1"
+      ],
+      "verified_on": "2026-11-29",
+      "auto_apply": true,
+      "context_window": 262144,
+      "max_output_tokens": 262144,
+      "published_context": "256 × 1024",
+      "published_output": "256 × 1024 − prompt_tokens",
+      "source_urls": [
+        "https://platform.kimi.com/docs/api/models-overview",
+        "https://www.kimi.com/help/kimi-api/api-troubleshooting"
+      ],
+      "note": "输入与输出共用 262,144 Token；本字段记录输出能力上界，单次实际输出上限为 262,144 减去输入 Token 数。原有每次请求输出预留不变。",
+      "aliases": [
+        "moonshotai/Kimi-K2.6",
+        "moonshotai/kimi-k2.6",
+        "Pro/moonshotai/Kimi-K2.6"
+      ],
+      "conditional_output_limits": [
+        {
+          "condition": "输入与输出共享上下文窗口",
+          "formula": "262144 - prompt_tokens"
+        }
+      ]
+    },
+    {
+      "platform": "MiniMax",
+      "model": "MiniMax-M3.1-Flash",
+      "base_urls": [
+        "https://api.minimax.cn/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 524288,
+      "published_context": "1000000",
+      "published_output": "524288",
+      "source_urls": [
+        "https://platform.minimax.cn/docs/api-reference/text-openai-api",
+        "https://platform.minimax.cn/docs/api-reference/text-chat-openai"
+      ],
+      "note": "max_completion_tokens 的平台上限是 524,288，推荐值 131,072；不是把推荐值当成最大值。",
+      "aliases": [
+        "MiniMaxAI/MiniMax-M3.1-Flash",
+        "minimax/minimax-m3.1-flash"
+      ]
+    },
+    {
+      "platform": "MiniMax",
+      "model": "MiniMax-M3",
+      "base_urls": [
+        "https://api.minimax.cn/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 1000000,
+      "max_output_tokens": 524288,
+      "published_context": "1000000",
+      "published_output": "524288",
+      "source_urls": [
+        "https://platform.minimax.cn/docs/api-reference/text-openai-api",
+        "https://platform.minimax.cn/docs/api-reference/text-chat-openai"
+      ],
+      "note": "max_completion_tokens 的平台上限是 524,288，推荐值 131,072；不是把推荐值当成最大值。",
+      "aliases": [
+        "MiniMaxAI/MiniMax-M3",
+        "minimax/minimax-m3"
+      ]
+    },
+    {
+      "platform": "xAI",
+      "model": "grok-4.7",
+      "base_urls": [
+        "https://api.x.ai/v1"
+      ],
+      "verified_on": "2026-11-28",
+      "auto_apply": true,
+      "context_window": 500000,
+      "max_output_tokens": null,
+      "published_context": "500k",
+      "published_output": "未公开",
+      "source_urls": [
+        "https://docs.x.ai/developers/models/grok-4.7"
+      ],
+      "note": "上下文预算按十进制取整；当前官方型号页面未列输出上限，留空。"
+    }
+  ]
+}

@@ -1,0 +1,42 @@
+[
+  {
+    "file": "licenses-upstream/docling-2.142.1/LICENSE",
+    "source": "https://raw.githubusercontent.com/docling-project/docling/v2.142.1/LICENSE",
+    "sha256": "edb765d1e3e60d0c7a7d5fba5f2bb2c3c29f7465cecb5c22cf1185c884954e4c"
+  },
+  {
+    "file": "licenses-upstream/flatbuffers-25.12.19/LICENSE",
+    "source": "https://raw.githubusercontent.com/google/flatbuffers/v25.12.19/LICENSE",
+    "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+  },
+  {
+    "file": "licenses-upstream/latex2mathml-3.81.1/LICENSE",
+    "source": "https://raw.githubusercontent.com/roniemartinez/latex2mathml/3.81.1/LICENSE",
+    "sha256": "4ac1e1da07f6b343d54191c5e1716840534e08591b3f9eaec90d6800cdc47543"
+  },
+  {
+    "file": "licenses-upstream/llama-index-instrumentation-0.6.0/LICENSE",
+    "source": "https://raw.githubusercontent.com/run-llama/llama_index/40d4f79eb9d8f68430692d0cc156483ca2d7f4f6/LICENSE",
+    "sha256": "24f40b5190fdacabc24ddbb5f76364d15e4f030925220ea300d8a2dd4993c8cb"
+  },
+  {
+    "file": "licenses-upstream/llama-index-workflows-2.26.1/LICENSE",
+    "source": "https://raw.githubusercontent.com/run-llama/workflows-py/6a612d9414971f579b4af7281332ef6d339080bc/LICENSE",
+    "sha256": "eee49dd9048ea8fa9b42ec70e9fb252e6369b1c931d24af42c892e59dbce983b"
+  },
+  {
+    "file": "licenses-upstream/sqlite-vec-0.1.9/LICENSE-MIT",
+    "source": "https://raw.githubusercontent.com/asg017/sqlite-vec/v0.1.9/LICENSE-MIT",
+    "sha256": "6ce72bbe12d975bd5286e5ab0a064c069693300c47bccbc57bec18485f1621ea"
+  },
+  {
+    "file": "licenses-upstream/sqlite-vec-0.1.9/LICENSE-APACHE",
+    "source": "https://raw.githubusercontent.com/asg017/sqlite-vec/v0.1.9/LICENSE-APACHE",
+    "sha256": "a38070a94d4afd9cd710e3ce67bd1de78097cfe1784c1f0109ac95d3c196bfdc"
+  },
+  {
+    "file": "licenses-upstream/tokenizers-0.23.3/LICENSE",
+    "source": "https://pypi.org/project/tokenizers/0.23.3/#files",
+    "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+  }
+]
