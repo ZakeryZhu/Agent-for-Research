@@ -68,7 +68,7 @@ var ZRA={
     this.toolbarHandler=({doc,append})=>{if(!this.destroyed)append(this.readerEntry(doc));};
     Zotero.Reader.registerEventListener('renderToolbar',this.toolbarHandler,pluginID);
     this.repairReaderEntries();
-    if(this.getPref('launchConsent',false))this.connect(true).catch(e=>this.error(e));
+    if(this.getPref('launchConsent',true))this.connect(true).catch(e=>{if(!this.destroyed)this.error(e);});
   },
   attach(win){
     if(this.destroyed)return;
@@ -111,24 +111,58 @@ var ZRA={
   show(win){if(this.destroyed)return;this.attach(win);const a=this.attached.get(win);if(a){a.pane.parentNode.classList.add('zra-panel-open');a.pane.hidden=false;a.splitter.hidden=false;const view=this.views.get(win);view?.render();view?.resizeInput();view?.positionFeed();this.updateIndexStatus().catch(e=>this.error(e));}},
   hide(win){const a=this.attached.get(win);if(a){a.pane.hidden=true;a.splitter.hidden=true;a.pane.parentNode.classList.remove('zra-panel-open');}else win.close();},
   async openSettings(){Zotero.Utilities.Internal.openPreferences(this.pane);},
-  async connect(launch=false){
-    if(this.destroyed)return false;
-    const read=async name=>JSON.parse(await IOUtils.readUTF8(this.homeFile(name)));
+  runtimeStatus(message){
+    if(this.destroyed || this.runtimeNotice===message)return;
+    this.notice=this.runtimeNotice=message;
+    if(this.runtimeFeedback?.isConnected)this.runtimeFeedback.textContent=message;
+    this.refreshStatus();
+  },
+  async probeBackend(){
+    const endpoint=await IOUtils.readJSON(this.homeFile('endpoint.json'));
+    const pairing=await IOUtils.readJSON(this.homeFile('pairing.json'));
+    if(endpoint.service!=='zotero-research-agent'||endpoint.protocol!==1||pairing.protocol!==1||typeof pairing.token!=='string'||!Number.isInteger(endpoint.port)||endpoint.port<1||endpoint.port>65535)throw Error('本地组件发现记录无效。');
+    const base='http://127.0.0.1:'+endpoint.port;
+    const win=Zotero.getMainWindow(),controller=new win.AbortController();
+    const timer=win.setTimeout(()=>controller.abort(),3500);
     try{
-      const endpoint=await read('endpoint.json'),pairing=await read('pairing.json');
-      if(endpoint.service!=='zotero-research-agent'||endpoint.protocol!==1||pairing.protocol!==1||!Number.isInteger(endpoint.port)||endpoint.port<1||endpoint.port>65535)throw new Error('本地组件协议不兼容，请安装匹配版本。');
-      this.base='http://127.0.0.1:'+endpoint.port;this.token=pairing.token;
-      const health=await this.api('/v1/health');if(health.service!=='zotero-research-agent'||health.protocol!==1)throw new Error('该端口不是匹配的Agent for Research后端。');
-      if(!health.capabilities?.includes('model_discovery_v1')){const mismatch=new Error('当前本地运行组件不支持自定义模型连接，请更新至 0.3.0 或更新的匹配版本后重连。');mismatch.code='unsupported_backend';throw mismatch;}
-      this.notice='本地组件已连接';this.uiError='';
-    }catch(e){
-      if(this.destroyed)return false;
-      if(e.code==='unsupported_backend')throw e;
-      if(launch&&this.getPref('launchConsent',false)){
-        await this.launchVerified();
-        for(let i=0;i<30;i++){await new Promise(r=>Zotero.getMainWindow().setTimeout(r,500));try{return await this.connect(false);}catch(retry){if(retry.code==='unsupported_backend')throw retry;}}
+      const response=await win.fetch(base+'/v1/health',{headers:{Authorization:'Bearer '+pairing.token},signal:controller.signal});
+      if(!response.ok)throw Error('本地组件连接失败。');
+      const health=await response.json();
+      if(health.service!=='zotero-research-agent'||health.protocol!==1||!health.capabilities?.includes('model_discovery_v1')){
+        const mismatch=Error('本地运行组件不兼容，请结束当前任务并更新运行组件。');mismatch.code='unsupported_backend';throw mismatch;
       }
-      throw new Error(Zotero.isMac?'本地运行组件未连接。请先打开“Agent for Research.app”，然后在 Agent for Research 设置中启动／重连。':'本地运行组件未连接。请先解压运行组件并运行“安装并启动.exe”，然后在 Agent for Research 设置中启动／重连。');
+      this.base=base;this.token=pairing.token;
+    }finally{win.clearTimeout(timer);}
+  },
+  connect(launch=false){
+    if(!this.connectionTask)this.connectionTask=this.connectBackend(launch).finally(()=>{this.connectionTask=null;});
+    return this.connectionTask;
+  },
+  async connectBackend(launch){
+    if(this.destroyed)return false;
+    try{
+      try{await this.probeBackend();}
+      catch(first){
+        if(this.destroyed)return false;
+        if(first.code==='unsupported_backend' || !launch)throw first;
+        this.uiError='';
+        await ZRARuntime.start(this);
+        const deadline=Date.now()+60000;
+        for(;;){
+          if(this.destroyed)return false;
+          try{await this.probeBackend();break;}
+          catch(e){
+            if(e.code==='unsupported_backend')throw e;
+            if(Date.now()>=deadline)throw Error('运行组件已安装，等待后台连接超时。请在设置中点击“重试连接”。');
+            await Zotero.Promise.delay(500);
+          }
+        }
+      }
+      this.runtimeStatus('本地组件已连接');this.runtimeNotice='';this.uiError='';
+    }catch(e){
+      this.runtimeNotice='';
+      if(this.runtimeFeedback?.isConnected)this.runtimeFeedback.textContent=e.message;
+      throw e;
     }
     if(this.destroyed)return false;
     await this.heartbeat();if(this.destroyed)return false;
@@ -166,18 +200,6 @@ var ZRA={
     const auth=await this.api(this.path('/authorization'));
     const same=auth?.rules?.length===rules.length && rules.every(r=>auth.rules.some(a=>a.library_id===r.library_id&&!a.collection_key));
     return same?auth:await this.api(this.path('/authorization'),'PUT',{rules,cloud_consent:true});
-  },
-  async launchVerified(){
-    const manifest=JSON.parse(await IOUtils.readUTF8(this.homeFile('installation.json')));
-    const validLauncher=typeof manifest.launcher==='string' && (Zotero.isMac?manifest.launcher.startsWith('/') && manifest.launcher.endsWith('.app/Contents/MacOS/zra-launcher'):manifest.launcher.endsWith('启动科研助手.exe'));
-    if(manifest.service!=='zotero-research-agent'||manifest.protocol!==1||!validLauncher)throw new Error('运行组件安装记录无效。');
-    const file=Zotero.File.pathToFile(manifest.launcher);
-    const bytes=await IOUtils.read(file.path);
-    const hasher=Components.classes['@mozilla.org/security/hash;1'].createInstance(Components.interfaces.nsICryptoHash);
-    hasher.init(hasher.SHA256);hasher.update(bytes,bytes.length);
-    const hash=Array.from(hasher.finish(false),c=>c.charCodeAt(0).toString(16).padStart(2,'0')).join('');
-    if(hash!==manifest.sha256)throw new Error('运行组件校验失败，请重新安装匹配版本。');
-    const process=Components.classes['@mozilla.org/process/util;1'].createInstance(Components.interfaces.nsIProcess);process.init(file);process.runwAsync([],0);
   },
   path(p){return '/v1/'+this.namespace+p;},
   async api(path,method='GET',body,signal){
@@ -984,15 +1006,21 @@ var ZRA={
   },
   async renderSettings(win,root){
     if(!root)return;root.className='zra-settings';root.replaceChildren();const doc=win.document;
-    const feedback=this.el(doc,'p',this.notice||'请先启动本地运行组件、配置云端模型并授权收藏。扫描件需要 OCR 资源。','zra-feedback');feedback.setAttribute('role','status');root.append(feedback);
+    const feedback=this.el(doc,'p',this.notice||'运行组件会自动准备。连接后可配置模型。','zra-feedback');feedback.setAttribute('role','status');root.append(feedback);
+    this.runtimeFeedback=feedback;
     const action=(label,fn)=>this.button(doc,label,async()=>{try{await fn();}catch(e){feedback.textContent=e.message;}});
-    root.append(action('授权启动／重连',async()=>{
-      if(!this.getPref('launchConsent',false)){if(!Services.prompt.confirm(win,'本地运行组件','允许Agent for Research启动已安装并通过文件校验的独立本地组件？只监听本机，不会启动原 Agent。'))return;this.setPref('launchConsent',true);}
-      await this.connect(true);await this.renderSettings(win,root);
+    root.append(action('重试连接',async()=>{
+      this.setPref('launchConsent',true);
+      await this.connect(true);
+      if(root.contains(feedback))await this.renderSettings(win,root);
     }));
     const locations=this.el(doc,'details',undefined,'zra-settings-section zra-locations');locations.append(this.el(doc,'summary','本地运行组件与数据位置'),this.el(doc,'p','数据位置：'+this.home,'zra-location'));
     try{const installed=JSON.parse(await IOUtils.readUTF8(this.homeFile('installation.json')));locations.append(this.el(doc,'p','运行组件：'+installed.launcher,'zra-location'));}catch{locations.append(this.el(doc,'p','运行组件尚未登记安装位置。','zra-location'));}
-    if(!this.base||!this.settings)return;
+    if(!this.base||!this.settings){
+      root.append(locations);
+      this.connectionTask?.then(()=>{if(!this.destroyed&&root.isConnected&&root.contains(feedback)&&this.settings)return this.renderSettings(win,root);}).catch(()=>{});
+      return;
+    }
     if(this.settings.credential_store_error){const warning=this.el(doc,'p',this.settings.credential_store_error,'zra-feedback');warning.setAttribute('role','alert');root.append(warning);}
     await this.renderModelSettings(win,root,feedback,action);
     const onlineSection=this.el(doc,'details',undefined,'zra-settings-section zra-online-settings');
@@ -1104,6 +1132,7 @@ var ZRA={
     if(this.destroyPromise)return this.destroyPromise;
     const expanded=this.expanded;
     this.destroyed=true;
+    ZRARuntime.cancel();this.runtimeFeedback=null;
     const lifecycleWin=Zotero.getMainWindow();
     this.cleanupStep(()=>ZRAShots.cancel?.());
     for(const name of ['heartbeatTimer','statusTimer']){if(this[name])this.cleanupStep(()=>lifecycleWin?.clearInterval(this[name]));this[name]=null;}

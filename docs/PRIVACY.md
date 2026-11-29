@@ -1,27 +1,31 @@
-# 隐私与数据流
+# Privacy and data flow
 
-Zotero 原文和元数据经本地 JavaScript API 读取。插件不直接写 Zotero 内部数据库，不修改文献正文，不把聊天写入 Zotero 同步笔记。连接后自动同步 Zotero 用户文库和群组文库中的 PDF 元数据；有可读取本地 PDF 的附件自动进入解析、OCR 和向量化队列。缺失、外系统路径或异常附件跳过，不自动下载。删除或移出文库的附件从新检索中排除，历史记录保留。可独立暂停本地解析/OCR 或向量化；提问仍可选择当前文献、当前收藏、收藏及子收藏或全部文献。
+Agent for Research reads metadata and attachments through Zotero's local JavaScript API. On connection it syncs PDF metadata from personal and group libraries. Readable local PDFs enter the parsing, OCR and indexing queues. A missing, invalid or inaccessible attachment is skipped. The plugin does not ask Zotero to download missing PDFs. Removing an attachment excludes it from new searches and preserves historical records. Users can pause parsing/OCR and vector indexing separately. Each question can use the current document, a collection, a collection and its children, or the entire library.
 
-本地组件只监听 `127.0.0.1`，默认端口 23951，冲突时选择空闲回环端口。插件从本机数据目录读取端口和配对凭据，以 Bearer token 鉴权。接口检查 Host 和 Origin，不提供公网服务。配对文件应作为敏感本地文件保护，不应公开分享。
+The plugin does not edit Zotero's database, change the contents of a paper, or store chats in synced Zotero notes. The native service listens on loopback, normally at port 23951, and selects a free loopback port if necessary. Local requests use a pairing token and undergo Host and Origin checks. Keep the pairing file private.
 
-| 去向 | 发送内容 | 触发时机 |
-|---|---|---|
-| Embedding 服务 | 自动同步文献的文本片段、查询文本 | 索引与语义检索 |
-| 专用 Reranker | 查询、候选标题、已有摘要和命中片段 | 候选精排，遵循已有缓存 |
-| 主模型 | 用户问题、选区、必要历史、工具返回原文及研究摘录 | 研究与回答 |
-| 扩词模型 | 查询与现有检索上下文 | 原方案查询扩词 |
-| 模型资源下载站点 | 资源下载请求，不上传 PDF | 首次下载 Docling 解析资源 |
+## What leaves the computer
 
-界面只有三个主要模型用途，不代表内部扩词步骤被取消。角色保存不会自动发送测试请求，只有点击测试才调用对应服务。来源卡片的本地展示不会额外调用模型。
+| Destination | Data | When |
+| --- | --- | --- |
+| GitHub Releases | A request for the platform runtime archive, including the byte range when resuming a download | When a compatible runtime is needed |
+| Model resource host | A request for parser resources | When Docling first needs those resources |
+| Configured embedding service | Text chunks or a search query | During vector indexing and semantic search |
+| Configured reranker | The query and candidate titles, available abstracts and matching passages | When reranking results outside the existing cache |
+| Selected chat model | The question, selected text, necessary conversation history, tool results and research excerpts | During research and answer generation |
+| Query expansion model | The query and relevant retrieval context | During query expansion |
+| Public web search provider | Web queries and target pages needed for the requested search | When public online search runs |
 
-同一聊天连续追加历史，达到阈值时由本次主模型压缩；Research Memory 自动提取与召回已停用，不新增独立 Memory 模型调用。
+Runtime and parser downloads do not include PDF contents. Opening a source card does not call a model. Saving model roles does not send a test request by itself. Selecting the connection test sends a request to the corresponding service.
 
-密钥优先保存在 Windows 凭据管理器或 macOS 钥匙串，普通设置文件只有连接名称、URL 和模型 ID。设置界面不回显完整密钥；会话保存选项在后端退出后失效。未配置凭据时不会借用原网页版的 API Key。Mac 配对文件和设置文件以 0600 权限写入，数据根目录为 0700。
+A conversation appends successive turns to its history. At the configured threshold, the current chat model compresses the context. Automatic Research Memory extraction and recall are disabled. There is no separate memory-model call. A task takes a snapshot of its document scope and model roles at its start. Switching papers affects subsequent tasks. Historical citations retain their content version and indicate when the original attachment has changed.
 
-截图取字仅处理 Zotero PDF 阅读器中已框选的区域：Windows 使用本机 OCR，macOS 使用 Apple Vision。像素不上传模型服务；提问仅携带用户校对后的文字、页码和来源关联。
+## Local data and credentials
 
-任务开始时固定范围和角色快照。切换 Zotero 当前条目只影响下次任务。历史引用保留附件内容版本；原附件变化时提示版本变化，不把旧 Chunk ID 指向新正文。
+Persistent credentials use macOS Keychain or Windows Credential Manager. Ordinary settings store connection names, URLs and model IDs. Settings do not display full keys. Session-only credentials expire when the service exits. The plugin does not take API keys from another web application. On macOS the data root is created with mode 0700 and pairing and settings files with mode 0600.
 
-研究调用继续使用原有请求与 Token 计量；没有服务端用量时标为未知并保守估算。索引 Embedding 单独记录在 `sources.sqlite3` 的 `index_usage`，当前继承的适配器不返回实际计费 Token，不能将逻辑批次数或估计值作为供应商账单。
+Rectangle capture operates on the area selected in the Zotero PDF reader. macOS uses Apple Vision and Windows uses local OCR. The model receives the reviewed text, page number and source association. Screenshot pixels stay on the computer.
 
-退出 Zotero 后自动暂停领取任务，强退通过 30 秒心跳超时识别；已有请求可能先收尾。手动暂停状态持久保存。OCR 按已提交的页缓存恢复，向量按已提交的批次恢复；强退时正在执行但尚未落盘的一页或一批可能重新处理。云端已经收到而本地尚未保存的请求可能重复计费。
+The research log records provider usage when available and flags estimates when it is unavailable. Indexing usage is recorded separately in the index database. Its logical batches and estimated tokens are not a provider invoice.
+
+After Zotero closes, the worker pauses new work. Following a forced quit, a missing heartbeat is detected after about 30 seconds. An in-flight request can finish. Manual pause settings persist across restarts. OCR resumes from committed pages and vector indexing from committed batches. A page or batch interrupted before it is saved can run again. A provider request already accepted before an interruption may incur a second charge on retry.

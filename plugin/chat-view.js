@@ -667,7 +667,7 @@ var ZRAChatView = (() => {
       if(!this.progress)return;
       const tid=this.app.active,submitting=this.app.submitting && this.app.submittingCid===this.cid;
       const submission=this.app.currentSubmission();
-      const notice=this.app.uiError || (submission?.cancelled && submission.phase==='posting'?'已请求取消，正在等待提交结果以停止任务…':tid?(this.app.progressNotice||'正在连接任务进展…'):submitting?(submission?.phase==='accepted'?'正在载入已提交的消息…':'正在准备问题与检索范围…'):'');
+      const notice=this.app.uiError || this.app.runtimeNotice || (submission?.cancelled && submission.phase==='posting'?'已请求取消，正在等待提交结果以停止任务…':tid?(this.app.progressNotice||'正在连接任务进展…'):submitting?(submission?.phase==='accepted'?'正在载入已提交的消息…':'正在准备问题与检索范围…'):'');
       let row=this.runningRow;
       if(!row || row.status!=='running' || row.message.task_id!==tid || this.items.get(String(row.message.id))!==row)row=null;
       if(notice){

@@ -1,9 +1,9 @@
 {
   "date": "2026-11-30",
-  "purpose": "Shared Windows and Apple Silicon Mac source 0.3.51",
+  "purpose": "Public source for Agent for Research 0.3.52 with automatic runtime setup",
   "versions": {
     "backend": "0.3.51",
-    "zotero_plugin": "0.3.34",
+    "zotero_plugin": "0.3.35",
     "browser_extension": "0.2.2"
   },
   "files": {
@@ -16,8 +16,8 @@
       "sha256": "f57ed64ca7f5791c8950ab119dc36db52dcb663d25121847d81d2a87c598b468"
     },
     "README.md": {
-      "bytes": 8494,
-      "sha256": "ddddbdd53a90ee5e3584478764df5c9c19e3dce10530f1f607413b1baaa0c6c9"
+      "bytes": 5763,
+      "sha256": "98a0932d7bf0594053c64f07b7feff871e5424518e098a610f782850dc20676c"
     },
     "assets/branding/README.md": {
       "bytes": 710,
@@ -480,48 +480,52 @@
       "sha256": "1d86e1549bbc1911401b4a82f4228583d78986967c3500523f437e6c9e88a206"
     },
     "docs/BACKUP.md": {
-      "bytes": 1972,
-      "sha256": "509808bd82095e1f82d1ba2c95cc692b846439766e5f7bb5c156476269a0e82d"
+      "bytes": 1785,
+      "sha256": "1b73d1e25a16ab086088fd5b664a7400c53e36b00e1dee27388ce3cf42866826"
     },
     "docs/CHANGELOG_HISTORY.md": {
-      "bytes": 21570,
-      "sha256": "52891a08b798965825a288a72e171a01d1efbeff9a3584f916941f4a5b45aadd"
+      "bytes": 2054,
+      "sha256": "dd769e06bed35c6247c18760fca5df7f408f4a52f9c42730d064168c800f30aa"
     },
     "docs/DEVELOPMENT.md": {
-      "bytes": 777,
-      "sha256": "769cdfc113a16eeef5b1b3586de12133f85a82204beae4acd98ece37b3094752"
+      "bytes": 835,
+      "sha256": "6ab93863d698851a709902c8aa7ac4510dafaeac5c26948a1ae8f1e230947afc"
     },
     "docs/GITHUB_RELEASE.md": {
-      "bytes": 3550,
-      "sha256": "b5778ff168b14cd75d95625580412e39bf140437994ed3a46f9b477ede1833df"
+      "bytes": 1437,
+      "sha256": "4912a571a08bac01a94f409b3b880dedd4ff31ed5b3e00b53c3b445bc28a3eae"
     },
     "docs/MACOS.md": {
-      "bytes": 4725,
-      "sha256": "c41a337a4f018b6a3bb455bef3f637c248ba58462d8f5fdebf4a21d19057dfe6"
+      "bytes": 2000,
+      "sha256": "6842823a97d49572bf0f3de8aee35db4d731b77334245aa0763a1ccfdfe6827f"
     },
     "docs/MODEL_CAPACITY_CATALOG.md": {
-      "bytes": 13788,
-      "sha256": "00cf6476c12de4cdb112d0ea86b55bf6e6f0f83818a7a79e14ee2dad66e87d76"
+      "bytes": 9578,
+      "sha256": "3e5508e6236191b33471ee673681cde6b52f12c8b8cf2897d74ac9603ff7a4e7"
     },
     "docs/MODEL_SETUP.md": {
-      "bytes": 1690,
-      "sha256": "fba284656be675aa78d7b00c39dc4e7c87cdef5a078a2a846830f15dddaa91bd"
+      "bytes": 1347,
+      "sha256": "d724a00d9a9d3a7fdb066fea11e3b7be784bb97630d815c081cb0194370b91e8"
     },
     "docs/PRIVACY.md": {
-      "bytes": 3290,
-      "sha256": "3daa7272f1a791ec4423ad2dbc2dc23e10ac717e4f1608851306a7cdba54b80c"
+      "bytes": 3963,
+      "sha256": "865ff9d30cb2466a8feb4d9839a1a816b52f3e83e67cfd7c6dd3892b51203d18"
     },
     "docs/RELEASE_NOTES_0.3.51.md": {
-      "bytes": 3940,
-      "sha256": "99b139a3ca2a4196c88345d54047f2bc750e9db86c6fa7f87928a49c314ec669"
+      "bytes": 1829,
+      "sha256": "1540b1626ba4184a6bde5264231c0dc47a87aa972d2a87ee91fcfcb699d9666f"
+    },
+    "docs/RELEASE_NOTES_0.3.52.md": {
+      "bytes": 3307,
+      "sha256": "4b4f31353efd46fff652cdfac5d365c0cbfff5e10d1b5512e47652882a9063aa"
     },
     "docs/RELEASE_VALIDATION_0.3.50.md": {
-      "bytes": 1602,
-      "sha256": "d03402c596a872dd24738f7d7f0f8c0cc9cb06afd94d5c5c4bd3546fe6121abb"
+      "bytes": 1164,
+      "sha256": "6bf8c308147e279c9cef82ce5934906e48b390eab698ced433b161cc6e299c85"
     },
     "docs/RELEASE_VALIDATION_0.3.51.md": {
-      "bytes": 2489,
-      "sha256": "40cb5de73d0ada3b24dbc4f329106cb2345f62d68dba78e51c576d94edb68e87"
+      "bytes": 1598,
+      "sha256": "3c7467fda24d2cba85f5e016bd58f3773cf7b7a2c29573366e2c06a930229d1f"
     },
     "docs/THIRD_PARTY.json": {
       "bytes": 59145,
@@ -532,16 +536,16 @@
       "sha256": "613823fc2fb74bcfd9489fcbc26db9de1daef94e4e9aecfce519401b550b73b2"
     },
     "docs/WINDOWS_BUILD.md": {
-      "bytes": 3348,
-      "sha256": "8365f9771e0be335b8ccd7016e70062d55588b084bc7b65e9e9b640da1c4da4c"
+      "bytes": 1881,
+      "sha256": "5778100e2f7c480914e6609847e6e4177e83cb15e664644a33c964ccd5dafca9"
     },
     "docs/api-protocols-0.3.19.md": {
-      "bytes": 2988,
-      "sha256": "5b7685193a082d5d5cd4eb2e271fa0fef33c2b7b92d5f3324ff54774fba443ae"
+      "bytes": 2529,
+      "sha256": "752b22f1b1607ec20c96d4604ab550408036ea12a0cb864d6bf80dfd614a3960"
     },
     "docs/browser-search.md": {
-      "bytes": 7984,
-      "sha256": "4d8b39fe181b25f9b65e5d743005b72bcb034b34d8c3c96c07ebd78edb5223d6"
+      "bytes": 4802,
+      "sha256": "56de41ca9604d8240cda4e2e0950aae7b7675e6d434ab860169790e1749bca05"
     },
     "docs/licenses-macos/Deprecated-3.0.1/licenses/LICENSE.md": {
       "bytes": 1082,
@@ -4012,16 +4016,16 @@
       "sha256": "c15b28f8866500bd3d607c739e87710aa5c47627aa30a0573948414564ff1da2"
     },
     "plugin/bootstrap.js": {
-      "bytes": 1896,
-      "sha256": "f94680ee5827c894ff74834eec28097ea5898a6cadbcdebcd1909183efa96809"
+      "bytes": 1983,
+      "sha256": "7137360133afbedf6d012a60e45ef28a83a3f832229dd69966dcfc4bcb35edec"
     },
     "plugin/chat-presentation.js": {
       "bytes": 5242,
       "sha256": "606e68edadd4c93e8d09dabb6ced8fd1d774a3495b1bf45e7b73550f2456ed9d"
     },
     "plugin/chat-view.js": {
-      "bytes": 71508,
-      "sha256": "63353e346ace5e458f7da5a737b9f6c563b15ef191c5e7164d3c08bf4cd7b32b"
+      "bytes": 71534,
+      "sha256": "74c7558cb726e61af4141eff118e5d5657fc705c7e6dbefc1579b3ced46ca234"
     },
     "plugin/chat-window.xhtml": {
       "bytes": 424,
@@ -4032,8 +4036,8 @@
       "sha256": "3de4a06638f643136949be51a5f08f42165e8266e500e587c7c9158437a59c1d"
     },
     "plugin/controller.js": {
-      "bytes": 104882,
-      "sha256": "b25f880164f1c8eb45ab5ef039bc23b1f26add889c397d5d991e6c7e76355a96"
+      "bytes": 104662,
+      "sha256": "81e9b2d06eff701ea5838d904ed0be739f3721cddcbae7c0c0fea0de8b393cae"
     },
     "plugin/icons/agent-128.png": {
       "bytes": 21364,
@@ -4052,12 +4056,16 @@
       "sha256": "4922701ef819e9549cea7f0f9cbbf55c3eaedf4d785bbbae19d6b382ffd2b1a1"
     },
     "plugin/manifest.json": {
-      "bytes": 605,
-      "sha256": "a211fe8917ed39427daaa87f9c360a123cad5fc2453beef08d1a8afe7009a2fa"
+      "bytes": 567,
+      "sha256": "2c9fcf87ecfea251c98b1e077608d88920fb12edaf2b616fea844ca2c6e628d5"
     },
     "plugin/preferences.xhtml": {
       "bytes": 243,
       "sha256": "73847c95294fec8cd6e95dcfab9f906adb368294ab9a9cd7eabdc25677de4bd2"
+    },
+    "plugin/runtime-installer.js": {
+      "bytes": 11495,
+      "sha256": "67c3fb36efe1c021e225992d57964c53f653feac9dc83a6677a4f02df398ce55"
     },
     "plugin/screenshot.js": {
       "bytes": 8842,
@@ -4072,8 +4080,8 @@
       "sha256": "faf5833ce0daedd362c0f2dfca1b6cc4f8f88e7048975a9fd617592aead12668"
     },
     "protocol/README.md": {
-      "bytes": 1893,
-      "sha256": "9ced71295a5e008560a38abf9193b716de25b33e7f7daecd7f9cdc8a0f6b7957"
+      "bytes": 2024,
+      "sha256": "b8e442842aea68cd29e620f1852552b2f388ea236f10a0e4534754ca9e00c35c"
     },
     "protocol/settings.example.json": {
       "bytes": 822,
@@ -4190,6 +4198,10 @@
     "scripts/mac_ui_suite.py": {
       "bytes": 1960,
       "sha256": "a00a04e042b15d6135eda73576ab9324c473c70604aef6a764b89eaeb9528b14"
+    },
+    "scripts/managed_runtime_checks.cjs": {
+      "bytes": 5435,
+      "sha256": "8c22e965b8198fbe9f399afbfbfdba59c1479498c908beeaf0253bfcd91bc490"
     },
     "scripts/model_menu_ui_checks.js": {
       "bytes": 9486,
@@ -4641,7 +4653,7 @@
     },
     "versions.json": {
       "bytes": 87,
-      "sha256": "7847378f59063f5b8d6555335456ff1f6c8a5cfb8cfab440b17ac37841aee764"
+      "sha256": "7986ba451390ac0d79c27db42a869ed0ced0075a44e4ede6cb0d22783d593745"
     }
   }
 }

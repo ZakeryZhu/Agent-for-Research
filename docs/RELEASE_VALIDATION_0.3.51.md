@@ -1,24 +1,16 @@
-# 0.3.51 验证范围
+# Validation for 0.3.51
 
-公开源码在 Apple Silicon、macOS 26.3 上重新执行 Python 回归，950 项通过、2 项跳过。另有 9 组 JavaScript 检查通过。重新构建的 Zotero 插件与已部署文件的 SHA-256 一致。
+| Check | Recorded result |
+| --- | --- |
+| Backend Python suite on Apple Silicon, macOS 26.3 | 950 passed, two optional Gradio checks skipped |
+| JavaScript regressions | Nine suites passed |
+| Final-answer persistence | All 17 targeted checks passed, compared with 5 passes and 12 failures before the fix |
+| Three consecutive model turns, using the Responses protocol | All three completed. The second request contained the first answer once. The third contained the first and second answers once each |
+| Serialized request prefix | The tested prefix was preserved. This short conversation did not trigger compression |
+| Packaged runtime | Startup from an isolated staging directory passed |
+| Companion plugin 0.3.34 | 64 source-layout checks, 186 native-window checks, 23 lifecycle checks, 26 settings checks and four hot-upgrade checks passed |
+| Installed Mac profile | Runtime 0.3.51, one sidebar, and the previous history, settings and processing pause states were confirmed |
 
-Mac 包的 322 个 arm64 原生文件中有 18 个声明最低系统为 macOS 15，包括 PDF 解析使用的依赖。发布包和安装说明据此标明最低系统为 15。实机测试使用 macOS 26.3。
+The rebuilt XPI matched the deployed XPI's SHA-256. Among the package's 322 arm64 native files, 18 declared macOS 15 as their minimum, including a PDF dependency. This determined the advertised minimum.
 
-| 检查 | 结果 | 解释 |
-| --- | --- | --- |
-| 0.3.51 Python 全量回归 | 950 通过、2 跳过、0 失败 | 在 Apple Silicon Mac 的打包运行环境执行；跳过项为旧 Gradio 调试界面 |
-| 最终答案写入定向回归 | 17 通过 | 修改前为 12 失败、5 通过；验证已有最终答案不会再次追加 |
-| 真实模型连续问答 | 3/3 完成 | 隔离数据、合成问题、Responses 接口；不是三轮文献检索验收 |
-| 后续请求中的完整最终答案 | 每个之前的答案各出现一次 | 第二轮计数为 1；第三轮对前两轮分别计数为 1、1 |
-| 请求前缀与压缩 | 前缀保持，未发生压缩 | 逐轮核对实际序列化请求；不能外推到触发压缩后的任意会话 |
-| 打包后启动 | 通过 | 独立暂存组件启动检查 |
-| 插件 0.3.34 Mac 检查 | 303 项通过 | 来源布局 64、原生窗口 186、生命周期 23、设置 26、热升级 4 |
-| Mac 正式安装核对 | 通过 | 后端 0.3.51；一个侧栏；原历史、设置与处理暂停状态保留 |
-
-插件检查是配套插件 0.3.34 的既有结果；后端升级为 0.3.51 时未更换该插件。旧版 0.3.50 的 10 个真实研究任务、1400 项参数回放检查等另见 [上一版验证说明](RELEASE_VALIDATION_0.3.50.md)，不能当作本版重新执行的同一批测试。
-
-本版没有 Windows 实机结果，也没有对 Intel Mac、Linux、全部模型平台及所有网站重新验收。共享代码测试通过或 Windows 文件打包完成，都不等于 Windows 安装和桌面功能通过。
-
-真实模型三轮连续问答复用了已预热的请求前缀，观测到的高缓存命中率仅描述该组实验。它没有证明其他问题、检索量、模型平台或会话间隔下仍有相同命中率。服务商延迟返回参数、部分来源打开失败以及中文检索相关性问题仍未完全解决。
-
-发布包的文件清单、校验值和实际可下载状态以该 Release 的附件为准；此文档不把准备中的文件视为已经上线。
+The model turns used synthetic questions and a warm prefix. Their hit rates apply to those requests. Model tool parameters can arrive late, online records may be incomplete and Chinese-language search relevance varies. For the 10 research tasks and 1,400 replay checks conducted on the preceding release, see its separate report. [0.3.50 validation](RELEASE_VALIDATION_0.3.50.md)
