@@ -1,7 +1,11 @@
+import './i18n.js';
+const ZRAI18n = globalThis.ZRAI18n;
+ZRAI18n.init(localStorage.getItem('zra-ui-language') || 'auto', navigator.language);
+var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 const api = '/workspace';
-const dateFormat = new Intl.DateTimeFormat('zh-CN', {year:'numeric', month:'long', day:'numeric'});
-const timeFormat = new Intl.DateTimeFormat('zh-CN', {hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
-const fullTime = new Intl.DateTimeFormat('zh-CN', {dateStyle:'full', timeStyle:'medium'});
+const dateFormat = new Intl.DateTimeFormat(ZRAI18n.locale, {year:'numeric', month:'long', day:'numeric'});
+const timeFormat = new Intl.DateTimeFormat(ZRAI18n.locale, {hour:'2-digit', minute:'2-digit', hourCycle:'h23'});
+const fullTime = new Intl.DateTimeFormat(ZRAI18n.locale, {dateStyle:'full', timeStyle:'medium'});
 
 function node(tag, className = '', text = '') {
   const el = document.createElement(tag);
@@ -20,7 +24,7 @@ async function request(path, method = 'GET', data) {
     body: data === undefined ? undefined : JSON.stringify(data)});
   if (!response.ok) {
     const error = await response.json().catch(() => ({}));
-    throw new Error(typeof error.detail === 'string' ? error.detail : '请求未成功，请重试。');
+    throw new Error(typeof error.detail === 'string' ? error.detail : zraT('请求未成功，请重试。'));
   }
   return response.json();
 }
@@ -29,6 +33,10 @@ export function mount(element) {
   const root = element.matches?.('[data-workspace]') ? element : element.querySelector('[data-workspace]');
   if (!root || root.dataset.mounted) return;
   root.dataset.mounted = '1';
+  root.lang=ZRAI18n.locale;ZRAI18n.staticDOM(root);
+  const language=root.querySelector('[data-ui-language]');
+  language.value=localStorage.getItem('zra-ui-language')||'auto';
+  language.onchange=()=>{localStorage.setItem('zra-ui-language',language.value);root.querySelector('[data-language-note]').hidden=false;};
   const $ = key => root.querySelector(`[data-${key}]`);
   const history = $('history'), scroll = $('scroll'), feed = $('messages'), input = $('question');
   const send = $('send'), model = $('model'), quoteButton = root.querySelector('[data-action=quote]');
@@ -42,7 +50,7 @@ export function mount(element) {
   const persist = () => localStorage.setItem('thesis-chat-layout', JSON.stringify(prefs));
   const path = id => `/conversations/${encodeURIComponent(id)}`;
   const taskPath = (conversation, id) => `${path(conversation)}/tasks/${encodeURIComponent(id)}`;
-  const notice = text => { $('notice').textContent = text; };
+  const notice = text => { $('notice').textContent = zraT(text); };
   const handle = fn => Promise.resolve().then(fn).catch(err => notice(err.message));
   const narrow = () => matchMedia('(max-width: 720px)').matches;
 
@@ -57,7 +65,7 @@ export function mount(element) {
     root.style.setProperty('--sidebar-width', `${Math.min(440,Math.max(200,prefs.width || 278))}px`);
     root.classList.toggle('sidebar-closed', !!prefs.closed);
     root.classList.toggle('read-mode', !!prefs.read);
-    $('read-button').textContent = prefs.read ? '恢复布局' : '展开阅读';
+    $('read-button').textContent = prefs.read ? zraT('恢复布局') : zraT('展开阅读');
     resizeInput();
   }
   function resizeInput() {
@@ -71,15 +79,15 @@ export function mount(element) {
   }
   function updateSend() {
     send.disabled = submitting || (!activeTask && (!cid || !input.value.trim()));
-    send.title = activeTask ? '停止当前任务' : '发送（Enter）';
-    send.setAttribute('aria-label',activeTask ? '停止当前任务' : '发送');
+    send.title = activeTask ? zraT('停止当前任务') : zraT('发送（Enter）');
+    send.setAttribute('aria-label',activeTask ? zraT('停止当前任务') : zraT('发送'));
     send.firstElementChild.textContent = activeTask ? '■' : '↑';
   }
   function paintHistory() {
     history.replaceChildren();
     let day;
     for (const row of browserList) {
-      const label = row.updated_at ? dateFormat.format(new Date(row.updated_at)) : '日期未记录';
+      const label = row.updated_at ? dateFormat.format(new Date(row.updated_at)) : zraT('日期未记录');
       if (day !== label) history.append(node('div','history-day',label));
       day = label;
       const wrap = node('div',`history-row${row.id===cid ? ' selected' : ''}`);
@@ -88,8 +96,8 @@ export function mount(element) {
       title.append(node('span','',row.title));
       if (row.id === cid) title.setAttribute('aria-current','page');
       const more = node('details'); const summary = node('summary','','⋯');
-      summary.setAttribute('aria-label',`${row.title}的操作`); summary.title = '会话操作';
-      const menu = node('div','history-menu'); menu.append(action('rename','重命名'),action('archive','删除'));
+      summary.setAttribute('aria-label',zraT("{0}的操作", row.title)); summary.title = zraT('会话操作');
+      const menu = node('div','history-menu'); menu.append(action('rename',zraT('重命名')),action('archive',zraT('删除')));
       more.append(summary,menu); wrap.append(title,more); history.append(wrap);
     }
   }
@@ -118,7 +126,7 @@ export function mount(element) {
     const view = {article,body,data,sequence:data.sequence ?? -1, timeline:[],progressSequence:-1};
     if (data.role === 'assistant') {
       if (data.model) meta.append(node('span','',data.model));
-      meta.append(action('copy','复制'));
+      meta.append(action('copy',zraT('复制')));
       const makePanel = (label, kind) => {
         const details = node('details','task-panel'); details.dataset.panel = kind;
         details.append(node('summary','',label));
@@ -129,10 +137,10 @@ export function mount(element) {
         return [details,content];
       };
       if (data.task_id) {
-        const [progress,timeline] = makePanel(data.state_text || '查看过程','progress');
+        const [progress,timeline] = makePanel(zraT(data.state_text) || zraT('查看过程'),'progress');
         view.progress = progress.firstElementChild; view.timelineNode = timeline;
         article.append(body,progress,meta);
-        const [sources] = makePanel('来源','sources'); const [detail] = makePanel('详情','detail');
+        const [sources] = makePanel(zraT('来源'),'sources'); const [detail] = makePanel(zraT('详情'),'detail');
         meta.append(sources,detail);
       } else article.append(body,meta);
     } else article.append(body,meta);
@@ -148,9 +156,9 @@ export function mount(element) {
       const view = messageView(message);
       views.set(String(message.id),view); feed.append(view.article);
     }
-    if (!data.messages.length) feed.append(node('div','empty-chat','开始一段新的研究对话'));
+    if (!data.messages.length) feed.append(node('div','empty-chat',zraT('开始一段新的研究对话')));
     if (data.legacy.length) {
-      const list = node('details','task-panel'); list.append(node('summary','','会话详情 · 旧任务'));
+      const list = node('details','task-panel'); list.append(node('summary','',zraT('会话详情 · 旧任务')));
       for (const task of data.legacy) {
         const row = node('details'); const content = node('div');
         row.append(node('summary','',task.question),content);
@@ -218,7 +226,7 @@ export function mount(element) {
         if (data.sequence <= view.progressSequence) return;
         view.progressSequence = data.sequence; view.progress.textContent = data.text;
         view.timeline.push(data);
-        view.timelineNode.append(node('div','',`${data.at ? timeFormat.format(new Date(data.at))+' · ' : ''}${data.text}`));
+        view.timelineNode.append(node('div','',`${data.at ? timeFormat.format(new Date(data.at))+' · ' : ''}${zraT(data.text)}`));
         root.dispatchEvent(new CustomEvent('thesis:progress',{bubbles:true,detail:data}));
         return;
       }
@@ -233,7 +241,7 @@ export function mount(element) {
       }
       if (!['completed','stopped','error'].includes(data.type)) return;
       connection.close(); stream = null; activeTask = null; updateSend();
-      view.pending = data.message; view.progress.textContent = `${data.message.state_text} · 查看过程`;
+      view.pending = data.message; view.progress.textContent = zraT("{0} · 查看过程", data.message.state_text);
       view.detail = null; notice(''); schedulePaint();
       for (const panel of view.article.querySelectorAll('details.task-panel[open]')) {
         if (panel.dataset.panel !== 'progress') handle(() => loadDetail(view,panel.dataset.panel,panel.lastElementChild));
@@ -241,56 +249,56 @@ export function mount(element) {
       refreshHistory().catch(() => {});
       root.dispatchEvent(new CustomEvent('thesis:finished',{bubbles:true,detail:data}));
     };
-    connection.onerror = () => { if (cid===id && stream===connection) notice('连接中断，正在恢复已保存的回答…'); };
+    connection.onerror = () => { if (cid===id && stream===connection) notice(zraT('连接中断，正在恢复已保存的回答…')); };
   }
   async function loadDetail(view,kind,content) {
     const id = cid, task = view.data.task_id;
     if (!id || !task) return;
-    content.replaceChildren(node('span','','读取中…'));
+    content.replaceChildren(node('span','',zraT('读取中…')));
     const data = await request(taskPath(id,task));
     if (cid !== id || !content.isConnected) return;
     content.replaceChildren();
     if (kind === 'sources') {
-      if (!data.references.length) content.append(node('p','','本次暂无可核查来源。'));
-      if (data.unresolved_citations) content.append(node('p','','部分引用编号无法对应到已核验的文献片段。'));
+      if (!data.references.length) content.append(node('p','',zraT('本次暂无可核查来源。')));
+      if (data.unresolved_citations) content.append(node('p','',zraT('部分引用编号无法对应到已核验的文献片段。')));
       data.references.forEach((ref,index) => {
         const card = node('section','source-card');
         const title = node('strong','',`〔${index+1}〕${ref.short}`); title.title = ref.name;
-        card.append(title,node('p','',ref.pages.length ? `PDF 第 ${ref.pages.join('、')} 页` : 'PDF 页码未定位'),node('p','',ref.excerpt));
+        card.append(title,node('p','',ref.pages.length ? zraT("PDF 第 {0} 页", ref.pages.join('、')) : zraT('PDF 页码未定位')),node('p','',ref.excerpt));
         if (ref.pdf) {
-          const link = node('a','','打开原 PDF'); link.href = `${api}${taskPath(id,task)}/pdf/${encodeURIComponent(ref.chunk_id)}${ref.pages[0] ? '#page='+ref.pages[0] : ''}`;
+          const link = node('a','',zraT('打开原 PDF')); link.href = `${api}${taskPath(id,task)}/pdf/${encodeURIComponent(ref.chunk_id)}${ref.pages[0] ? '#page='+ref.pages[0] : ''}`;
           link.target = '_blank'; link.rel = 'noopener noreferrer'; card.append(link);
         }
         content.append(card);
       });
     } else {
       if (kind==='legacy') content.append(node('p','',data.legacy_answer));
-      const duration = data.elapsed == null ? '耗时未记录' : `${data.elapsed.toFixed(1)} 秒`;
-      content.append(node('p','',`${data.model || '模型未记录'} · ${duration} · ${data.status} · ${data.end_reason || '进行中'}`));
-      content.append(node('p','',`实际 Token 输入 ${data.input_tokens} / 输出 ${data.output_tokens}${data.estimated_tokens ? ` · 另有 ${data.estimated_tokens} Token 用量未知，按估算计入预算` : ''}`));
+      const duration = data.elapsed == null ? zraT('耗时未记录') : zraT("{0} 秒", data.elapsed.toFixed(1));
+      content.append(node('p','',`${data.model || zraT('模型未记录')} · ${duration} · ${data.status} · ${data.end_reason || zraT('进行中')}`));
+      content.append(node('p','',zraT("实际 Token 输入 {0} / 输出 {1}{2}", data.input_tokens, data.output_tokens, data.estimated_tokens ? zraT(" · 另有 {0} Token 用量未知，按估算计入预算", data.estimated_tokens) : '')));
       if (data.prompt_cache) {
         const cache = node('section','cache-usage');
         const format = new Intl.NumberFormat('zh-CN');
         const rowText = (name, row) => {
           const known = row.hit_tokens + row.miss_tokens;
-          const rate = known ? (100 * row.hit_tokens / known).toFixed(1)+'%' : row.known_calls ? '无输入' : '未记录';
+          const rate = known ? (100 * row.hit_tokens / known).toFixed(1)+'%' : row.known_calls ? zraT('无输入') : zraT('未记录');
           const pieces = [`${name} · ${rate}`];
-          if (row.known_calls) pieces.push(`命中 ${format.format(row.hit_tokens)} / 未命中 ${format.format(row.miss_tokens)} Token`);
-          if (row.unclassified_tokens) pieces.push(`${format.format(row.unclassified_tokens)} 输入 Token 缺少缓存数据`);
-          if (row.unknown_input_calls) pieces.push(`${row.unknown_input_calls} 次输入用量未知`);
+          if (row.known_calls) pieces.push(zraT("命中 {0} / 未命中 {1} Token", format.format(row.hit_tokens), format.format(row.miss_tokens)));
+          if (row.unclassified_tokens) pieces.push(zraT("{0} 输入 Token 缺少缓存数据", format.format(row.unclassified_tokens)));
+          if (row.unknown_input_calls) pieces.push(zraT("{0} 次输入用量未知", row.unknown_input_calls));
           return pieces.join(' · ');
         };
-        cache.append(node('strong','','输入缓存命中率'),node('p','',rowText('本轮合计',data.prompt_cache.total)));
+        cache.append(node('strong','',zraT('输入缓存命中率')),node('p','',rowText(zraT('本轮合计'),data.prompt_cache.total)));
         const groups = node('ul');
         for (const [name,row] of Object.entries(data.prompt_cache.groups)) groups.append(node('li','',rowText(name,row)));
         if (groups.childElementCount) cache.append(groups);
-        if (data.accounting_pending) cache.append(node('p','','收尾用量仍在更新…'));
+        if (data.accounting_pending) cache.append(node('p','',zraT('收尾用量仍在更新…')));
         content.append(cache);
       }
       const timeList = node('ol');
-      for (const item of data.timeline) timeList.append(node('li','',`${item.at ? timeFormat.format(new Date(item.at))+' · ' : ''}${item.text}`));
+      for (const item of data.timeline) timeList.append(node('li','',`${item.at ? timeFormat.format(new Date(item.at))+' · ' : ''}${zraT(item.text)}`));
       content.append(timeList);
-      const diagnostics = node('details'); diagnostics.append(node('summary','','完整执行日志'),node('pre','',data.log),node('pre','',data.diagnostics));
+      const diagnostics = node('details'); diagnostics.append(node('summary','',zraT('完整执行日志')),node('pre','',data.log),node('pre','',ZRAI18n.diagnostic(data.diagnostics)));
       content.append(diagnostics);
       if (data.accounting_pending) setTimeout(() => {
         if (cid===id && diagnostics.isConnected && content.parentElement.open) handle(() => loadDetail(view,kind,content));
@@ -300,7 +308,7 @@ export function mount(element) {
   async function submit() {
     const id = cid;
     if (!id || submitting || composing) return;
-    if (activeTask) { await request(taskPath(id,activeTask)+'/stop','POST',{}); notice('正在停止当前任务…'); return; }
+    if (activeTask) { await request(taskPath(id,activeTask)+'/stop','POST',{}); notice(zraT('正在停止当前任务…')); return; }
     const question = input.value.trim(); if (!question) return;
     submitting = true; updateSend(); notice('');
     const currentQuote = quote; const requestId = crypto.randomUUID();
@@ -359,10 +367,10 @@ export function mount(element) {
         case 'read-mode': prefs.read=!prefs.read; root.classList.remove('mobile-sidebar'); layout(); persist(); break;
         case 'new': { const created=await request('/conversations','POST',{}); await openConversation(created.id); await refreshHistory(); input.focus(); break; }
         case 'open': if (id!==cid) await openConversation(id); root.classList.remove('mobile-sidebar'); break;
-        case 'rename': { const title=prompt('会话名称',browserList.find(x=>x.id===id)?.title || '');
+        case 'rename': { const title=prompt(zraT('会话名称'),browserList.find(x=>x.id===id)?.title || '');
           if (title?.trim()) { await request(path(id),'PATCH',{title:title.trim()}); if (id===cid) $('title').textContent=title.trim(); await refreshHistory(); } break; }
         case 'archive':
-          if (confirm('从会话栏删除这段聊天？研究任务记录会保留。')) {
+          if (confirm(zraT('从会话栏删除这段聊天？研究任务记录会保留。'))) {
             await request(path(id),'DELETE'); const data=await refreshHistory();
             if (id===cid) await openConversation(data.conversations[0]?.id || (await request('/conversations','POST',{})).id);
             await refreshHistory();
@@ -401,19 +409,19 @@ export function mount(element) {
     if (!root.isConnected) return;
     if (event.target.id==='close-library') setLibrary(false);
     if (event.target.id==='open-library-assets') handle(async () => {
-      const docs = await request('/library'); const picker = $('asset-document'); picker.replaceChildren(new Option('请选择文献',''));
+      const docs = await request('/library'); const picker = $('asset-document'); picker.replaceChildren(new Option(zraT('请选择文献'),''));
       for (const doc of docs) picker.add(new Option(doc.name,doc.id));
       $('asset-choice').replaceChildren(); $('asset-content').replaceChildren(); $('assets').showModal();
     });
   });
   $('asset-document').addEventListener('change', () => handle(async () => {
     const id = $('asset-document').value; const picker = $('asset-choice');
-    picker.replaceChildren(new Option('请选择图表','')); $('asset-content').replaceChildren(); if (!id) return;
+    picker.replaceChildren(new Option(zraT('请选择图表'),'')); $('asset-content').replaceChildren(); if (!id) return;
     const data = await request(`/library/${encodeURIComponent(id)}/assets`);
     if (id!==$('asset-document').value) return;
     for (const kind of ['tables','images']) for (const row of data[kind]) {
       const asset = row.table_id || row.image_id;
-      picker.add(new Option(`${row.caption || asset} · PDF 页 ${row.pages?.join('、') || '未标注'}`,`${kind}/${asset}`));
+      picker.add(new Option(zraT("{0} · PDF 页 {1}", row.caption || asset, row.pages?.join('、') || zraT('未标注')),`${kind}/${asset}`));
     }
   }));
   $('asset-choice').addEventListener('change', () => handle(async () => {
@@ -422,7 +430,7 @@ export function mount(element) {
     if (kind==='tables') { const table=await request(url); if (value===$('asset-choice').value) box.innerHTML=table.html; }
     else {
       const img=node('img'); img.alt=$('asset-choice').selectedOptions[0].textContent;
-      img.addEventListener('error', () => { if (value===$('asset-choice').value) box.textContent='已提取的图片文件不可用。'; });
+      img.addEventListener('error', () => { if (value===$('asset-choice').value) box.textContent=zraT('已提取的图片文件不可用。'); });
       img.src=api+url; box.append(img);
     }
   }));

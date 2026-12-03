@@ -1,7 +1,7 @@
 'use strict';
 importScripts('adapter.js');
 const HOST='org.zoteroresearchagent.browser';
-const BUILD='20261127.2';
+const BUILD='20261203.i18n1';
 const ACCESS={origins:['https://*/*']},RECONNECT='browser-reconnect';
 let port=null,connected=false,error='',enabled=false,epoch=0,retryTimer=null,retryDelay=1000,stateTimer=null;
 let busy=new Set(),cancelled=new Set(),readingTabs=new Map(),lastTab=new Map(),openingTabs=new Map();
@@ -62,6 +62,7 @@ async function connect(){
   });
   target.onMessage.addListener(m=>{
     if(port!==target||!enabled)return;
+    if(['en-US','zh-CN'].includes(m.ui_locale))chrome.storage.local.set({uiLocale:m.ui_locale});
     if(m.connected){connected=true;error='';retryDelay=1000;clearTimeout(retryTimer);retryTimer=null;chrome.action.setBadgeText({text:''});}
     if(m.error){error=m.error;connected=false;}
     if(m.command)run({...m.command,generation});

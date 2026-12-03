@@ -641,7 +641,7 @@ def create_app(service=None):
 
     @app.get(api+'/assets/{name}')
     def asset(name: str):
-        if name not in {'chat.js','chat.css'}:
+        if name not in {'chat.js','chat.css','i18n.js'}:
             raise HTTPException(404)
         return FileResponse(ASSETS/name, headers={'Cache-Control':'no-cache'})
 

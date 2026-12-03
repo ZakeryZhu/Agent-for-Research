@@ -1,12 +1,13 @@
+var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 // Interaction is confined to the PDF viewer. No desktop capture or annotation is created.
 var ZRAShots = {
   async ocr(win, image) {
     const {Subprocess}=ChromeUtils.importESModule('resource://gre/modules/Subprocess.sys.mjs');
     const env=Components.classes['@mozilla.org/process/environment;1'].getService(Components.interfaces.nsIEnvironment);
     const system=env.get('SystemRoot');
-    if(!Zotero.isMac && (!system || !/^[A-Za-z]:[\\/]/.test(system)))throw Error('本机不支持截图文字识别，可手动填写文字。');
+    if(!Zotero.isMac && (!system || !/^[A-Za-z]:[\\/]/.test(system)))throw Error(zraT('本机不支持截图文字识别，可手动填写文字。'));
     if(!this.script){
-      const response=await win.fetch(rootURI+(Zotero.isMac?'shot-ocr-macos.js':'shot-ocr.ps1'));if(!response.ok)throw Error('无法加载本地识别工具');
+      const response=await win.fetch(rootURI+(Zotero.isMac?'shot-ocr-macos.js':'shot-ocr.ps1'));if(!response.ok)throw Error(zraT('无法加载本地识别工具'));
       const source=await response.text();
       this.script=Zotero.isMac?source:win.btoa(Array.from(source,c=>String.fromCharCode(c.charCodeAt(0)&255,c.charCodeAt(0)>>8)).join(''));
     }
@@ -18,11 +19,11 @@ var ZRAShots = {
         const stdout=drain(p.stdout),stderr=drain(p.stderr);
         await p.stdin.write(image.split(',')[1]);await p.stdin.close();
         const [out,,exit]=await Promise.all([stdout,stderr,p.wait()]);const result=JSON.parse(out);
-        if(exit.exitCode || !result.ok)throw Error('本机文字识别未成功，可校对或重新框选。');
+        if(exit.exitCode || !result.ok)throw Error(zraT('本机文字识别未成功，可校对或重新框选。'));
         // Windows inserts a space between each recognized Chinese glyph.
         return (result.text||'').replace(/([\u3400-\u9fff]) +(?=[\u3400-\u9fff])/g,'$1').trim();
       };
-      return await Promise.race([work(),new Promise((_,reject)=>{timeout=win.setTimeout(()=>{p.kill();reject(Error('识别超时，可重新框选或手动填入文字。'));},20000);})]);
+      return await Promise.race([work(),new Promise((_,reject)=>{timeout=win.setTimeout(()=>{p.kill();reject(Error(zraT('识别超时，可重新框选或手动填入文字。')));},20000);})]);
     }finally{if(timeout)win.clearTimeout(timeout);}
   },
   views(reader){
@@ -34,8 +35,8 @@ var ZRAShots = {
     const sequence=this.sequence=(this.sequence||0)+1;
     const main=Zotero.getMainWindow(),reader=Zotero.Reader.getByTabID(main.Zotero_Tabs.selectedID);
     const views=this.views(reader),item=reader && Zotero.Items.get(reader.itemID),cid=app.conversation;
-    if(!item || !views.length)throw Error('请先打开要截图提问的 PDF。');
-    if(!cid)throw Error('请先连接 Agent 并打开会话。');
+    if(!item || !views.length)throw Error(zraT('请先打开要截图提问的 PDF。'));
+    if(!cid)throw Error(zraT('请先连接 Agent 并打开会话。'));
     if(hostWin!==main)main.focus();
     const removers=[],nodes=[];let drag=null,finished=false;
     const listen=(n,type,fn)=>{n.addEventListener(type,fn,true);removers.push(()=>n.removeEventListener(type,fn,true));};
@@ -47,9 +48,9 @@ var ZRAShots = {
     removers.push(()=>Zotero.Notifier.unregisterObserver(tabObserver));
     for(const view of views){
       const win=view._iframeWindow,doc=win.document;
-      const board=app.el(doc,'div');board.tabIndex=0;board.setAttribute('aria-label','在 PDF 的一页内拖动框选截图，Esc 取消');
+      const board=app.el(doc,'div');board.tabIndex=0;board.setAttribute('aria-label',zraT('在 PDF 的一页内拖动框选截图，Esc 取消'));
       board.style.cssText='position:fixed;inset:0;z-index:2147483646;cursor:crosshair;touch-action:none;user-select:none;background:transparent';
-      const hint=app.el(doc,'span','拖动框选本页内容 · Esc 取消'),mark=app.el(doc,'div');
+      const hint=app.el(doc,'span',zraT('拖动框选本页内容 · Esc 取消')),mark=app.el(doc,'div');
       hint.style.cssText='position:absolute;top:8px;left:12px;background:#344d5d;color:white;border-radius:5px;padding:4px 9px;font:13px system-ui;pointer-events:none';
       mark.style.cssText='position:fixed;border:2px solid #436c84;background:#63849c26;pointer-events:none;box-sizing:border-box';
       mark.hidden=true;board.append(hint,mark);doc.documentElement.append(board);nodes.push(board);
@@ -93,7 +94,7 @@ var ZRAShots = {
     listen(main,'keydown',e=>{if(e.key==='Escape')cleanup();});nodes[0].focus();
   },
   async bound(win,raw){
-    if(!raw?.startsWith('data:image/png;base64,'))throw Error('未能读取该页的截图，请缩小选区重试。');
+    if(!raw?.startsWith('data:image/png;base64,'))throw Error(zraT('未能读取该页的截图，请缩小选区重试。'));
     const img=new win.Image();img.src=raw;await img.decode();
     const scale=Math.min(1,2400/Math.max(img.width,img.height),Math.sqrt(3700000/(img.width*img.height)));
     const canvas=win.document.createElementNS('http://www.w3.org/1999/xhtml','canvas');
@@ -103,9 +104,9 @@ var ZRAShots = {
   },
   wire(q){
     if(!q?.shot)return q;
-    if(q.stage==='reading' || !q.text.trim())throw Error('请先完成截图文字识别，或点“校对”填写截图内容。');
+    if(q.stage==='reading' || !q.text.trim())throw Error(zraT('请先完成截图文字识别，或点“校对”填写截图内容。'));
     const text='【截图文字转写】\n'+q.text.trim();
-    if(text.length>4000)throw Error('截图文字超过 4000 字，请校对缩短或重新框选。');
+    if(text.length>4000)throw Error(zraT('截图文字超过 4000 字，请校对缩短或重新框选。'));
     return {source_type:'pdf',library_id:q.library_id,attachment_key:q.attachment_key,page_index:q.page_index,position:q.position,text};
   }
 };

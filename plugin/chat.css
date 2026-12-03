@@ -318,3 +318,8 @@
   .zra-settings .zra-model-edit {margin-left:78px;}
   .zra-settings .zra-model-edit[open] {margin-left:0;}
 }
+/* Language labels grow in English; allow controls to wrap in narrow sidebars. */
+.zra-language-row{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:0 0 12px;}
+.zra-language-row>p{flex-basis:100%;margin:0;}
+.zra-language-row select{max-width:100%;min-width:150px;}
+.zra[lang="en-US"] .zra-actions,.zra-settings[lang="en-US"] .zra-actions{flex-wrap:wrap;}

@@ -2,12 +2,12 @@
 
 Read and compare papers in Zotero, ask questions about selected passages and screenshots, and follow citations back to the PDF page. Agent for Research combines a Zotero sidebar with local PDF parsing, OCR, keyword search and optional vector search. It can also search the public web or use a browser connected to an institutional subscription.
 
-**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.52/zotero-research-agent-0.3.35.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.52)
+**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.53/zotero-research-agent-0.3.37.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.53)
 
 ## Install
 
 1. Download the XPI above. In Zotero, open **Tools → Plugins**, click the gear, choose **Install Plugin From File…**, and select the downloaded XPI. Enable the plugin if Zotero prompts.
-2. Leave Zotero open while the plugin downloads, verifies and starts the runtime for your computer. Open **Zotero Settings → Agent for Research** to see progress. The first download is about **423 MiB on Mac** or **440 MiB on Windows**. Allow about 2 GB for initial setup, plus space for OCR resources and your index.
+2. Leave Zotero open while the plugin downloads, verifies and starts the runtime for your computer. Open **Zotero Settings → Agent for Research** to see progress. The first download is about **476 MiB on Mac** or **480 MiB on Windows**. Allow about 2 GB for initial setup, plus space for OCR resources and your index.
 3. In the plugin settings, add a model provider and your API key. Under chat models, search by model name or fetch the provider's list, select a default, then save and test the connection. Open a PDF, click **Agent for Research**, and ask a question.
 
 | Platform | Requirements |
@@ -15,9 +15,13 @@ Read and compare papers in Zotero, ask questions about selected passages and scr
 | macOS | Apple Silicon, macOS 15 or later, native arm64 Zotero 10.0.x |
 | Windows | x64 Windows, 64-bit Zotero 10.0.x and the Windows system archive tool (`tar.exe`) |
 
-The plugin reuses a compatible running service or an existing verified 0.3.51 installation. On a new computer it installs the runtime in the current user's data directory. Downloads survive quitting Zotero. If the server accepts range requests, the next launch continues at the saved byte. The plugin verifies the entire archive before installing it. The settings page offers **Retry connection** after a network or startup failure. If an older running service is reported as incompatible, finish its active tasks, stop that service and retry.
+The plugin reuses a compatible running service or an existing verified 0.3.53 installation. On a new computer it installs the runtime in the current user's data directory. Downloads survive quitting Zotero. If the server accepts range requests, the next launch continues at the saved byte. The plugin verifies the entire archive before installing it. The settings page offers **Retry connection** after a network or startup failure. If an older running service is reported as incompatible, finish its active tasks, stop that service and retry.
 
-Release 0.3.52 contains Zotero plugin **0.3.35** and uses runtime **0.3.51** and optional browser extension **0.2.2**. To upgrade from 0.3.51, install the new XPI over the existing plugin. The same data directory, provider credentials, conversations and indexes are used. On macOS the native runtime currently has no Apple Developer ID notarization. macOS may show its usual first-open prompt. [Apple's instructions](https://support.apple.com/en-us/102445)
+Release 0.3.53 contains Zotero plugin **0.3.37**, runtime **0.3.53**, and optional browser extension **0.2.3**. To upgrade from 0.3.51, install the new XPI over the existing plugin. The same data directory, provider credentials, conversations and indexes are used. On macOS the native runtime currently has no Apple Developer ID notarization. macOS may show its usual first-open prompt. [Apple's instructions](https://support.apple.com/en-us/102445)
+
+## Interface language
+
+Settings and chat controls support English and Simplified Chinese. In Zotero Settings → Agent for Research, choose **Follow Zotero**, **简体中文**, or **English**, then restart Zotero. Language changes affect controls and status labels; they do not translate or rewrite your messages, selected quotations, document text, or model answers. The same plugin and language resources run on Windows and Apple Silicon Mac.
 
 ## Reading and indexing
 

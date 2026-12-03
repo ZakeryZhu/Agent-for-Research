@@ -1,3 +1,4 @@
+var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 /* The sidebar and expanded chrome window share this view. Keep the composer and
    message elements mounted while streaming; the adapter owns the research state. */
 var ZRAChatView = (() => {
@@ -17,8 +18,8 @@ var ZRAChatView = (() => {
     capture:'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5 M8 8h8v8H8z',
   };
   const scopes = [
-    ['all', '全部文献', '全部已同步文献'], ['selected', '当前文献', '当前 PDF／所选文献'],
-    ['collection', '当前收藏', '当前收藏（不含子收藏）'], ['collection-tree', '收藏及子收藏', '当前收藏（含子收藏）'],
+    ['all', zraT('全部文献'), zraT('全部已同步文献')], ['selected', zraT('当前文献'), zraT('当前 PDF／所选文献')],
+    ['collection', zraT('当前收藏'), zraT('当前收藏（不含子收藏）')], ['collection-tree', zraT('收藏及子收藏'), zraT('当前收藏（含子收藏）')],
   ];
   function icon(doc, name) {
     const svg = doc.createElementNS(svgNS, 'svg');
@@ -34,7 +35,7 @@ var ZRAChatView = (() => {
     if (!stamp) return '';
     const d = new Date(stamp);
     if (!Number.isFinite(d.getTime())) return '';
-    return new Intl.DateTimeFormat('zh-CN',{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d);
+    return new Intl.DateTimeFormat(typeof ZRAI18n==='undefined'?'zh-CN':ZRAI18n.locale,{month:'numeric',day:'numeric',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).format(d);
   }
   function eventsOf(detail) {
     try { const rows=JSON.parse(detail.diagnostics || '[]'); return Array.isArray(rows)?rows:[]; }
@@ -70,19 +71,20 @@ var ZRAChatView = (() => {
       }
     }
     if (result.scope.text_pending>0 || result.scope.vector_pending>0 || result.scope.failed>0)
-      result.hint=result.notes.length?'部分文献尚未完成索引，证据限制见来源／过程。':'部分文献尚未完成索引，本次结果可能不完整。';
-    else if (result.remaining>0) result.hint='部分候选文献尚未核查，本次结果可能不完整。';
-    else if (result.notes.length) result.hint='本次核查有证据限制，详见来源／过程。';
+      result.hint=result.notes.length?zraT('部分文献尚未完成索引，证据限制见来源／过程。'):zraT('部分文献尚未完成索引，本次结果可能不完整。');
+    else if (result.remaining>0) result.hint=zraT('部分候选文献尚未核查，本次结果可能不完整。');
+    else if (result.notes.length) result.hint=zraT('本次核查有证据限制，详见来源／过程。');
     return result;
   }
   class ChatView {
     constructor(app,win,root) {
       this.app=app; this.win=win; this.doc=win.document; this.root=root;
+      root.setAttribute('lang',app.uiLocale?.()||'zh-CN');
       this.items=new Map(); this.details=new Map(); this.follow=true; this.manualHeight=0;
       this.groups=new Map();
       this.listeners=[]; this.cid=undefined;
       this.el=(tag,text,cls)=>app.el(this.doc,tag,text,cls);
-      this.box=this.el('section',undefined,'zra'); this.box.setAttribute('aria-label','Agent for Research 聊天');
+      this.box=this.el('section',undefined,'zra');this.box.lang=this.app.uiLocale?.()||'zh-CN'; this.box.setAttribute('aria-label',zraT('Agent for Research 聊天'));
       const link=this.el('link');link.rel='stylesheet';link.href=app.styleURI;
       root.classList.add('zra-mount');root.append(link,this.box);
       this.buildHeader();this.buildFeed();this.buildProgress();this.buildComposer();this.buildIndex();
@@ -144,21 +146,21 @@ var ZRAChatView = (() => {
     }
     buildHeader() {
       this.header=this.el('header',undefined,'zra-header');this.box.append(this.header);
-      this.titleButton=this.button('切换历史会话',()=>this.history.hidden?this.openHistory():this.closeHistory(),'zra-title');
+      this.titleButton=this.button(zraT('切换历史会话'),()=>this.history.hidden?this.openHistory():this.closeHistory(),'zra-title');
       this.titleText=this.el('span');this.titleButton.replaceChildren(this.titleText,icon(this.doc,'down'));
       this.titleButton.setAttribute('aria-haspopup','dialog');this.titleButton.setAttribute('aria-expanded','false');
       const expanded=!this.app.attached.has(this.win);
       const brand=this.el('img',undefined,'zra-brand');brand.src=rootURI+'icons/agent-64.png';brand.alt='Agent for Research';brand.width=28;brand.height=28;
-      this.header.append(brand,this.titleButton,this.button('新建聊天',()=>this.app.newConversation(),'zra-icon','plus'),
-        this.button(expanded?'返回侧栏':'展开窗口',()=>this.app.expandFrom(this.win),'zra-icon',expanded?'collapse':'expand'),
-        this.button('设置',()=>this.app.openSettings(),'zra-icon','settings'));
-      const font=this.el('label',undefined,'zra-font');font.append(this.el('span','Aa'));font.title='聊天字号 / Font size';
-      this.font=this.el('select');this.font.setAttribute('aria-label','聊天字号 / Font size');
-      for(const n of [14,17,19,22,25]){const opt=this.el('option',n+' px'+(n===17?'（默认）':''));opt.value=String(n);this.font.append(opt);}
+      this.header.append(brand,this.titleButton,this.button(zraT('新建聊天'),()=>this.app.newConversation(),'zra-icon','plus'),
+        this.button(expanded?zraT('返回侧栏'):zraT('展开窗口'),()=>this.app.expandFrom(this.win),'zra-icon',expanded?'collapse':'expand'),
+        this.button(zraT('设置'),()=>this.app.openSettings(),'zra-icon','settings'));
+      const font=this.el('label',undefined,'zra-font');font.append(this.el('span','Aa'));font.title=zraT('聊天字号 / Font size');
+      this.font=this.el('select');this.font.setAttribute('aria-label',zraT('聊天字号 / Font size'));
+      for(const n of [14,17,19,22,25]){const opt=this.el('option',n+' px'+(n===17?zraT('（默认）'):''));opt.value=String(n);this.font.append(opt);}
       this.font.onchange=()=>this.app.setChatFont(Number(this.font.value));font.append(this.font);
       this.header.insertBefore(font,this.header.lastChild);this.applyFont(Number(this.app.getPref('chatFontSize',17)));
       this.history=this.el('div',undefined,'zra-history-pop');this.history.hidden=true;
-      this.history.setAttribute('role','dialog');this.history.setAttribute('aria-label','历史会话');this.header.append(this.history);
+      this.history.setAttribute('role','dialog');this.history.setAttribute('aria-label',zraT('历史会话'));this.header.append(this.history);
     }
     applyFont(size){
       if(![14,17,19,22,25].includes(size))size=17;
@@ -175,23 +177,23 @@ var ZRAChatView = (() => {
       const entries=this.el('div',undefined,'zra-history-list');
       for (const c of this.app.conversations) {
         const item=this.el('div',undefined,'zra-history-row');item.dataset.conversationId=c.id;
-        const row=this.button(c.title||'新聊天',async()=>{this.closeHistory();await this.app.load(c.id);},'zra-history-entry');
-        row.replaceChildren(this.el('span',c.title||'新聊天','zra-history-title'));
+        const row=this.button(c.title||zraT('新聊天'),async()=>{this.closeHistory();await this.app.load(c.id);},'zra-history-entry');
+        row.replaceChildren(this.el('span',c.title||zraT('新聊天'),'zra-history-title'));
         row.title=c.title;row.setAttribute('aria-current',String(c.id===this.app.conversation));
         if (c.id===this.app.conversation) row.append(icon(this.doc,'check'));
-        const more=this.button('会话选项 · '+(c.title||'新聊天'),()=>this.openHistoryActions(c,more),'zra-history-more');more.textContent='⋯';
+        const more=this.button(zraT('会话选项 · ')+(c.title||zraT('新聊天')),()=>this.openHistoryActions(c,more),'zra-history-more');more.textContent='⋯';
         more.setAttribute('aria-haspopup','menu');more.setAttribute('aria-expanded','false');
         item.append(row,more);entries.append(item);
       }
       entries.addEventListener('scroll',()=>this.closeHistoryActions());
       this.history.append(entries);
-      if (this.app.attached.has(this.win)) this.history.append(this.button('收起面板',()=>{this.closeHistory();this.app.hide(this.win);},'zra-history-action'));
+      if (this.app.attached.has(this.win)) this.history.append(this.button(zraT('收起面板'),()=>{this.closeHistory();this.app.hide(this.win);},'zra-history-action'));
       (entries.querySelector('[aria-current="true"]') || entries.querySelector('button'))?.focus();
     }
     openHistoryActions(conversation,button){
       const same=this.historyActionButton===button;this.closeHistoryActions();if(same)return;
-      const menu=this.el('div',undefined,'zra-history-actions');menu.setAttribute('role','menu');menu.setAttribute('aria-label','会话选项');
-      for(const [name,action] of [['重命名',()=>this.rename(conversation)],['删除对话',()=>this.confirmDelete(conversation)]]){
+      const menu=this.el('div',undefined,'zra-history-actions');menu.setAttribute('role','menu');menu.setAttribute('aria-label',zraT('会话选项'));
+      for(const [name,action] of [[zraT('重命名'),()=>this.rename(conversation)],[zraT('删除对话'),()=>this.confirmDelete(conversation)]]){
         const item=this.button(name,action,'zra-history-action');item.setAttribute('role','menuitem');menu.append(item);
       }
       this.historyActions=menu;this.historyActionButton=button;button.setAttribute('aria-expanded','true');this.history.append(menu);
@@ -207,35 +209,35 @@ var ZRAChatView = (() => {
     rename(conversation) {
       this.closeHistoryActions();const cid=conversation.id;
       const form=this.el('form',undefined,'zra-rename'),input=this.el('input');
-      input.value=conversation.title||'新聊天';input.maxLength=150;input.setAttribute('aria-label','会话新标题');
-      const save=this.el('button','保存');save.type='submit';
-      const cancel=this.button('取消',()=>this.openHistory()),issue=this.el('p','','zra-menu-error');issue.setAttribute('role','alert');
+      input.value=conversation.title||zraT('新聊天');input.maxLength=150;input.setAttribute('aria-label',zraT('会话新标题'));
+      const save=this.el('button',zraT('保存'));save.type='submit';
+      const cancel=this.button(zraT('取消'),()=>this.openHistory()),issue=this.el('p','','zra-menu-error');issue.setAttribute('role','alert');
       form.append(input,save,cancel);this.history.replaceChildren(form,issue);
       form.addEventListener('submit',async e=>{
         e.preventDefault();const value=input.value.trim();if (!value) return;
         save.disabled=true;
         try {await this.app.renameConversation(cid,value);this.closeHistory();this.titleButton.focus();}
-        catch (err) {save.disabled=false;issue.textContent=err.message||String(err);}
+        catch (err) {save.disabled=false;issue.textContent=zraT(err.message||String(err));}
       });
       input.focus();input.select();
     }
     confirmDelete(conversation){
       this.closeHistoryActions();
-      const form=this.el('div',undefined,'zra-delete-confirm'),question=this.el('p','删除“'+(conversation.title||'新聊天')+'”？');
+      const form=this.el('div',undefined,'zra-delete-confirm'),question=this.el('p',zraT('删除“')+(conversation.title||zraT('新聊天'))+'”？');
       const issue=this.el('p','','zra-menu-error');issue.setAttribute('role','alert');
-      const cancel=this.button('取消',()=>this.openHistory()),remove=this.button('删除对话',async()=>{
+      const cancel=this.button(zraT('取消'),()=>this.openHistory()),remove=this.button(zraT('删除对话'),async()=>{
         remove.disabled=true;
         try{await this.app.deleteConversation(conversation.id);this.openHistory();}
-        catch(err){remove.disabled=false;issue.textContent=err.message||String(err);}
+        catch(err){remove.disabled=false;issue.textContent=zraT(err.message||String(err));}
       },'zra-delete-button');
       form.append(question,cancel,remove,issue);this.history.replaceChildren(form);cancel.focus();
     }
     closeHistory() {this.closeHistoryActions();this.history.hidden=true;this.titleButton.setAttribute('aria-expanded','false');}
     buildFeed() {
       this.stage=this.el('div',undefined,'zra-stage');this.feed=this.el('main',undefined,'zra-feed');
-      this.feed.setAttribute('aria-label','对话消息');this.feed.tabIndex=0;
+      this.feed.setAttribute('aria-label',zraT('对话消息'));this.feed.tabIndex=0;
       this.flow=this.el('div',undefined,'zra-flow');this.feed.append(this.flow);
-      this.navigation=this.el('nav',undefined,'zra-message-nav');this.navigation.setAttribute('aria-label','问题与回答定位');
+      this.navigation=this.el('nav',undefined,'zra-message-nav');this.navigation.setAttribute('aria-label',zraT('问题与回答定位'));
       this.navList=this.el('div',undefined,'zra-nav-list');this.navigation.append(this.navList);this.navButtons=new Map();
       this.navPreview=this.el('div',undefined,'zra-nav-preview');this.navPreview.hidden=true;
       this.navPreview.id='zra-nav-preview-'+Math.random().toString(36).slice(2);this.navPreview.setAttribute('role','tooltip');
@@ -246,10 +248,10 @@ var ZRAChatView = (() => {
         e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:Math.max(0,Math.min(buttons.length-1,i+(e.key==='ArrowDown'?1:-1)));
         buttons[next].focus();buttons[next].scrollIntoView({block:'nearest'});this.showMessagePreview(buttons[next]);
       });
-      this.latest=this.button('回到最新',()=>{this.follow=true;this.feed.scrollTop=this.feed.scrollHeight;this.latest.hidden=true;},'zra-latest','latest');
-      this.latest.append(this.el('span','回到最新'));this.latest.hidden=true;
-      this.quoteAction=this.button('引用提问',()=>this.takeQuote(),'zra-selection-action','quote');
-      this.quoteAction.append(this.el('span','引用提问'));this.quoteAction.hidden=true;
+      this.latest=this.button(zraT('回到最新'),()=>{this.follow=true;this.feed.scrollTop=this.feed.scrollHeight;this.latest.hidden=true;},'zra-latest','latest');
+      this.latest.append(this.el('span',zraT('回到最新')));this.latest.hidden=true;
+      this.quoteAction=this.button(zraT('引用提问'),()=>this.takeQuote(),'zra-selection-action','quote');
+      this.quoteAction.append(this.el('span',zraT('引用提问')));this.quoteAction.hidden=true;
       this.quoteAction.addEventListener('mousedown',e=>e.preventDefault());
       this.stage.append(this.navigation,this.feed,this.latest,this.quoteAction,this.navPreview);this.box.append(this.stage);
       this.feed.addEventListener('scroll',()=>{
@@ -292,7 +294,7 @@ var ZRAChatView = (() => {
     }
     messagePreview(row){
       const text=(row.message.text||'').replace(/\s+/g,' ').trim();
-      return {label:row.message.role==='user'?'问题':'回答',text:text || (row.status==='running'?'正在生成回答…':'暂无文字')};
+      return {label:row.message.role==='user'?zraT('问题'):zraT('回答'),text:text || (row.status==='running'?zraT('正在生成回答…'):zraT('暂无文字'))};
     }
     renderNavigation(){
       const ids=new Set();
@@ -301,7 +303,7 @@ var ZRAChatView = (() => {
         const id=String(message.id),row=this.items.get(id);if(!row)continue;ids.add(id);
         let button=this.navButtons.get(id);
         if(!button){
-          button=this.button('定位消息',()=>this.jumpToMessage(id),'zra-nav-mark');button.title='';button.dataset.messageId=id;
+          button=this.button(zraT('定位消息'),()=>this.jumpToMessage(id),'zra-nav-mark');button.title='';button.dataset.messageId=id;
           button.replaceChildren(this.el('span'));button.setAttribute('aria-describedby',this.navPreview.id);
           button.addEventListener('mouseenter',()=>this.showMessagePreview(button));
           button.addEventListener('mouseleave',()=>{if(this.doc.activeElement!==button)this.hideMessagePreview();});
@@ -364,7 +366,7 @@ var ZRAChatView = (() => {
     }
     parkGroup(group,height){
       if(group.parked || group.shell.contains(this.doc.activeElement) || [...group.rows].some(r=>r.open || r.status==='running'))return;
-      const frag=this.doc.createDocumentFragment(),open=this.button('阅读此处的历史消息',()=>{
+      const frag=this.doc.createDocumentFragment(),open=this.button(zraT('阅读此处的历史消息'),()=>{
         this.restoreGroup(group);
         const row=[...group.rows][0];if(row){this.restoreBody(row);row.body.tabIndex=-1;row.body.focus({preventScroll:true});row.body.scrollIntoView({block:'nearest'});}
       },'zra-resume-body');
@@ -386,7 +388,7 @@ var ZRAChatView = (() => {
     parkBody(row,height){
       if(row.parked || row.open || row.status==='running' || row.body.contains(this.doc.activeElement))return;
       const fragment=this.doc.createDocumentFragment();
-      const open=this.button('阅读此条助手回答',()=>{this.restoreBody(row);row.body.tabIndex=-1;row.body.focus({preventScroll:true});row.body.scrollIntoView({block:'nearest'});},'zra-resume-body');
+      const open=this.button(zraT('阅读此条助手回答'),()=>{this.restoreBody(row);row.body.tabIndex=-1;row.body.focus({preventScroll:true});row.body.scrollIntoView({block:'nearest'});},'zra-resume-body');
       row.body.style.height=height+'px';
       while(row.body.firstChild)fragment.append(row.body.firstChild);
       row.parked=fragment;row.body.append(open);
@@ -461,23 +463,23 @@ var ZRAChatView = (() => {
       const footer=this.el('footer',undefined,'zra-compose');this.box.append(footer);
       this.composer=this.el('div',undefined,'zra-composer');footer.append(this.composer);
       const handle=this.el('div',undefined,'zra-resize-input');handle.tabIndex=0;handle.setAttribute('role','separator');
-      handle.setAttribute('aria-label','调整输入区高度');handle.setAttribute('aria-orientation','horizontal');handle.title='拖动调整输入区高度';
+      handle.setAttribute('aria-label',zraT('调整输入区高度'));handle.setAttribute('aria-orientation','horizontal');handle.title=zraT('拖动调整输入区高度');
       this.composer.append(handle);
       this.quoteCard=this.el('div',undefined,'zra-quote-card');this.quoteText=this.el('span');this.quoteCard.hidden=true;
-      this.quoteCard.append(icon(this.doc,'quote'),this.quoteText,this.button('移除引用',()=>{this.app.quote=null;this.app.render();this.input.focus();},'zra-icon','close'));
-      this.shotPreview=this.el('img',undefined,'zra-shot-thumb');this.shotPreview.alt='所选 PDF 区域';
-      this.shotThumb=this.button('查看截图',()=>{const q=this.app.quote;if(!q?.shot)return;this.shotFull.src=q.image;this.shotDialog.hidden=false;this.shotClose.focus();},'zra-shot-thumb-btn');this.shotThumb.replaceChildren(this.shotPreview);this.shotThumb.hidden=true;
-      this.shotDialog=this.el('div',undefined,'zra-shot-dialog');this.shotDialog.hidden=true;this.shotDialog.setAttribute('role','dialog');this.shotDialog.setAttribute('aria-label','所选 PDF 区域预览');
-      this.shotClose=this.button('关闭截图预览',()=>this.closeShot(),'zra-icon','close');this.shotFull=this.el('img');this.shotFull.alt='截图原图预览';this.shotDialog.append(this.shotClose,this.shotFull);this.stage.append(this.shotDialog);
-      this.shotEdit=this.button('校对截图文字',()=>{this.shotEditor.hidden=!this.shotEditor.hidden;if(!this.shotEditor.hidden)this.shotEditor.focus();},'zra-shot-edit');this.shotEdit.textContent='校对';this.shotEdit.hidden=true;
-      this.shotEditor=this.el('textarea',undefined,'zra-shot-editor');this.shotEditor.setAttribute('aria-label','校对截图文字');this.shotEditor.placeholder='填写或校对截图中的文字';this.shotEditor.hidden=true;
+      this.quoteCard.append(icon(this.doc,'quote'),this.quoteText,this.button(zraT('移除引用'),()=>{this.app.quote=null;this.app.render();this.input.focus();},'zra-icon','close'));
+      this.shotPreview=this.el('img',undefined,'zra-shot-thumb');this.shotPreview.alt=zraT('所选 PDF 区域');
+      this.shotThumb=this.button(zraT('查看截图'),()=>{const q=this.app.quote;if(!q?.shot)return;this.shotFull.src=q.image;this.shotDialog.hidden=false;this.shotClose.focus();},'zra-shot-thumb-btn');this.shotThumb.replaceChildren(this.shotPreview);this.shotThumb.hidden=true;
+      this.shotDialog=this.el('div',undefined,'zra-shot-dialog');this.shotDialog.hidden=true;this.shotDialog.setAttribute('role','dialog');this.shotDialog.setAttribute('aria-label',zraT('所选 PDF 区域预览'));
+      this.shotClose=this.button(zraT('关闭截图预览'),()=>this.closeShot(),'zra-icon','close');this.shotFull=this.el('img');this.shotFull.alt=zraT('截图原图预览');this.shotDialog.append(this.shotClose,this.shotFull);this.stage.append(this.shotDialog);
+      this.shotEdit=this.button(zraT('校对截图文字'),()=>{this.shotEditor.hidden=!this.shotEditor.hidden;if(!this.shotEditor.hidden)this.shotEditor.focus();},'zra-shot-edit');this.shotEdit.textContent=zraT('校对');this.shotEdit.hidden=true;
+      this.shotEditor=this.el('textarea',undefined,'zra-shot-editor');this.shotEditor.setAttribute('aria-label',zraT('校对截图文字'));this.shotEditor.placeholder=zraT('填写或校对截图中的文字');this.shotEditor.hidden=true;
       this.shotEditor.addEventListener('input',()=>{const q=this.app.quote;if(!q?.shot)return;q.text=this.shotEditor.value;q.stage=q.text.trim()?'ready':'empty';for(const v of this.app.visibleViews())v.renderComposer();});
       this.quoteCard.insertBefore(this.shotThumb,this.quoteText);this.quoteCard.insertBefore(this.shotEdit,this.quoteCard.lastChild);
-      this.input=this.el('textarea');this.input.placeholder='输入问题…';this.input.rows=2;this.input.setAttribute('aria-label','输入问题');
+      this.input=this.el('textarea');this.input.placeholder=zraT('输入问题…');this.input.rows=2;this.input.setAttribute('aria-label',zraT('输入问题'));
       this.inputArea=this.el('div',undefined,'zra-input-area');
       this.inputSizer=this.el('div','\u200b','zra-input-sizer');this.inputSizer.setAttribute('aria-hidden','true');
       this.inputArea.append(this.inputSizer,this.input);this.composer.append(this.quoteCard,this.shotEditor,this.inputArea);
-      this.recoverDraft=this.button('恢复未发送内容',()=>this.app.recoverDraft(),'zra-text-button');
+      this.recoverDraft=this.button(zraT('恢复未发送内容'),()=>this.app.recoverDraft(),'zra-text-button');
       this.recoverDraft.hidden=true;this.composer.append(this.recoverDraft);
       this.onlineSearch=this.el('input');this.onlineSearch.type='checkbox';
       this.onlineSearch.checked=!!this.app.getPref('onlineSearchEnabled',false);
@@ -494,11 +496,11 @@ var ZRAChatView = (() => {
       };
       const tools=this.el('div',undefined,'zra-tools');this.composer.append(tools);
       const researchTools=this.el('div',undefined,'zra-research-tools');tools.append(researchTools);
-      this.scope=this.picker(researchTools,'研究范围','scope');this.buildModelMenu(tools);
-      this.capture=this.button('截图提问：框选当前 PDF 区域',()=>this.app.capture(this.win),'zra-icon zra-capture','capture');
+      this.scope=this.picker(researchTools,zraT('研究范围'),'scope');this.buildModelMenu(tools);
+      this.capture=this.button(zraT('截图提问：框选当前 PDF 区域'),()=>this.app.capture(this.win),'zra-icon zra-capture','capture');
       researchTools.append(this.capture,this.onlineLabel);
       this.scope.select.onchange=()=>{this.app.setPref('scope',this.scope.select.value);this.app.render();};
-      this.send=this.button('发送问题',()=>{
+      this.send=this.button(zraT('发送问题'),()=>{
         const submission=this.app.currentSubmission();
         return this.app.active || (submission && submission.phase!=='accepted')?this.app.stopCurrent():sendQuestion();
       },'zra-send','send');
@@ -530,20 +532,20 @@ var ZRAChatView = (() => {
       const wrap=this.el('div',undefined,'zra-model-control'),text=this.el('span'),list=this.el('div',undefined,'zra-model-list');
       this.model={wrap,text,list,signature:'',buttons:new Map()};tools.append(wrap);
       const toggle=()=>{if(!this.modelMenu.hidden){this.closeModelMenu();return;}this.closeHistory();this.closeIndex();this.modelMenu.hidden=false;this.modelButton.setAttribute('aria-expanded','true');this.effortButton.setAttribute('aria-expanded','true');list.querySelector('[aria-checked="true"]')?.focus();};
-      this.modelButton=this.button('选择聊天模型',toggle,'zra-model-button');this.modelChevron=icon(this.doc,'down');this.modelButton.replaceChildren(text,this.modelChevron);
-      this.effortButton=this.button('设置推理强度',toggle,'zra-effort-button');this.effortText=this.el('span');this.effortButton.replaceChildren(this.effortText,icon(this.doc,'down'));wrap.append(this.modelButton,this.effortButton);
-      this.modelMenu=this.el('div',undefined,'zra-model-menu');this.modelMenu.hidden=true;this.modelMenu.id='zra-model-menu-'+Math.random().toString(36).slice(2);this.modelMenu.setAttribute('role','dialog');this.modelMenu.setAttribute('aria-label','模型与推理强度');
+      this.modelButton=this.button(zraT('选择聊天模型'),toggle,'zra-model-button');this.modelChevron=icon(this.doc,'down');this.modelButton.replaceChildren(text,this.modelChevron);
+      this.effortButton=this.button(zraT('设置推理强度'),toggle,'zra-effort-button');this.effortText=this.el('span');this.effortButton.replaceChildren(this.effortText,icon(this.doc,'down'));wrap.append(this.modelButton,this.effortButton);
+      this.modelMenu=this.el('div',undefined,'zra-model-menu');this.modelMenu.hidden=true;this.modelMenu.id='zra-model-menu-'+Math.random().toString(36).slice(2);this.modelMenu.setAttribute('role','dialog');this.modelMenu.setAttribute('aria-label',zraT('模型与推理强度'));
       for(const button of [this.modelButton,this.effortButton]){button.setAttribute('aria-haspopup','dialog');button.setAttribute('aria-expanded','false');button.setAttribute('aria-controls',this.modelMenu.id);}
-      const label=this.el('div','聊天模型','zra-model-heading');list.setAttribute('role','radiogroup');list.setAttribute('aria-label','主模型');
+      const label=this.el('div',zraT('聊天模型'),'zra-model-heading');list.setAttribute('role','radiogroup');list.setAttribute('aria-label',zraT('主模型'));
       list.addEventListener('keydown',e=>{if(!['ArrowUp','ArrowDown','Home','End'].includes(e.key))return;e.preventDefault();const buttons=[...list.children],i=buttons.indexOf(this.doc.activeElement);if(i<0)return;buttons[e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowDown'?1:-1)+buttons.length)%buttons.length].focus();});
-      const heading=this.el('div','推理强度','zra-effort-heading');this.effortHeading=heading;
-      this.effortChoices=this.el('div',undefined,'zra-effort-options');this.effortChoices.setAttribute('role','radiogroup');this.effortChoices.setAttribute('aria-label','推理强度');
+      const heading=this.el('div',zraT('推理强度'),'zra-effort-heading');this.effortHeading=heading;
+      this.effortChoices=this.el('div',undefined,'zra-effort-options');this.effortChoices.setAttribute('role','radiogroup');this.effortChoices.setAttribute('aria-label',zraT('推理强度'));
       this.effortBudget=this.el('div',undefined,'zra-effort-budget');this.effortBudget.hidden=true;
-      this.budgetInput=this.el('input');this.budgetInput.type='number';this.budgetInput.step='1';this.budgetInput.setAttribute('aria-label','思考 Token 预算');
-      const apply=this.button('应用预算',()=>{this.app.setReasoning('budget:'+this.budgetInput.value);},'zra-budget-apply');apply.textContent='应用';
-      this.effortBudget.append(this.el('span','思考 Token'),this.budgetInput,apply);
+      this.budgetInput=this.el('input');this.budgetInput.type='number';this.budgetInput.step='1';this.budgetInput.setAttribute('aria-label',zraT('思考 Token 预算'));
+      const apply=this.button(zraT('应用预算'),()=>{this.app.setReasoning('budget:'+this.budgetInput.value);},'zra-budget-apply');apply.textContent=zraT('应用');
+      this.effortBudget.append(this.el('span',zraT('思考 Token')),this.budgetInput,apply);
       this.effortNote=this.el('p','','zra-effort-note');
-      const settings=this.button('打开模型高级设置',()=>{this.closeModelMenu();this.app.openSettings();},'zra-model-settings');settings.textContent='模型设置';
+      const settings=this.button(zraT('打开模型高级设置'),()=>{this.closeModelMenu();this.app.openSettings();},'zra-model-settings');settings.textContent=zraT('模型设置');
       this.modelMenu.append(label,list,heading,this.effortChoices,this.effortBudget,this.effortNote,settings);this.composer.append(this.modelMenu);
       this.effortChoices.addEventListener('keydown',e=>{if(!['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return;const buttons=[...this.effortChoices.children],i=buttons.indexOf(this.doc.activeElement);if(i<0)return;e.preventDefault();const next=e.key==='Home'?0:e.key==='End'?buttons.length-1:(i+(e.key==='ArrowRight'?1:-1)+buttons.length)%buttons.length;const value=buttons[next].dataset.effort;this.app.setReasoning(value);this.effortChoices.querySelector(`[data-effort="${value}"]`)?.focus();});
     }
@@ -569,14 +571,14 @@ var ZRAChatView = (() => {
     renderReasoning(){
       const cap=this.app.reasoningCapability(),selected=this.app.selectedReasoning(),name=this.app.reasoningName(selected);
       this.modelButton.title=this.app.chatModelTitle(this.app.selectedModelChoice());
-      this.effortButton.hidden=cap.mode==='none';this.modelChevron.style.display=cap.mode==='none'?'':'none';this.effortText.textContent=name;this.effortButton.title='推理强度：'+name+' · 点击调整';this.effortButton.setAttribute('aria-label','推理强度：'+name);
+      this.effortButton.hidden=cap.mode==='none';this.modelChevron.style.display=cap.mode==='none'?'':'none';this.effortText.textContent=name;this.effortButton.title=zraT('推理强度：')+name+zraT(' · 点击调整');this.effortButton.setAttribute('aria-label',zraT('推理强度：')+name);
       const signature=JSON.stringify([this.app.modelChoice,cap,selected,!!this.app.active]);if(signature===this.effortSignature)return;this.effortSignature=signature;
       this.effortChoices.replaceChildren();this.effortHeading.hidden=this.effortChoices.hidden=cap.mode==='none';
-      for(const value of cap.choices||['default']){const button=this.button(this.app.reasoningName(value),()=>this.app.setReasoning(value),'zra-effort-option');button.textContent=this.app.reasoningName(value);button.title=value==='default'?'使用服务商默认设置':value;button.dataset.effort=value;button.setAttribute('role','radio');button.setAttribute('aria-checked',String(selected===value));button.tabIndex=selected===value?0:-1;this.effortChoices.append(button);}
+      for(const value of cap.choices||['default']){const button=this.button(this.app.reasoningName(value),()=>this.app.setReasoning(value),'zra-effort-option');button.textContent=this.app.reasoningName(value);button.title=value==='default'?zraT('使用服务商默认设置'):value;button.dataset.effort=value;button.setAttribute('role','radio');button.setAttribute('aria-checked',String(selected===value));button.tabIndex=selected===value?0:-1;this.effortChoices.append(button);}
       if(![...this.effortChoices.children].some(b=>b.tabIndex===0)&&this.effortChoices.firstChild)this.effortChoices.firstChild.tabIndex=0;
       this.effortBudget.hidden=cap.mode!=='budget';
       if(cap.mode==='budget'){this.budgetInput.min=cap.budget_min;this.budgetInput.max=cap.budget_max;this.budgetInput.placeholder=cap.budget_min+'–'+cap.budget_max;this.budgetInput.value=selected.startsWith('budget:')?selected.slice(7):'';}
-      this.effortNote.textContent=(cap.mode==='unknown'?'尚未确认此模型的推理选项，当前使用服务商默认。可刷新模型列表或在高级设置填写已确认的能力。':cap.mode==='none'?'此模型不提供推理强度选项。':selected==='default'?'默认由服务商决定；选择其他选项后随下次提问生效。':'所选强度随下次提问生效。')+(this.app.active?' 正在执行的任务继续使用启动时的设置。':'');
+      this.effortNote.textContent=(cap.mode==='unknown'?zraT('尚未确认此模型的推理选项，当前使用服务商默认。可刷新模型列表或在高级设置填写已确认的能力。'):cap.mode==='none'?zraT('此模型不提供推理强度选项。'):selected==='default'?zraT('默认由服务商决定；选择其他选项后随下次提问生效。'):zraT('所选强度随下次提问生效。'))+(this.app.active?zraT(' 正在执行的任务继续使用启动时的设置。'):'');
     }
     buildProgress(){
       // A temporary turn while the POST is in flight; never insert speculative
@@ -587,9 +589,9 @@ var ZRAChatView = (() => {
       this.pendingText=this.el('div',undefined,'zra-body plain');this.pendingQuestion.append(this.pendingQuote,this.pendingText);
       this.pendingTurn.append(this.pendingQuestion);
       this.progress=this.el('div',undefined,'zra-progress');this.progress.hidden=true;
-      this.progressToggle=this.button('查看本轮研究进展',()=>{this.progressList.hidden=!this.progressList.hidden;this.progressToggle.setAttribute('aria-expanded',String(!this.progressList.hidden));if(!this.progressList.hidden)this.fillProgress();},'zra-progress-toggle');
+      this.progressToggle=this.button(zraT('查看本轮研究进展'),()=>{this.progressList.hidden=!this.progressList.hidden;this.progressToggle.setAttribute('aria-expanded',String(!this.progressList.hidden));if(!this.progressList.hidden)this.fillProgress();},'zra-progress-toggle');
       this.progressToggle.setAttribute('aria-expanded','false');
-      this.progressLead=this.el('strong','研究进展');this.progressLine=this.el('span');this.progressLine.setAttribute('role','status');this.progressLine.setAttribute('aria-live','polite');
+      this.progressLead=this.el('strong',zraT('研究进展'));this.progressLine=this.el('span');this.progressLine.setAttribute('role','status');this.progressLine.setAttribute('aria-live','polite');
       this.progressToggle.replaceChildren(this.el('i',undefined,'zra-live-dot'),this.progressLead,this.progressLine,icon(this.doc,'down'));
       this.progressList=this.el('ol',undefined,'zra-progress-list');this.progressList.hidden=true;this.progress.append(this.progressToggle,this.progressList);
     }
@@ -637,8 +639,8 @@ var ZRAChatView = (() => {
       if(shot){
         if(this.shotPreview.getAttribute('src')!==q.image)this.shotPreview.src=q.image;
         this.shotEdit.disabled=q.stage==='reading';
-        const msg=q.stage==='reading'?'正在本机识别文字…':q.text.trim()?q.text:(q.issue||'未识别到文字，可校对或重选');
-        this.quoteText.textContent='截图 · PDF 第 '+(q.page_index+1)+' 页 · '+msg;this.quoteText.title='发送校对后的文字和页码，不发送图片';
+        const msg=q.stage==='reading'?zraT('正在本机识别文字…'):q.text.trim()?q.text:(q.issue||zraT('未识别到文字，可校对或重选'));
+        this.quoteText.textContent=zraT('截图 · PDF 第 ')+(q.page_index+1)+zraT(' 页 · ')+msg;this.quoteText.title=zraT('发送校对后的文字和页码，不发送图片');
         if(this.shotEditor.value!==q.text)this.shotEditor.value=q.text;
       }else{this.shotPreview.removeAttribute('src');this.shotEditor.hidden=true;if(q){this.quoteText.textContent=q.text;this.quoteText.title=q.text;}}
       const mode=this.app.getPref('scope','all'),entry=scopes.find(s=>s[0]===mode)||scopes[0];
@@ -652,22 +654,23 @@ var ZRAChatView = (() => {
       this.onlineLabel.hidden=!this.app.settings;
       this.onlineSearch.disabled=!this.app.onlineReady() || active || !!this.app.submitting;
       this.onlineSearch.checked=!!this.app.getPref('onlineSearchEnabled',false);
-      this.onlineLabel.title=this.app.onlineReady()?'开启后可在问题中指定网站，自动使用已连接网页；再次点击关闭':'在设置中连接网站或配置公网检索';
+      this.onlineLabel.title=this.app.onlineReady()?zraT('开启后可在问题中指定网站，自动使用已连接网页；再次点击关闭'):zraT('在设置中连接网站或配置公网检索');
       if(this.sending!==canStop){this.sending=canStop;this.send.replaceChildren(icon(this.doc,canStop?'stop':'send'));}
-      this.send.setAttribute('aria-label',stopping?'正在停止':active?'停止任务':preparing?'取消提交':'发送问题');
-      this.send.title=stopping?'正在结束当前操作':active?'停止当前任务':preparing?'取消本次提交':'发送问题（Enter 发送，Shift+Enter 换行）';
+      this.send.setAttribute('aria-label',stopping?zraT('正在停止'):active?zraT('停止任务'):preparing?zraT('取消提交'):zraT('发送问题'));
+      this.send.title=stopping?zraT('正在结束当前操作'):active?zraT('停止当前任务'):preparing?zraT('取消本次提交'):zraT('发送问题（Enter 发送，Shift+Enter 换行）');
       this.send.disabled=stopping || (!canStop && (!!this.app.submitting || !this.app.base || !this.app.selectedModelChoice() || (shot && (q.stage==='reading'||!q.text.trim()))));
       this.updateStatus();
     }
     fillProgress(){
       const lines=this.app.timelines.get(this.app.active)||[];
-      this.progressList.replaceChildren(...(lines.length?lines:[this.progressLine.textContent]).map(t=>this.el('li',t)));
+      this.progressList.replaceChildren(...(lines.length?lines:[this.progressLine.textContent]).map(t=>this.el('li',zraT(t))));
     }
     updateStatus() {
       if(!this.progress)return;
       const tid=this.app.active,submitting=this.app.submitting && this.app.submittingCid===this.cid;
       const submission=this.app.currentSubmission();
-      const notice=this.app.uiError || this.app.runtimeNotice || (submission?.cancelled && submission.phase==='posting'?'已请求取消，正在等待提交结果以停止任务…':tid?(this.app.progressNotice||'正在连接任务进展…'):submitting?(submission?.phase==='accepted'?'正在载入已提交的消息…':'正在准备问题与检索范围…'):'');
+      const rawNotice=this.app.uiError || this.app.runtimeNotice || (submission?.cancelled && submission.phase==='posting'?zraT('已请求取消，正在等待提交结果以停止任务…'):tid?(this.app.progressNotice||zraT('正在连接任务进展…')):submitting?(submission?.phase==='accepted'?zraT('正在载入已提交的消息…'):zraT('正在准备问题与检索范围…')):'');
+      const notice=zraT(rawNotice);
       let row=this.runningRow;
       if(!row || row.status!=='running' || row.message.task_id!==tid || this.items.get(String(row.message.id))!==row)row=null;
       if(notice){
@@ -691,19 +694,19 @@ var ZRAChatView = (() => {
       }
       if(this.empty)this.empty.hidden=!!notice;
       if(this.progressLine.textContent!==notice){this.progressLine.textContent=notice;if(!this.progressList.hidden)this.fillProgress();}
-      const lead=this.app.uiError?'提示':'研究进展';if(this.progressLead.textContent!==lead)this.progressLead.textContent=lead;
+      const lead=this.app.uiError?zraT('提示'):zraT('研究进展');if(this.progressLead.textContent!==lead)this.progressLead.textContent=lead;
       if(this.progressTask!==this.app.active || !notice){this.progressList.hidden=true;this.progressToggle.setAttribute('aria-expanded','false');this.progressTask=this.app.active;}
       if(this.progress.hidden!==!notice)this.progress.hidden=!notice;
       this.refreshIndex();
     }
     buildIndex() {
       this.indexStrip=this.el('div',undefined,'zra-index-strip');
-      this.indexButton=this.button('索引状态',()=>this.indexPanel.hidden?this.openIndex():this.closeIndex(),'zra-index-button');
-      this.indexDot=this.el('span',undefined,'zra-index-dot');this.indexLabel=this.el('span','索引状态');
+      this.indexButton=this.button(zraT('索引状态'),()=>this.indexPanel.hidden?this.openIndex():this.closeIndex(),'zra-index-button');
+      this.indexDot=this.el('span',undefined,'zra-index-dot');this.indexLabel=this.el('span',zraT('索引状态'));
       this.indexButton.replaceChildren(this.indexDot,this.indexLabel,icon(this.doc,'down'));
       this.indexButton.setAttribute('aria-expanded','false');this.indexButton.setAttribute('aria-haspopup','dialog');
       this.indexPanel=this.el('section',undefined,'zra-index-pop');this.indexPanel.hidden=true;
-      this.indexPanel.setAttribute('role','dialog');this.indexPanel.setAttribute('aria-label','索引详情');
+      this.indexPanel.setAttribute('role','dialog');this.indexPanel.setAttribute('aria-label',zraT('索引详情'));
       this.indexStrip.append(this.indexButton,this.indexPanel);this.box.append(this.indexStrip);
     }
     indexInfo() {
@@ -713,19 +716,19 @@ var ZRAChatView = (() => {
       const pending=rows.filter(r=>(!r.text_ready || !r.lexical_ready || !r.vector_ready) && !failedIds.has(r.source_id));
       const working=rows.some(r=>['indexing','lexing','vectorizing'].includes(r.status));
       let label;
-      if (!this.app.base)label='本地组件未连接';
-      else if(!this.app.hasIndex)label='正在读取索引状态';
-      else if(!rows.length)label='尚无已授权文献';
-      else if(!pending.length&&!failed.length)label='索引就绪';
-      else if(working)label='索引处理中';
-      else if(q.pdf_paused && q.vector_paused)label='索引已暂停';
-      else if(pending.length)label='索引待处理';
-      else label='索引需处理';
-      return {rows,q,failed,pending,label:label+(failed.length?' · '+failed.length+' 项异常':'')};
+      if (!this.app.base)label=zraT('本地组件未连接');
+      else if(!this.app.hasIndex)label=zraT('正在读取索引状态');
+      else if(!rows.length)label=zraT('尚无已授权文献');
+      else if(!pending.length&&!failed.length)label=zraT('索引就绪');
+      else if(working)label=zraT('索引处理中');
+      else if(q.pdf_paused && q.vector_paused)label=zraT('索引已暂停');
+      else if(pending.length)label=zraT('索引待处理');
+      else label=zraT('索引需处理');
+      return {rows,q,failed,pending,label:label+(failed.length?' · '+failed.length+zraT(' 项异常'):'')};
     }
     refreshIndex(){
       if(!this.indexLabel)return;
-      const info=this.indexInfo(),title=info.label+'，查看详情';
+      const info=this.indexInfo(),title=info.label+zraT('，查看详情');
       if(this.indexLabel.textContent!==info.label)this.indexLabel.textContent=info.label;
       this.indexDot.classList.toggle('issue',!!info.failed.length);
       if(this.indexButton.title!==title){this.indexButton.title=title;this.indexButton.setAttribute('aria-label',title);}
@@ -743,25 +746,25 @@ var ZRAChatView = (() => {
     }
     drawIndex(info) {
       const {rows,q,failed}=this.indexInfo();
-      const title=this.el('div',undefined,'zra-pop-title');title.append(this.el('strong','索引状态'),this.button('关闭索引详情',()=>{this.closeIndex();this.indexButton.focus();},'zra-icon','close'));
+      const title=this.el('div',undefined,'zra-pop-title');title.append(this.el('strong',zraT('索引状态')),this.button(zraT('关闭索引详情'),()=>{this.closeIndex();this.indexButton.focus();},'zra-icon','close'));
       this.indexPanel.replaceChildren(title);
-      if(!this.app.base){this.indexPanel.append(this.button('打开设置',()=>this.app.openSettings(),'zra-text-action'));return;}
+      if(!this.app.base){this.indexPanel.append(this.button(zraT('打开设置'),()=>this.app.openSettings(),'zra-text-action'));return;}
       const counts=this.el('dl',undefined,'zra-counts');
-      for(const [name,n] of [['授权',rows.length],['可读正文',rows.filter(r=>r.text_ready).length],['关键词就绪',rows.filter(r=>r.lexical_ready).length],['向量就绪',rows.filter(r=>r.vector_ready).length]]){
+      for(const [name,n] of [[zraT('授权'),rows.length],[zraT('可读正文'),rows.filter(r=>r.text_ready).length],[zraT('关键词就绪'),rows.filter(r=>r.lexical_ready).length],[zraT('向量就绪'),rows.filter(r=>r.vector_ready).length]]){
         const pair=this.el('div');pair.append(this.el('dt',name),this.el('dd',String(n)));counts.append(pair);
       }
-      this.indexPanel.append(counts,this.el('p',`本地解析${q.pdf_paused?'已暂停':'已开启'} · 向量化${q.vector_paused?'已暂停':'已开启'}`,'zra-muted'));
+      this.indexPanel.append(counts,this.el('p',zraT("本地解析{0} · 向量化{1}", q.pdf_paused?zraT('已暂停'):zraT('已开启'), q.vector_paused?zraT('已暂停'):zraT('已开启')),'zra-muted'));
       const progress=new Map((info?.pages || []).map(p=>[p.source_id,p]));
       for(const r of [...rows.filter(r=>['indexing','lexing','vectorizing'].includes(r.status)),...failed]) {
         const row=this.el('div',undefined,'zra-index-row'),p=progress.get(r.source_id);
-        row.append(this.el('strong',r.title),this.el('span',r.reason || ({indexing:'正在解析',lexing:'正在建立关键词索引',vectorizing:'正在向量化'}[r.status] || r.status)));
-        if(p?.ocr_candidates)row.append(this.el('span',`OCR ${p.ocr_completed}/${p.ocr_candidates} 页`));
-        if(r.status.endsWith('failed')||r.status==='waiting_config')row.append(this.button('重试',async()=>{
+        row.append(this.el('strong',r.title),this.el('span',zraT(r.reason) || ({indexing:zraT('正在解析'),lexing:zraT('正在建立关键词索引'),vectorizing:zraT('正在向量化')}[r.status] || r.status)));
+        if(p?.ocr_candidates)row.append(this.el('span',zraT("OCR {0}/{1} 页", p.ocr_completed, p.ocr_candidates)));
+        if(r.status.endsWith('failed')||r.status==='waiting_config')row.append(this.button(zraT('重试'),async()=>{
           await this.app.api(this.app.path('/sources/retry'),'POST',{source_id:r.source_id});await this.openIndex();
         },'zra-text-action'));
         this.indexPanel.append(row);
       }
-      this.indexPanel.append(this.button('处理设置',()=>this.app.openSettings(),'zra-text-action'));
+      this.indexPanel.append(this.button(zraT('处理设置'),()=>this.app.openSettings(),'zra-text-action'));
     }
     createItem(m) {
       const article=this.el('article',undefined,'zra-message '+m.role);article.dataset.messageId=String(m.id);
@@ -779,13 +782,13 @@ var ZRAChatView = (() => {
         }catch(e){this.app.error(e);}
       });
       if(m.role==='assistant'){
-        const copy=this.button('复制',()=>{
+        const copy=this.button(zraT('复制'),()=>{
           this.app.copyText(row.message.text||'');
-          copy.title='已复制';copy.classList.add('copied');this.win.setTimeout(()=>{copy.title='复制';copy.classList.remove('copied');},1200);
+          copy.title=zraT('已复制');copy.classList.add('copied');this.win.setTimeout(()=>{copy.title=zraT('复制');copy.classList.remove('copied');},1200);
         },'zra-meta-action','copy');
-        copy.append(this.el('span','复制'));
-        row.detailButton=this.button('来源／过程',()=>this.toggleDetail(row),'zra-meta-action','source');
-        row.detailButton.append(this.el('span','来源／过程'));row.detailButton.setAttribute('aria-expanded','false');
+        copy.append(this.el('span',zraT('复制')));
+        row.detailButton=this.button(zraT('来源／过程'),()=>this.toggleDetail(row),'zra-meta-action','source');
+        row.detailButton.append(this.el('span',zraT('来源／过程')));row.detailButton.setAttribute('aria-expanded','false');
         meta.append(copy,row.detailButton);
       }
       const group=this.groupForItem();row.group=group;group.rows.add(row);
@@ -800,7 +803,7 @@ var ZRAChatView = (() => {
       if(row.meta.hidden!==waiting)row.meta.hidden=waiting;
       if(ended)row.checkedCoverage=false;
       row.message=m;const detail=this.details.get(m.task_id);
-      const incomplete=m.role==='assistant' && m.status!=='running' ? (m.incomplete_notice||'') : '';
+      const incomplete=m.role==='assistant' && m.status!=='running' ? zraT(m.incomplete_notice||'') : '';
       if(row.incomplete.textContent!==incomplete)row.incomplete.textContent=incomplete;
       row.incomplete.hidden=!incomplete;
       const changed=row.html!==m.html || row.text!==m.text || row.coverageDetail!==detail;
@@ -871,7 +874,7 @@ var ZRAChatView = (() => {
     }
     collapseControl(target,action){
       const footer=this.el('div',undefined,'zra-collapse-footer');
-      footer.append(this.button('折叠内容',()=>{
+      footer.append(this.button(zraT('折叠内容'),()=>{
         this.follow=false;this.hideMessagePreview();
         if(action)action();else target.open=false;
         const anchor=target.localName==='details'?target.querySelector('summary'):target;
@@ -892,31 +895,31 @@ var ZRAChatView = (() => {
       }catch(e){if(row.detailSerial!==serial)return;row.open=false;row.detailButton.setAttribute('aria-expanded','false');throw e;}
     }
     detailPanel(d,info,cid,tid) {
-      const panel=this.el('section',undefined,'zra-detail');panel.setAttribute('aria-label','来源与研究过程');
+      const panel=this.el('section',undefined,'zra-detail');panel.setAttribute('aria-label',zraT('来源与研究过程'));
       const fields=this.el('dl',undefined,'zra-run-info');panel.append(fields);
       const elapsed=Number(d.elapsed);
-      for(const [k,v] of [['状态',d.status],['本次使用模型',d.model],['耗时',d.elapsed!=null && Number.isFinite(elapsed)?Math.round(elapsed)+' 秒':null],['输入 / 输出 Token',d.input_tokens!=null?`${d.input_tokens} / ${d.output_tokens??'未知'}`:null]]) {
+      for(const [k,v] of [[zraT('状态'),zraT(d.status)],[zraT('本次使用模型'),d.model],[zraT('耗时'),d.elapsed!=null && Number.isFinite(elapsed)?Math.round(elapsed)+zraT(' 秒'):null],[zraT('输入 / 输出 Token'),d.input_tokens!=null?`${d.input_tokens} / ${d.output_tokens??zraT('未知')}`:null]]) {
         if(v==null)continue;fields.append(this.el('dt',k),this.el('dd',String(v)));
       }
       const scope=info?.scope || d.scope || {};
       const counts=[];
-      if(info?.candidates!=null) counts.push(`候选 ${info.candidates} 篇，已核查 ${info.candidates-info.remaining} 篇，待核查 ${info.remaining} 篇`);
-      if(scope.total!=null)counts.push(`授权范围 ${scope.total} 篇`);
-      if(scope.text_pending!=null)counts.push(`正文待处理 ${scope.text_pending} 篇`);
-      if(scope.vector_pending!=null)counts.push(`向量待处理 ${scope.vector_pending} 篇`);
-      if(scope.failed>0)counts.push(`处理异常 ${scope.failed} 篇`);
-      if(scope.unavailable>0)counts.push(`附件不可访问 ${scope.unavailable} 篇`);
+      if(info?.candidates!=null) counts.push(zraT("候选 {0} 篇，已核查 {1} 篇，待核查 {2} 篇", info.candidates, info.candidates-info.remaining, info.remaining));
+      if(scope.total!=null)counts.push(zraT("授权范围 {0} 篇", scope.total));
+      if(scope.text_pending!=null)counts.push(zraT("正文待处理 {0} 篇", scope.text_pending));
+      if(scope.vector_pending!=null)counts.push(zraT("向量待处理 {0} 篇", scope.vector_pending));
+      if(scope.failed>0)counts.push(zraT("处理异常 {0} 篇", scope.failed));
+      if(scope.unavailable>0)counts.push(zraT("附件不可访问 {0} 篇", scope.unavailable));
       if(counts.length)panel.append(this.el('p',counts.join(' · '),'zra-detail-counts'));
       if(scope.text_pending>0 || scope.vector_pending>0 || scope.failed>0){
-        const pending=this.el('details',undefined,'zra-process');pending.append(this.el('summary','本轮未处理文献'));
+        const pending=this.el('details',undefined,'zra-process');pending.append(this.el('summary',zraT('本轮未处理文献')));
         let loaded=false;
         pending.addEventListener('toggle',async()=>{
           if(!pending.open || loaded)return;loaded=true;
           const papers=await this.app.pendingPapers(cid,tid).catch(()=>null);
           if(!panel.isConnected || this.cid!==cid)return;
-          if(!papers?.length){pending.append(this.el('p','本轮记录仅提供上方的汇总数量。'),this.collapseControl(pending));return;}
+          if(!papers?.length){pending.append(this.el('p',zraT('本轮记录仅提供上方的汇总数量。')),this.collapseControl(pending));return;}
           const list=this.el('ul');
-          for(const p of papers)list.append(this.el('li',p.title+' · '+p.stages.join('、')+'待处理'));
+          for(const p of papers)list.append(this.el('li',p.title+' · '+p.stages.join('、')+zraT('待处理')));
           pending.append(list,this.collapseControl(pending));
         });
         panel.append(pending);
@@ -926,22 +929,22 @@ var ZRAChatView = (() => {
         const source=this.el('div',undefined,'zra-source'),pages=(ref.pages||[]).join('、');
         source.dataset.citationNumber=String(ref.citation_number??i+1);
         if(ref.chunk_id)source.dataset.chunkId=ref.chunk_id;
-        const label=`〔${ref.citation_number??i+1}〕${ref.short || ref.name}${pages?' · PDF 第 '+pages+' 页':''}`;
+        const label=`〔${ref.citation_number??i+1}〕${ref.short || ref.name}${pages?zraT(' · PDF 第 ')+pages+zraT(' 页'):''}`;
         if(ref.zotero) source.append(this.button(label,()=>this.app.openSource(ref.zotero),'zra-source-link'));
         else if(ref.url && /^https?:\/\//i.test(ref.url)) source.append(this.button(label,()=>Zotero.launchURL(ref.url),'zra-source-link'));
         else source.append(this.el('strong',label));
         if(ref.excerpt)source.append(this.el('p',ref.excerpt));panel.append(source);
       }
-      const log=this.el('details',undefined,'zra-process');log.append(this.el('summary','研究过程'));
-      for(const e of d.timeline || [])log.append(this.el('p',[dateText(e.at),e.text].filter(Boolean).join('　')));
+      const log=this.el('details',undefined,'zra-process');log.append(this.el('summary',zraT('研究过程')));
+      for(const e of d.timeline || [])log.append(this.el('p',[dateText(e.at),zraT(e.text)].filter(Boolean).join('　')));
       if(d.log)log.append(this.el('pre',d.log));
-      if(d.end_reason)log.append(this.el('p','结束原因 · '+d.end_reason));
+      if(d.end_reason)log.append(this.el('p',zraT('结束原因 · ')+d.end_reason));
       const cache=d.prompt_cache?.total;
-      if(cache){const n=cache.hit_tokens+cache.miss_tokens;log.append(this.el('p',`已报告缓存 · ${n?((cache.hit_tokens/n)*100).toFixed(1)+'%':'未知'}（${cache.known_calls}/${cache.calls} 次有数据）`));}
+      if(cache){const n=cache.hit_tokens+cache.miss_tokens;log.append(this.el('p',zraT("已报告缓存 · {0}（{1}/{2} 次有数据）", n?((cache.hit_tokens/n)*100).toFixed(1)+'%':zraT('未知'), cache.known_calls, cache.calls)));}
       log.append(this.collapseControl(log));panel.append(log);
       if(d.diagnostics){
-        const tools=this.el('details',undefined,'zra-process');tools.append(this.el('summary','工具日志'));
-        tools.addEventListener('toggle',()=>{if(tools.open && tools.childElementCount===1)tools.append(this.el('pre',d.diagnostics),this.collapseControl(tools));});
+        const tools=this.el('details',undefined,'zra-process');tools.append(this.el('summary',zraT('工具日志')));
+        tools.addEventListener('toggle',()=>{if(tools.open && tools.childElementCount===1)tools.append(this.el('pre',typeof ZRAI18n==='undefined'?d.diagnostics:ZRAI18n.diagnostic(d.diagnostics)),this.collapseControl(tools));});
         panel.append(tools);
       }
       return panel;
@@ -955,10 +958,10 @@ var ZRAChatView = (() => {
         this.items.clear();this.details.clear();this.runningRow=null;this.flow.replaceChildren();this.empty=null;
         this.navButtons.clear();this.navList.replaceChildren();this.activeNav=null;this.hideMessagePreview();
       }
-      const title=this.app.conversations.find(c=>c.id===this.cid)?.title || '新聊天';
-      this.titleText.textContent=title;this.titleButton.title=title;this.titleButton.setAttribute('aria-label','切换历史会话 · '+title);
+      const title=this.app.conversations.find(c=>c.id===this.cid)?.title || zraT('新聊天');
+      this.titleText.textContent=title;this.titleButton.title=title;this.titleButton.setAttribute('aria-label',zraT('切换历史会话 · ')+title);
       if(!this.app.messages.length){
-        if(!this.empty){this.empty=this.el('p','暂无消息','zra-empty');this.flow.append(this.empty);}
+        if(!this.empty){this.empty=this.el('p',zraT('暂无消息'),'zra-empty');this.flow.append(this.empty);}
       }else if(this.empty){this.empty.remove();this.empty=null;}
       const ids=new Set();
       for(const m of this.app.messages){ids.add(String(m.id));this.updateItem(this.items.get(String(m.id)) || this.createItem(m),m);}

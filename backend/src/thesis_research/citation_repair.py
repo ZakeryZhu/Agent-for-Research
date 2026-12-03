@@ -35,7 +35,8 @@ def repair_instruction(issues, focus, available):
         '修正或省去对应论断；必要缺口简短说明。不要更换成仅主题相似的另一文献。'
         '保留已经正确的内容，最后只交付修订后的完整回答，不输出核验流水账。'+
         ('\n当前选区与对应原稿定位：'+json.dumps(focus,ensure_ascii=False)+
-         '\n只回答这次选区的出处，删除夹带的其他段落出处。原稿关联若错误，须用实际读取的原文解释纠正依据。' if focus else ''))
+         ('\n只回答这次选区的出处，删除夹带的其他段落出处。原稿关联若错误，须用实际读取的原文解释纠正依据。'
+          if focus.get('source_only') else '\n保留本次选中的问答对象，按用户本次要求修订，不转向最近一轮其他话题，也不要把扩写任务缩成只列出处。') if focus else ''))
 
 
 def safe_partial(answer, issues):

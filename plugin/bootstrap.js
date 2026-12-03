@@ -12,6 +12,8 @@ async function startup({id,rootURI}) {
   const aom=Components.classes['@mozilla.org/addons/addon-manager-startup;1'].getService(Components.interfaces.amIAddonManagerStartup);
   chromeHandle=aom.registerChrome(Services.io.newURI(rootURI+'manifest.json'),[['content','zra',rootURI]]);
   const scope={Zotero,Services,Components,ChromeUtils,IOUtils,PathUtils,rootURI,pluginID:id};
+  Services.scriptloader.loadSubScript(rootURI+'i18n.js',scope);
+  scope.ZRAI18n.init(Zotero.Prefs.get('extensions.zra.uiLanguage',true)||'auto', Zotero.locale);
   Services.scriptloader.loadSubScript(rootURI+'screenshot.js',scope);
   Services.scriptloader.loadSubScript(rootURI+'chat-presentation.js',scope);
   Services.scriptloader.loadSubScript(rootURI+'chat-view.js',scope);

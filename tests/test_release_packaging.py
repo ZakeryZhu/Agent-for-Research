@@ -37,6 +37,8 @@ def fixture(root):
         'assets/branding/agent.ico':'fake icon',
         'scripts/Launcher.cs':'// fake launcher',
         'scripts/BrowserHost.cs':'// fake browser host',
+        'ui/strings.json':'{"界面语言":"Interface language"}',
+        'ui/runtime.js':'const strings = __ZRA_STRINGS__;',
     }
     for relative,text in files.items():
         p=root/relative;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text)
@@ -49,7 +51,11 @@ def test_source_versions_manifest_hashes_and_private_exclusions(tmp_path):
         p=root/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('not for release')
     (root/'.env.example').write_text('API_KEY=your-key\n')
     external=tmp_path/'private';external.write_text('private outside tree')
-    (root/'external-link').symlink_to(external)
+    try:
+        (root/'external-link').symlink_to(external)
+    except OSError as exc:
+        if getattr(exc, 'winerror', None) != 1314:
+            raise
     packer=module('package_macos_source');output=tmp_path/'source.zip'
     result=packer.package_source(output,root)
     prefix='Agent-for-Research-0.3.50/'
@@ -115,6 +121,8 @@ def test_windows_uses_backend_archive_version_and_creates_work(tmp_path,monkeypa
     assert (root/'dist/zra-windows-x64-0.3.50.zip').is_file()
     assert not (root/'dist/zra-windows-x64-0.3.30.zip').exists()
     assert (root/'dist/zotero-research-agent-0.3.30.xpi').is_file()
+    with zipfile.ZipFile(root/'dist/zotero-research-agent-0.3.30.xpi') as archive:
+        assert b'Interface language' in archive.read('i18n.js')
     assert (root/'dist/Agent-for-Research-0.3.50-source.zip').is_file()
 
 

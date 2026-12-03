@@ -42,7 +42,7 @@ def write_frame(stream, value):
 def main():
     out_lock = threading.Lock()
     stop = threading.Event()
-    state = {'sid': None}
+    state = {'sid': None, 'ui_locale': None}
     def send(data):
         with out_lock:
             write_frame(sys.stdout.buffer, data)
@@ -85,6 +85,15 @@ def main():
         try:
             while not stop.wait(.3):
                 if state['sid']:
+                    # Only a two-value UI preference crosses this bridge. No
+                    # model settings, credentials or research data are included.
+                    try:
+                        locale = json.loads((root/'ui-language.json').read_text('utf-8')).get('locale')
+                        if locale in {'en-US', 'zh-CN'} and locale != state['ui_locale']:
+                            send({'ui_locale': locale})
+                            state['ui_locale'] = locale
+                    except (OSError, ValueError, AttributeError):
+                        pass
                     value = call(state['sid']+'/poll', {})
                     if value.get('command'):
                         send(value)

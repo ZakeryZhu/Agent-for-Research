@@ -4,6 +4,9 @@ from pathlib import Path
 ROOT=Path(__file__).resolve().parents[1]
 def digest(p):return hashlib.sha256(p.read_bytes()).hexdigest()
 def package(plugin_only=False,stage_only=False,from_stage=False):
+    sys.path.insert(0,str(Path(__file__).resolve().parent))
+    from build_i18n import build as build_i18n
+    build_i18n(root=ROOT)
     out=ROOT/'dist';out.mkdir(exist_ok=True)
     versions=json.loads((ROOT/'versions.json').read_text('utf-8'))
     version=json.loads((ROOT/'plugin/manifest.json').read_text('utf-8'))['version']

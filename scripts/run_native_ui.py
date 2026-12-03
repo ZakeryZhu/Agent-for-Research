@@ -82,7 +82,7 @@ def run():
               'applications':{'zotero':{'id':'ui-check@local.invalid','update_url':'https://updates.zra.invalid/test',
                                         'strict_min_version':'10.0','strict_max_version':'10.0.*'}}}
     with zipfile.ZipFile(extensions/'ui-check@local.invalid.xpi','w',zipfile.ZIP_DEFLATED) as z:
-        script=('source_upgrade_ui_checks.js' if os.environ.get('ZRA_SOURCE_UPGRADE_UI_ONLY')=='1' else
+        script=('i18n_ui_checks.js' if os.environ.get('ZRA_I18N_UI_ONLY')=='1' else 'source_upgrade_ui_checks.js' if os.environ.get('ZRA_SOURCE_UPGRADE_UI_ONLY')=='1' else
                 'source_layout_ui_checks.js' if os.environ.get('ZRA_SOURCE_LAYOUT_UI_ONLY')=='1' else
                 'plugin_lifecycle_ui_checks.js' if os.environ.get('ZRA_LIFECYCLE_UI_ONLY')=='1' else
                 'settings_layout_ui_checks.js' if os.environ.get('ZRA_SETTINGS_LAYOUT_UI_ONLY')=='1' else
@@ -108,7 +108,7 @@ def run():
            # STARTUP folder or wait for Word to close.
            'extensions.zoteroWinWordIntegration.skipInstallation':True,
            'extensions.zoteroMacWordIntegration.skipInstallation':True,
-           'extensions.zra.launchConsent':False,'intl.locale.requested':'zh-CN','app.update.auto':False}
+           'extensions.zra.launchConsent':False,'extensions.zra.uiLanguage':os.environ.get('ZRA_UI_LANGUAGE','auto'),'intl.locale.requested':'zh-CN','app.update.auto':False}
     (profile/'user.js').write_text('\n'.join('user_pref('+json.dumps(k)+','+json.dumps(v)+');' for k,v in prefs.items()),'utf-8')
     fixture=start()
     if os.environ.get('ZRA_RECOVERY_UI_ONLY')=='1':

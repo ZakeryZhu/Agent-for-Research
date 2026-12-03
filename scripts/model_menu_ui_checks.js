@@ -4,7 +4,7 @@ async function runChecks(){
   const env=Components.classes['@mozilla.org/process/environment;1'].getService(Components.interfaces.nsIEnvironment),dir=env.get('ZRA_UI_TEST_DIR');
   if(!dir)return;
   await Zotero.initializationPromise;
-  if(Zotero.DataDirectory.dir.replaceAll('\\','/')!==(dir+'/library').replaceAll('\\','/'))return;
+  if(Zotero.DataDirectory.dir.replaceAll('\\','/')!==(PathUtils.join(dir, 'library')).replaceAll('\\','/'))return;
   const win=Zotero.getMainWindow(),sleep=ms=>new Promise(r=>win.setTimeout(r,ms));
   const report={checks:[],geometry:[],phase:'init'};
   async function wait(fn,label){for(let i=0;i<250;i++){if(fn())return;await sleep(60);}throw Error('Timeout '+label);}
@@ -15,7 +15,7 @@ async function runChecks(){
     const b=v.box.getBoundingClientRect(),c=win.document.createElementNS('http://www.w3.org/1999/xhtml','canvas');
     c.width=Math.ceil(b.width);c.height=Math.ceil(b.height);
     c.getContext('2d').drawWindow(win,b.x+win.scrollX,b.y+win.scrollY,c.width,c.height,'white');
-    await IOUtils.write(dir+'/'+name,Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0)));
+    await IOUtils.write(PathUtils.join(dir,name),Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0)));
   }
   async function click(node){
     node.scrollIntoView({block:'nearest'});await frame();
@@ -103,7 +103,7 @@ async function runChecks(){
     check('Final conversation and draft unchanged',a.conversation===startingConversation&&a.draft===draft&&v.input.value===draft);
     report.phase='passed';
   }catch(e){report.error=String(e)+'\n'+e.stack;if(v)try{await snapshot(v,'model-menu-failure.png');}catch{}}
-  await IOUtils.writeUTF8(dir+'/report.json',JSON.stringify(report,null,2));
+  await IOUtils.writeUTF8(PathUtils.join(dir, 'report.json'),JSON.stringify(report,null,2));
   win.setTimeout(()=>Services.startup.quit(Components.interfaces.nsIAppStartup.eForceQuit),300);
 }
 function shutdown(){}function install(){}function uninstall(){}

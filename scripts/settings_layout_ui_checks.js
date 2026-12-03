@@ -4,7 +4,7 @@ async function runChecks(){
   const env=Components.classes['@mozilla.org/process/environment;1'].getService(Components.interfaces.nsIEnvironment),dir=env.get('ZRA_UI_TEST_DIR');
   if(!dir)return;
   await Zotero.initializationPromise;
-  if(Zotero.DataDirectory.dir.replaceAll('\\','/')!==(dir+'/library').replaceAll('\\','/'))return;
+  if(Zotero.DataDirectory.dir.replaceAll('\\','/')!==(PathUtils.join(dir, 'library')).replaceAll('\\','/'))return;
   const main=Zotero.getMainWindow(),sleep=ms=>new Promise(r=>main.setTimeout(r,ms)),report={phase:'settings-layout',checks:[],geometry:[]};
   function check(name,ok){report.checks.push({name,ok:!!ok});if(!ok)throw Error(name);}
   async function wait(fn,label){for(let i=0;i<300;i++){const value=fn();if(value)return value;await sleep(60);}throw Error('Timeout: '+label);}
@@ -47,12 +47,12 @@ async function runChecks(){
       check('Full settings fit '+width+'px',root.scrollWidth<=root.clientWidth+1);
     }
     root.style.width='';for(const panel of panels)panel.open=false;headings[0].scrollIntoView();await frame();
-    async function screenshot(name){const canvas=win.document.createElementNS('http://www.w3.org/1999/xhtml','canvas');canvas.width=win.innerWidth;canvas.height=win.innerHeight;canvas.getContext('2d').drawWindow(win,0,0,canvas.width,canvas.height,'white');await IOUtils.write(dir+'/'+name,Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0)));}
+    async function screenshot(name){const canvas=win.document.createElementNS('http://www.w3.org/1999/xhtml','canvas');canvas.width=win.innerWidth;canvas.height=win.innerHeight;canvas.getContext('2d').drawWindow(win,0,0,canvas.width,canvas.height,'white');await IOUtils.write(PathUtils.join(dir,name),Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]),c=>c.charCodeAt(0)));}
     await screenshot('settings-collapsed.png');
     online.open=true;online.scrollIntoView();await frame();await screenshot('settings-online-expanded.png');
     report.phase='passed';
   }catch(e){report.error=String(e)+'\n'+e.stack;}
-  await IOUtils.writeUTF8(dir+'/report.json',JSON.stringify(report,null,2));
+  await IOUtils.writeUTF8(PathUtils.join(dir, 'report.json'),JSON.stringify(report,null,2));
   win?.close();main.setTimeout(()=>Services.startup.quit(Components.interfaces.nsIAppStartup.eForceQuit),200);
 }
 function shutdown(){}function install(){}function uninstall(){}

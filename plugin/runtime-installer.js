@@ -1,27 +1,28 @@
+var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 /* Install only the platform archives pinned in this XPI. User data lives outside
  * the versioned runtime directory and is never unpacked into or replaced. */
 var ZRARuntime = {
-  version: '0.3.51',
+  version: '0.3.53',
   packages: {
     mac: {
-      asset: 'Agent-for-Research-0.3.51-macOS-arm64.zip',
-      size: 443259024,
-      sha256: 'db1d7ed283f540a304f0ed81f2eea009ecf7af1c2495abbe2eb91fd9c866ceb9',
+      asset: 'Agent-for-Research-0.3.53-macOS-arm64.zip',
+      size: 498871463,
+      sha256: '1a445c5dff7c13aaca2db0a1519b3588df699624fac16638bfeb9204d8dbbf82',
       payload: 'Agent for Research.app',
       launcher: ['Contents', 'MacOS', 'zra-launcher'],
       launcherHash: '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
       manifest: ['Contents', 'Resources', 'runtime-manifest.json'],
-      manifestHash: '7fcf01880cce7cef134d7bcdfe4d19447b7865b45aa05e2c8809cc805c3274f6'
+      manifestHash: 'c00b4f03c55f69f2fde7a977780fe708c602cf3e4490f9cd7ab3093cd819fcd0'
     },
     win: {
-      asset: 'Agent-for-Research-0.3.51-Windows-x64.zip',
-      size: 461413724,
-      sha256: 'f89a49f5806ed5b934cbdc1977557f0e89d15a5e67563d97783c7515eb6af5ba',
-      payload: 'Agent-for-Research-0.3.51-Windows-x64',
+      asset: 'Agent-for-Research-0.3.53-Windows-x64.zip',
+      size: 503014758,
+      sha256: '3cfa3f4296834aca5bc441cc8ee034069efc0c60e83a6c738fa539a1e4b747a7',
+      payload: 'Agent-for-Research-0.3.53-Windows-x64',
       launcher: ['启动科研助手.exe'],
       launcherHash: '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
       manifest: ['runtime-manifest.json'],
-      manifestHash: '7cf0d590fb2c179b73440d5790de496855b7bc9bda160e3039681c2df5ad68c4'
+      manifestHash: '97c4f820992c4c5c7d15ae9d8bd63e98166fc5a53545e6de700345d649e1611f'
     }
   },
 
@@ -30,11 +31,11 @@ var ZRARuntime = {
     if (Zotero.isMac && cpu === 'aarch64') {
       // Gecko reports the Darwin kernel version on macOS. Darwin 24 is macOS 15.
       const darwin = parseInt(Services.sysinfo.getProperty('version'), 10);
-      if (darwin < 24) throw Error('自动安装需要 macOS 15 或更新版本。');
+      if (darwin < 24) throw Error(zraT('自动安装需要 macOS 15 或更新版本。'));
       return this.packages.mac;
     }
     if (Zotero.isWin && cpu === 'x86_64') return this.packages.win;
-    throw Error('本地运行组件支持 Apple Silicon Mac 和 Windows x64。');
+    throw Error(zraT('本地运行组件支持 Apple Silicon Mac 和 Windows x64。'));
   },
 
   async matches(path, expected) {
@@ -78,7 +79,7 @@ var ZRARuntime = {
       win.clearTimeout(timer);
       timer = win.setTimeout(() => controller.abort(), 90000);
     };
-    const progress = () => app.runtimeStatus('正在下载本地运行组件 · ' + Math.floor(100 * offset / pkg.size) + '%');
+    const progress = () => app.runtimeStatus(zraT('正在下载本地运行组件 · ') + Math.floor(100 * offset / pkg.size) + '%');
     progress();
     try {
       resetTimeout();
@@ -86,18 +87,18 @@ var ZRARuntime = {
         credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
         headers: offset ? {Range: 'bytes=' + offset + '-'} : {}, signal: controller.signal
       });
-      if (!response.ok || !response.body) throw Error('运行组件下载失败（HTTP ' + response.status + '）。');
+      if (!response.ok || !response.body) throw Error(zraT('运行组件下载失败（HTTP ') + response.status + '）。');
       if (response.status === 206) {
         const expected = 'bytes ' + offset + '-' + (pkg.size - 1) + '/' + pkg.size;
-        if (response.headers.get('Content-Range') !== expected) throw Error('下载服务器返回了不匹配的分段。');
+        if (response.headers.get('Content-Range') !== expected) throw Error(zraT('下载服务器返回了不匹配的分段。'));
       } else if (response.status === 200) {
         offset = 0;
-      } else { throw Error('下载服务器返回了不支持的状态。'); }
+      } else { throw Error(zraT('下载服务器返回了不支持的状态。')); }
       if (!offset) await IOUtils.write(archive, new Uint8Array(0));
       const buffer = new Uint8Array(1024 * 1024);
       let used = 0;
       const flush = async () => {
-        if (offset + used > pkg.size) throw Error('运行组件大小超出发布记录。');
+        if (offset + used > pkg.size) throw Error(zraT('运行组件大小超出发布记录。'));
         await IOUtils.write(archive, buffer.subarray(0, used), {mode: 'append'});
         offset += used;
         used = 0;
@@ -119,7 +120,7 @@ var ZRARuntime = {
         }
         if (used) await flush();
       } finally { reader.releaseLock(); }
-      if (offset !== pkg.size) throw Error('下载中断，已保留收到的数据。');
+      if (offset !== pkg.size) throw Error(zraT('下载中断，已保留收到的数据。'));
     } finally {
       win.clearTimeout(timer);
       controller.abort();
@@ -133,7 +134,7 @@ var ZRARuntime = {
     const args = Zotero.isMac ? ['-x', '-k', archive, stage] : ['-xf', archive, '-C', stage];
     const child = await Subprocess.call({command, arguments: args, stderr: 'stdout'});
     const [, result] = await Promise.all([child.stdout.readString(), child.wait()]);
-    if (result.exitCode !== 0) throw Error('运行组件解压失败，请检查磁盘空间后重试。');
+    if (result.exitCode !== 0) throw Error(zraT('运行组件解压失败，请检查磁盘空间后重试。'));
   },
 
   async install(app, pkg) {
@@ -150,11 +151,11 @@ var ZRARuntime = {
     try {
       db.executeSimpleSQL('PRAGMA busy_timeout=0');
       for (;;) {
-        if (app.destroyed) throw Error('插件已关闭。');
+        if (app.destroyed) throw Error(zraT('插件已关闭。'));
         try { db.executeSimpleSQL('BEGIN IMMEDIATE'); break; }
         catch (e) {
           if (db.lastError !== 5 && db.lastError !== 6) throw e;
-          app.runtimeStatus('正在等待另一个 Zotero 窗口完成运行组件安装…');
+          app.runtimeStatus(zraT('正在等待另一个 Zotero 窗口完成运行组件安装…'));
           await Zotero.Promise.delay(500);
         }
       }
@@ -170,28 +171,28 @@ var ZRARuntime = {
         return launcher;
       }
       for (let attempt = 0; ; attempt++) {
-        if (app.destroyed) throw Error('插件已关闭。');
+        if (app.destroyed) throw Error(zraT('插件已关闭。'));
         try {
           await this.download(app, pkg, archive);
-          app.runtimeStatus('正在校验运行组件…');
+          app.runtimeStatus(zraT('正在校验运行组件…'));
           if (!await this.matches(archive, pkg.sha256)) {
             await IOUtils.remove(archive);
-            throw Error('运行组件 SHA-256 校验失败。');
+            throw Error(zraT('运行组件 SHA-256 校验失败。'));
           }
           break;
         } catch (error) {
           if (app.destroyed || attempt >= 2) throw error;
-          app.runtimeStatus('下载未完成，正在重试…');
+          app.runtimeStatus(zraT('下载未完成，正在重试…'));
           await Zotero.Promise.delay(1000 * (attempt + 1));
         }
       }
-      app.runtimeStatus('正在安装本地运行组件…');
+      app.runtimeStatus(zraT('正在安装本地运行组件…'));
       stage = PathUtils.join(root, 'stage-' + Services.uuid.generateUUID().toString().slice(1,-1));
       await IOUtils.makeDirectory(stage, {permissions: 0o700});
       await this.unpack(archive, stage);
       const payload = PathUtils.join(stage, pkg.payload);
-      if (!await this.verifiedPayload(payload, pkg)) throw Error('解压后的运行组件与发布清单不符。');
-      if (app.destroyed) throw Error('插件已关闭。');
+      if (!await this.verifiedPayload(payload, pkg)) throw Error(zraT('解压后的运行组件与发布清单不符。'));
+      if (app.destroyed) throw Error(zraT('插件已关闭。'));
       let backup;
       if (await IOUtils.exists(dest)) {
         backup = PathUtils.join(stage, 'previous');
@@ -215,7 +216,7 @@ var ZRARuntime = {
     const previous = await this.recordedLauncher(app.home, pkg);
     const path = previous || await this.install(app, pkg);
     if (app.destroyed) return;
-    app.runtimeStatus('正在启动本地运行组件…');
+    app.runtimeStatus(zraT('正在启动本地运行组件…'));
     const process = Components.classes['@mozilla.org/process/util;1'].createInstance(Components.interfaces.nsIProcess);
     let file = Zotero.File.pathToFile(path);
     let args = [];
@@ -233,7 +234,7 @@ var ZRARuntime = {
     await new Promise((resolve, reject) => process.runwAsync(args, args.length, {
       observe(subject, topic) {
         if (topic === 'process-finished' && subject.exitValue === 0) resolve();
-        else reject(Error('系统未能启动本地运行组件，请检查系统提示后重试。'));
+        else reject(Error(zraT('系统未能启动本地运行组件，请检查系统提示后重试。')));
       }
     }));
   },

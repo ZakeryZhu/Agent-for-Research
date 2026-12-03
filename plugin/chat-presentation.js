@@ -1,3 +1,4 @@
+var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 /* Two display-only receipts are absent from the 0.2.2 detail response. Read the
    current task's own saved projection, only after the conversation detail API
    has authorized the task. Never deserialize a LangGraph object or run a model. */
@@ -74,7 +75,7 @@ var ZRAChatPresentation = (() => {
           AND (json_extract(item.value,'$.text_ready')=0 OR json_extract(item.value,'$.lexical_ready')=0
                OR json_extract(item.value,'$.vector_ready')=0)`,{tid});
         return rows.map(r=>({title:r.getResultByName('title')||r.getResultByName('key'),
-          stages:[['text_ready','正文'],['lexical_ready','关键词'],['vector_ready','向量']].filter(([k])=>r.getResultByName(k)===0).map(([,v])=>v)}));
+          stages:[['text_ready',zraT('正文')],['lexical_ready',zraT('关键词')],['vector_ready',zraT('向量')]].filter(([k])=>r.getResultByName(k)===0).map(([,v])=>v)}));
       });
     }catch{return null;}
   }

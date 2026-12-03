@@ -27,6 +27,9 @@ def ignored(directory,names):
 def build(target):
     if sys.platform!='darwin' or platform.machine()!='arm64':
         raise RuntimeError('Build on Apple Silicon using the tested Python 3.12 environment')
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from build_i18n import build as build_i18n
+    build_i18n(root=ROOT)
     target=Path(target).resolve()
     if target.exists():raise FileExistsError('Choose a new build directory: '+str(target))
     contents=target/'Contents';resources=contents/'Resources';macos=contents/'MacOS'
@@ -48,9 +51,10 @@ def build(target):
     shutil.copy2(ROOT/'scripts/mac_desktop_acceptance.py',resources/'mac_desktop_acceptance.py')
     shutil.copytree(ROOT/'tests/mac_fixtures',resources/'acceptance-fixtures')
     with zipfile.ZipFile(resources/'acceptance-source.zip','w',zipfile.ZIP_DEFLATED) as archive:
-        for folder in ('scripts','plugin'):
+        for folder in ('scripts','plugin','ui'):
             for path in (ROOT/folder).rglob('*'):
                 if path.is_file() and '__pycache__' not in path.parts:archive.write(path,path.relative_to(ROOT))
+        archive.write(ROOT/'versions.json','versions.json')
     for name in ('LICENSE','versions.json'):shutil.copy2(ROOT/name,resources/name)
     if (ROOT/'docs').exists():shutil.copytree(ROOT/'docs',resources/'docs')
     launcher='''#!/bin/sh
