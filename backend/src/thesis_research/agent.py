@@ -470,7 +470,8 @@ class ResearchAgent:
         self.records = ResearchRecords(self.safety,self.rag)
         self.paper_evidence = PaperEvidence(self.safety, self.rag, self._tokenizer)
         from .quote_focus import resolve_focus, append_focus
-        focus = resolve_focus(self.store, task_id, (self.store.get_task(task_id) or {}).get('question',question))
+        user_question = (self.store.get_task(task_id) or {}).get('question', question)
+        focus = resolve_focus(self.store, task_id, user_question)
         if focus:
             self.store.record_event(task_id,'引用','定位当前选区',focus)
             for cid in focus['chunk_ids']:
@@ -858,7 +859,9 @@ class ResearchAgent:
             if force_final and answer.tool_calls:
                 return result | {"forced_stop":closing, "last_answer":partial(closing)}
             if not answer.tool_calls:
-                pending_online = (online_reader.pending_fulltext_work(question)
+                # Scope notes and quoted material may mention full text without
+                # the user requesting it. Completion requirements use the saved request.
+                pending_online = (online_reader.pending_fulltext_work(user_question)
                     if online_reader and hasattr(online_reader, 'pending_fulltext_work') else [])
                 if pending_online and not force_final and not self.safety.closing_reason():
                     attempts = state.get('online_search_repairs', 0)

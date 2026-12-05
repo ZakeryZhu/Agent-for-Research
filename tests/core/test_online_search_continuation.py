@@ -72,3 +72,22 @@ def test_noncompliant_model_stops_as_incomplete_without_inventing_permissions(tm
     assert outcome['end_reason'] == 'online_search_incomplete'
     assert '未核验候选或下一页' in outcome['result']
     assert 'No permission' not in outcome['result']
+
+
+def test_catalogue_search_does_not_inherit_fulltext_requirement_from_scope_note(tmp_path):
+    question = '通过华科图书馆全部检索查找 rhetoric，仅列第一页的标题和记录链接。'
+    binding = Binding([{'kind': 'results', 'candidates': [paper(1)], 'has_next': True}])
+    def script(step, messages):
+        if step == 1:
+            return call('search_online_papers', {'query': 'rhetoric'}, 'search-1')
+        assert step == 2, 'A catalogue-only task must not retry full-text discovery'
+        return final('A study of rhetoric 1 https://publisher.example/article/1 〔网1〕')
+    model = CapturedModel(script)
+    _, _, tid, agent = prepare(tmp_path, model, question=question)
+    # ResearchService appends the library scope to the model-facing question.
+    model_question = question + '\n\n当前文献研究范围：题名已经确认，正文须读取核对。'
+    outcome = agent.run(tid, model_question,
+        online_reader=BrowserPaperReader(binding, lambda: None, agent._tokenizer))
+    assert outcome['status'] == 'completed'
+    assert [action for action, _ in binding.calls] == ['search']
+    assert len(model.requests) == 2
