@@ -32,7 +32,11 @@ def extension_id(public_key):
 
 
 def export_mac_extension(source, public_key):
-    """Expose real extension files outside the .app package for Chromium's picker."""
+    """Export to the same visible user folder on Windows and macOS.
+
+    The historical name remains for API/test compatibility. This does not alter
+    any browser profile or move an already loaded unpacked extension.
+    """
     destination = Path.home()/'Agent for Research'/'browser-extension'
     parent = destination.parent
     with _MAC_EXPORT_LOCK:
@@ -63,7 +67,16 @@ def export_mac_extension(source, public_key):
             if not destination.exists() or not any(destination.iterdir()):
                 # A first install can publish the whole prepared directory in
                 # one rename, leaving no half-installed folder on failure.
-                os.replace(prepared, destination)
+                # Windows cannot replace an existing directory, even if empty.
+                was_empty = destination.exists()
+                if was_empty:
+                    destination.rmdir()  # Empty only; never remove user files.
+                try:
+                    os.replace(prepared, destination)
+                except Exception:
+                    if was_empty:
+                        destination.mkdir(exist_ok=True)
+                    raise
                 return destination
             files = sorted((p.relative_to(prepared) for p in prepared.rglob('*') if p.is_file()),
                            key=lambda p: (p == Path('manifest.json'), str(p)))
@@ -110,8 +123,7 @@ def install(root=None):
     native = root/'browser-native-host.json'
     value = {'name': HOST, 'description': 'Zotero Research Agent local browser bridge',
         'path': str(executable), 'type': 'stdio', 'allowed_origins': ['chrome-extension://'+ident+'/']}
-    if sys.platform=='darwin':
-        extension = export_mac_extension(extension, manifest['key'])
+    extension = export_mac_extension(extension, manifest['key'])
     atomic_json(native, value)
     if sys.platform=='darwin':
         for path in mac_manifest_paths():

@@ -176,13 +176,13 @@ class ScopedRAG(RAGService):
         return doc or key
 
     def structured_ready(self,doc):
-        return any(r.get('text_id')==doc and self.visible(r) for r in self.snapshot.get('sources',[])) if self.registry else True
+        return any(r.get('text_id')==doc and (r.get('structural_parse',True) or r.get('structured_pages')) and self.visible(r) for r in self.snapshot.get('sources',[])) if self.registry else True
 
     def read_coverage(self,doc):
         for r in self.snapshot['sources']:
             if r.get('document_id')==doc and 'quick_pages' in r:
-                return {'physical_pages':r['quick_pages'],'total_pages':r['page_count'],'structural_parse':False,
-                        'partial_pages':r.get('partial_pages',[])}
+                return {'physical_pages':r['quick_pages'],'total_pages':r['page_count'],'structural_parse':r.get('structural_parse',False),
+                        'partial_pages':r.get('partial_pages',[]),'structured_pages':r.get('structured_pages',[]),'pending_pages':r.get('pending_pages',[])}
         return None
 
     def document_read_note(self,key):

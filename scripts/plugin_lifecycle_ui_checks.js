@@ -3,7 +3,7 @@ function startup(){void runChecks();}
 async function runChecks(){
   const env=Components.classes['@mozilla.org/process/environment;1'].getService(Components.interfaces.nsIEnvironment),dir=env.get('ZRA_UI_TEST_DIR');
   if(!dir)return;await Zotero.initializationPromise;
-  if(Zotero.DataDirectory.dir.replaceAll('\\','/')!==(dir+'/library').replaceAll('\\','/'))return;
+  if(Zotero.DataDirectory.dir.replaceAll('\\','/')!==PathUtils.join(dir,'library').replaceAll('\\','/'))return;
   const win=Zotero.getMainWindow(),sleep=ms=>new Promise(r=>win.setTimeout(r,ms)),report={phase:'lifecycle',checks:[],cycles:[],events:[]};
   const {AddonManager}=ChromeUtils.importESModule('resource://gre/modules/AddonManager.sys.mjs');
   const id='research-agent@zra.local';
@@ -18,10 +18,11 @@ async function runChecks(){
     let readerEntry,readerDocument;
     if(env.get('ZRA_LIFECYCLE_READER')==='1'){
       const parent=new Zotero.Item('journalArticle');parent.setField('title','Synthetic lifecycle PDF');await parent.saveTx();
-      const attachment=await Zotero.Attachments.importFromFile({file:dir+'/source.pdf',parentItemID:parent.id});
+      const attachment=await Zotero.Attachments.importFromFile({file:PathUtils.join(dir,'source.pdf'),parentItemID:parent.id});
       const reader=await Zotero.Reader.open(attachment.id);await reader._initPromise;
       readerDocument=reader._iframeWindow.document;
-      readerEntry=await wait(()=>Array.from(readerDocument.querySelectorAll('button')).find(n=>n.textContent.trim()==='Agent for Research'),'reader entry');
+      readerEntry=win.document.getElementById('zra-entry');
+      check('PDF toolbar does not duplicate the main entry',!Array.from(readerDocument.querySelectorAll('button')).some(n=>n.textContent.trim()==='Agent for Research'));
       a.expandFrom(win);await wait(()=>a.expanded&&a.views.has(a.expanded),'expanded');a.expanded.close();await sleep(100);
       const prefs=Zotero.Utilities.Internal.openPreferences(a.pane);await wait(()=>prefs.document.querySelector('.zra-locations'),'preferences');prefs.close();
       a.show(win);
@@ -31,14 +32,14 @@ async function runChecks(){
       const old=a,originalDestroy=old.destroy;let destroys=0;
       if(env.get('ZRA_LIFECYCLE_SLOW_CLOSE')==='1'){const api=old.api;old.api=async function(path,method,body,...rest){if(path.endsWith('/lifecycle')&&body?.state==='closing')await sleep(1200);return api.call(this,path,method,body,...rest);};}
       old.destroy=async function(){destroys++;return originalDestroy.call(this);};
-      const install=await AddonManager.getInstallForFile(Zotero.File.pathToFile(dir+'/upgrade-'+i+'.xpi'));
+      const install=await AddonManager.getInstallForFile(Zotero.File.pathToFile(PathUtils.join(dir,'upgrade-'+i+'.xpi')));
       await install.install();
       a=await wait(()=>Zotero.ZRA!==old&&Zotero.ZRA?.attached.has(win)&&Zotero.ZRA,'updated plugin');
       await wait(()=>a.conversation==='history-1','restored conversation');a.show(win);await sleep(300);
       report.cycles.push({i,destroys,oldDestroyed:old.destroyed,oldAttached:old.attached.size,oldViews:old.views.size,counts:counts()});
       check('Update '+i+' removes the previous controller',old.destroyed&&old.attached.size===0&&old.views.size===0);
       check('Update '+i+' has exactly one sidebar, splitter and entry',one());
-      if(readerEntry){readerEntry=Array.from(readerDocument.querySelectorAll('button')).find(n=>n.textContent.trim()==='Agent for Research');check('Update '+i+' keeps the existing PDF entry usable',readerEntry&&!readerEntry.hidden);readerEntry.click();await sleep(80);report.cycles.at(-1).afterReaderClick={oldDestroyed:old.destroyed,oldAttached:old.attached.size,counts:counts()};check('Update '+i+' existing PDF entry uses only the current controller',one()&&old.attached.size===0);}
+      if(readerEntry){check('Update '+i+' leaves PDF toolbar clean',!Array.from(readerDocument.querySelectorAll('button')).some(n=>n.textContent.trim()==='Agent for Research'));readerEntry=win.document.getElementById('zra-entry');a.hide(win);readerEntry.click();await sleep(80);check('Update '+i+' main entry opens the current panel',one()&&!a.attached.get(win).pane.hidden&&old.attached.size===0);}
       check('Update '+i+' retains the current conversation',a.conversation==='history-1'&&a.views.get(win).items.size>0);
     }
     const view=a.views.get(win),mount=a.attached.get(win);
@@ -68,7 +69,7 @@ async function runChecks(){
     check('Repeated attachment and toggling stays single',one());
     report.phase='passed';
   }catch(e){report.error=String(e)+'\n'+e.stack;}
-  await IOUtils.writeUTF8(dir+'/report.json',JSON.stringify(report,null,2));
+  await IOUtils.writeUTF8(PathUtils.join(dir,'report.json'),JSON.stringify(report,null,2));
   win.setTimeout(()=>Services.startup.quit(Components.interfaces.nsIAppStartup.eForceQuit),200);
 }
 function shutdown(){}function install(){}function uninstall(){}

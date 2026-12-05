@@ -7,7 +7,7 @@ const context={rootURI:'test://',pluginID:'test',Services:{uuid:{generateUUID:()
  Notifier:{registerObserver:(o,t)=>{observer=o;types=t;return 'test';}},Reader:{registerEventListener:()=>{}},getMainWindow:()=>window}};
 vm.createContext(context);vm.runInContext(fs.readFileSync(path.join(__dirname,'../plugin/controller.js'),'utf8'),context);
 (async()=>{
- const a=context.ZRA;await a.init();assert.ok(types.includes('file'));
+ const a=context.ZRA;a.publishUILanguage=async()=>{};await a.init();assert.ok(types.includes('file'));
  const rule={library_id:1,collection_key:null,include_children:false},old={library_id:1,attachment_key:'A',path:''},kept={library_id:1,attachment_key:'B',path:'/kept.pdf'};
  a.base='test';a.fullSyncPending=false;a.syncRows=new Map([[101,old],[202,kept]]);a.syncRules=JSON.stringify([rule]);
  a.scheduleSync=()=>scheduled++;a.updateIndexStatus=async()=>{};const snapshots=[];

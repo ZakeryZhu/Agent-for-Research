@@ -236,6 +236,7 @@ class Settings:
         self.binding = directory / "embedding-index.json"
         self.vault = vault or Vault(namespace)
         self.tinyfish_vault = Vault(namespace + ':tinyfish', self.vault.backend)
+        self.mineru_vault = Vault(namespace + ':mineru', self.vault.backend)
         self.lock = threading.RLock()
 
     def read(self):
@@ -277,6 +278,7 @@ class Settings:
             if c["connection"] == main["connection"] and c["model"] == main["model"]), None)
         data["configured"] = data["default_model_choice"] is not None
         data["tinyfish"] = self.tinyfish_status()
+        data['mineru'] = self.mineru_status()
         from thesis_research.review_skill import SKILL_PATH
         data['review_skill'] = {'enabled': data.get('review_skill_enabled', True), 'available': SKILL_PATH.is_file()}
         return data
@@ -289,6 +291,25 @@ class Settings:
             data['review_skill_enabled'] = payload['enabled']
             atomic_json(self.path, data)
             return self.public()['review_skill']
+
+    def mineru_status(self):
+        with self.lock:
+            has_key=bool(self.mineru_vault.get('parse'))
+            return {'has_key':has_key,'key_storage':('session' if 'parse' in self.mineru_vault.session else 'system') if has_key else 'none',
+                    'base_url':'https://mineru.net','model':'vlm'}
+
+    def mineru_key(self):
+        with self.lock:return self.mineru_vault.get('parse')
+
+    def save_mineru(self,payload):
+        key=payload.get('api_key','');session=payload.get('session_only',False);clear=payload.get('clear',False)
+        if (not isinstance(key,str) or len(key)>8192 or type(session) is not bool or type(clear) is not bool or
+            any(not 33<=ord(c)<=126 for c in key.strip())):
+            raise ValueError('MinerU API Key 配置无效')
+        with self.lock:
+            if clear:self.mineru_vault.clear('parse')
+            elif key.strip():self.mineru_vault.put('parse',key.strip(),session)
+            return self.mineru_status()
 
     def tinyfish_status(self):
         with self.lock:
@@ -636,7 +657,7 @@ class Settings:
                 raise ValueError("Embedding 模型、服务或维度与索引绑定不一致")
             atomic_json(self.binding, value)
 
-    def test_role(self, role):
+    def test_role(self, role, model_choice=None):
         import httpx
         import time
         from thesis_research.model_protocol import connection_test_payload, connection_error, test_reply
@@ -645,7 +666,7 @@ class Settings:
             raise ValueError("独立 Memory 模型已停用；历史压缩跟随本次主模型")
         if role not in DEFAULT["roles"]:
             raise ValueError("unknown_role")
-        cfg = self.snapshot()[role]
+        cfg = self.snapshot(model_choice=model_choice)[role]
         if not cfg["key"]:
             raise ValueError("此连接尚未配置密钥")
         base = cfg["base_url"].rstrip("/")

@@ -34,6 +34,10 @@ def fixture(root):
         '.gitignore':'work/\n',
         '.runtime/pythonw.exe':'fake Python Windows executable',
         '.runtime/python312.dll':'fake Python library',
+        '.runtime/Lib/site-packages/torch/__init__.py':'# optional OCR fixture',
+        '.runtime/Lib/site-packages/cv2/__init__.py':'# optional OCR fixture',
+        '.runtime/Lib/site-packages/docling/__init__.py':'# optional OCR fixture',
+        '.runtime/Lib/site-packages/rapidocr/__init__.py':'# optional OCR fixture',
         'assets/branding/agent.ico':'fake icon',
         'scripts/Launcher.cs':'// fake launcher',
         'scripts/BrowserHost.cs':'// fake browser host',
@@ -41,7 +45,7 @@ def fixture(root):
         'ui/runtime.js':'const strings = __ZRA_STRINGS__;',
     }
     for relative,text in files.items():
-        p=root/relative;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text)
+        p=root/relative;p.parent.mkdir(parents=True,exist_ok=True);p.write_text(text,encoding='utf-8')
     return root
 
 
@@ -118,8 +122,18 @@ def test_windows_uses_backend_archive_version_and_creates_work(tmp_path,monkeypa
     monkeypatch.setitem(sys.modules,'build_browser',types.SimpleNamespace(build=browser))
     monkeypatch.setitem(sys.modules,'package_macos_source',module('package_macos_source'))
     builder.package()
-    assert (root/'dist/zra-windows-x64-0.3.50.zip').is_file()
-    assert not (root/'dist/zra-windows-x64-0.3.30.zip').exists()
+    archive_path=root/'dist/Agent-for-Research-0.3.50-Windows-x64.zip'
+    assert archive_path.is_file()
+    assert not (root/'dist/Agent-for-Research-0.3.30-Windows-x64.zip').exists()
+    with zipfile.ZipFile(archive_path) as archive:
+        names=archive.namelist()
+        assert not any('/site-packages/torch/' in name for name in names)
+        descriptor=json.loads(archive.read('Agent-for-Research-0.3.50-Windows-x64/ocr-component.json'))
+    ocr=root/'dist'/descriptor['asset']
+    assert ocr.stat().st_size==descriptor['size']
+    assert hashlib.sha256(ocr.read_bytes()).hexdigest()==descriptor['sha256']
+    with zipfile.ZipFile(ocr) as archive:
+        assert 'site-packages/torch/__init__.py' in archive.namelist()
     assert (root/'dist/zotero-research-agent-0.3.30.xpi').is_file()
     with zipfile.ZipFile(root/'dist/zotero-research-agent-0.3.30.xpi') as archive:
         assert b'Interface language' in archive.read('i18n.js')

@@ -63,6 +63,30 @@ def test_browser_inventory_excludes_internal_pages_and_allows_more_than_twenty()
     assert len(bridge.public()['sessions'][0]['tabs'])==30
 
 
+@pytest.mark.parametrize('browser', ['Chrome', 'Edge'])
+def test_new_site_accepts_browser_canonical_root_url(browser):
+    bridge=BrowserBridge();sid=bridge.register({'browser':browser,'tabs':[]})['session_id']
+    with ThreadPoolExecutor(1) as pool:
+        future=pool.submit(bridge.open_tab,sid,'https://link.springer.com',lambda:None)
+        command=wait_command(bridge,sid)
+        assert command['url']=='https://link.springer.com/'
+        bridge.result(sid,{'id':command['id'],'result':{'tab':{'id':44,'url':'https://link.springer.com/'}}})
+        binding=future.result(timeout=2)
+        assert binding.tab['url']=='https://link.springer.com/'
+        binding.close()
+
+
+@pytest.mark.parametrize('returned', ['https://example.com/', 'https://link.springer.com/other'])
+def test_new_site_still_rejects_different_origin_or_path(returned):
+    bridge=BrowserBridge();sid=bridge.register({'browser':'Chrome','tabs':[]})['session_id']
+    with ThreadPoolExecutor(1) as pool:
+        future=pool.submit(bridge.open_tab,sid,'https://link.springer.com',lambda:None)
+        command=wait_command(bridge,sid)
+        bridge.result(sid,{'id':command['id'],'result':{'tab':{'id':44,'url':returned}}})
+        with pytest.raises(ValueError,match='没有返回请求的网页'):future.result(timeout=2)
+    assert not bridge.leases
+
+
 def test_cancel_aborts_wait_and_rejects_late_result():
     bridge=BrowserBridge();sid=session(bridge);bound=bridge.bind(sid,1);stop=threading.Event()
     def check():
@@ -74,6 +98,32 @@ def test_cancel_aborts_wait_and_rejects_late_result():
     assert bridge.poll(sid)['command']=={'action':'cancel','target':command['id'],'tab_id':1}
     assert not bridge.result(sid,{'id':command['id'],'result':{'candidates':[]}})['accepted']
     bound.close()
+
+
+@pytest.mark.parametrize('browser', ['Chrome', 'Edge'])
+def test_finish_research_releases_only_its_lease_and_acknowledges_return(browser):
+    bridge=BrowserBridge();sid=session(bridge,browser);bound=bridge.bind(sid,1)
+    with ThreadPoolExecutor(1) as pool:
+        future=pool.submit(bound.request,'snapshot',lambda:None)
+        command=wait_command(bridge,sid)
+        assert command['lease_id']==bound.lease
+        bridge.result(sid,{'id':command['id'],'result':{'kind':'article'}})
+        assert future.result()['kind']=='article'
+        finish=pool.submit(bound.close,return_to_app=True)
+        command=wait_command(bridge,sid)
+        assert command['action']=='finish_research' and command['lease_id']==bound.lease
+        bridge.result(sid,{'id':command['id'],'result':{'minimized':1}})
+        assert finish.result() is True
+    assert not bridge.leases and not bridge.running
+    assert bound.close(return_to_app=True) is False
+
+
+def test_old_or_disconnected_browser_cannot_hold_up_stop():
+    bridge=BrowserBridge();sid=session(bridge);bound=bridge.bind(sid,1)
+    started=time.monotonic()
+    assert bound.close(return_to_app=True) is False
+    assert time.monotonic()-started<1.2
+    assert not bridge.leases and not bridge.pending
 
 
 def test_disconnect_and_expired_session_cannot_silently_retarget():

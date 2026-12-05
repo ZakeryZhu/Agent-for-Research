@@ -43,7 +43,13 @@ def build(target):
         path=runtime/relative
         if path.is_symlink():path.unlink();path.symlink_to(link_target)
     site=runtime/'lib/python3.12/site-packages'
-    shutil.copytree(sysconfig.get_path('purelib'),site,symlinks=True,ignore=ignored)
+    from ocr_bundle import build as build_ocr,optional
+    version=tomllib.loads((ROOT/'backend/pyproject.toml').read_text())['project']['version']
+    descriptor=build_ocr(sysconfig.get_path('purelib'),ROOT/'dist',version,'macOS-arm64')
+    def base_libraries(directory,names):
+        return list(set(ignored(directory,names))|{n for n in names if optional(Path(directory)/n)})
+    shutil.copytree(sysconfig.get_path('purelib'),site,symlinks=True,ignore=base_libraries)
+    (resources/'ocr-component.json').write_text(json.dumps(descriptor,indent=2),'utf8')
     for name in ('backend/src','browser-extension','plugin'):
         shutil.copytree(ROOT/name,resources/name,ignore=ignored)
     shutil.copy2(ROOT/'assets/branding/agent.icns',resources/'AgentForResearch.icns')
@@ -80,11 +86,11 @@ exec "$ZRA_RESOURCES/runtime/bin/python3.12" -I "$ZRA_RESOURCES/mac_entry.py" --
             'CFBundlePackageType':'APPL','CFBundleShortVersionString':version,'CFBundleVersion':version,
             'CFBundleIconFile':'AgentForResearch.icns',
             'LSMinimumSystemVersion':'15.0','LSUIElement':True,'LSArchitecturePriority':['arm64']},stream)
-    files=[macos/'zra-launcher',resources/'browser-host',resources/'mac_entry.py',resources/'mac_desktop_acceptance.py',resources/'acceptance-source.zip',resources/'AgentForResearch.icns',runtime/'bin/python3.12']
+    files=[macos/'zra-launcher',resources/'browser-host',resources/'mac_entry.py',resources/'mac_desktop_acceptance.py',resources/'acceptance-source.zip',resources/'AgentForResearch.icns',resources/'ocr-component.json',runtime/'bin/python3.12']
     files += [p for base in ('backend/src','browser-extension') for p in (resources/base).rglob('*') if p.is_file()]
     (resources/'runtime-manifest.json').write_text(json.dumps({str(p.relative_to(contents)):digest(p) for p in files},indent=2),'utf-8')
     subprocess.run([str(runtime/'bin/python3.12'),'-I','-c',
-        'import platform,chromadb,docling,torch,keyring; assert platform.machine()=="arm64"; print("arm64 bundle imports passed")'],check=True,cwd=resources)
+        'import platform,chromadb,pypdfium2,keyring; assert platform.machine()=="arm64"; print("arm64 base bundle imports passed")'],check=True,cwd=resources)
     print(target)
 
 

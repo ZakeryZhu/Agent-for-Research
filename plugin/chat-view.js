@@ -698,6 +698,25 @@ var ZRAChatView = (() => {
       if(this.progressTask!==this.app.active || !notice){this.progressList.hidden=true;this.progressToggle.setAttribute('aria-expanded','false');this.progressTask=this.app.active;}
       if(this.progress.hidden!==!notice)this.progress.hidden=!notice;
       this.refreshIndex();
+      this.renderContextUsage();
+    }
+    renderContextUsage(){
+      if(!this.contextMeter)return;
+      const {window,usage}=this.app.currentContextUsage();
+      const fmt=n=>{const unit=n>=1e6?1e6:n>=1e3?1e3:1;return Number((n/unit).toFixed(1)).toString()+(unit===1e6?'M':unit===1e3?'k':'');};
+      let summary=zraT('尚未计算'),tokens=window>0?zraT('窗口容量：{0} tokens',fmt(window)):zraT('尚未确认模型容量');
+      this.contextMeter.dataset.state='unknown';
+      this.contextRing.setAttribute('stroke-dasharray','0 100');
+      if(window>0 && usage && Number.isFinite(usage.input_tokens)){
+        const used=usage.input_tokens+(usage.output_tokens||0),ratio=Math.max(0,Math.min(100,used/window*100));
+        const percent=Math.round(ratio),remaining=100-percent;
+        this.contextMeter.dataset.state=remaining<20?'low':'ready';
+        this.contextRing.setAttribute('stroke-dasharray',`${Number(ratio.toFixed(2))} 100`);
+        summary=(usage.basis==='estimate'?'≈ ':'')+zraT('{0}% 已使用（{1}% 剩余）',percent,remaining);
+        tokens=zraT('{0} / {1} 个 token 已使用',fmt(used),fmt(window));
+      }
+      this.contextSummary.textContent=summary;this.contextTokens.textContent=tokens;
+      this.contextMeter.setAttribute('aria-label',zraT('上下文窗口：')+' '+summary+' '+tokens);
     }
     buildIndex() {
       this.indexStrip=this.el('div',undefined,'zra-index-strip');
@@ -707,14 +726,34 @@ var ZRAChatView = (() => {
       this.indexButton.setAttribute('aria-expanded','false');this.indexButton.setAttribute('aria-haspopup','dialog');
       this.indexPanel=this.el('section',undefined,'zra-index-pop');this.indexPanel.hidden=true;
       this.indexPanel.setAttribute('role','dialog');this.indexPanel.setAttribute('aria-label',zraT('索引详情'));
-      this.indexStrip.append(this.indexButton,this.indexPanel);this.box.append(this.indexStrip);
+      this.contextWrap=this.el('div',undefined,'zra-context-wrap');
+      this.contextMeter=this.el('span',undefined,'zra-context-meter');this.contextMeter.tabIndex=0;
+      this.contextTooltip=this.el('div',undefined,'zra-context-tooltip');this.contextTooltip.setAttribute('role','tooltip');
+      this.contextTooltip.id='zra-context-tip-'+Math.random().toString(36).slice(2);
+      this.contextMeter.setAttribute('aria-describedby',this.contextTooltip.id);
+      this.contextSummary=this.el('div');this.contextTokens=this.el('div');
+      this.contextTooltip.append(this.el('div',zraT('上下文窗口：')),this.contextSummary,this.contextTokens);
+      this.contextWrap.append(this.contextMeter,this.contextTooltip);
+      for(const event of ['mouseenter','focusin'])this.listen(this.contextWrap,event,()=>delete this.contextWrap.dataset.dismissed);
+      this.listen(this.contextWrap,'keydown',e=>{if(e.key==='Escape')this.contextWrap.dataset.dismissed='true';});
+      const ns='http://www.w3.org/2000/svg',ring=this.doc.createElementNS(ns,'svg');
+      ring.setAttribute('viewBox','0 0 20 20');ring.setAttribute('aria-hidden','true');
+      for(const type of ['track','used']){
+        const circle=this.doc.createElementNS(ns,'circle');circle.setAttribute('cx','10');circle.setAttribute('cy','10');circle.setAttribute('r','7.5');
+        circle.setAttribute('fill','none');circle.setAttribute('stroke','currentColor');circle.setAttribute('stroke-width','3');
+        circle.setAttribute('pathLength','100');circle.setAttribute('transform','rotate(-90 10 10)');circle.setAttribute('class','zra-context-'+type);
+        ring.append(circle);if(type==='used')this.contextRing=circle;
+      }
+      this.contextMeter.append(ring);
+      this.indexStrip.append(this.indexButton,this.contextWrap,this.indexPanel);this.box.append(this.indexStrip);
+      this.renderContextUsage();
     }
     indexInfo() {
       const rows=(this.app.sourceRows||[]).filter(r=>r.active),q=this.app.queues || {};
-      const failed=rows.filter(r=>r.status?.endsWith('failed') || ['unavailable','waiting_config'].includes(r.status));
+      const failed=rows.filter(r=>r.status?.endsWith('failed') || r.ocr_status==='failed' || ['unavailable','waiting_config'].includes(r.status));
       const failedIds=new Set(failed.map(r=>r.source_id));
       const pending=rows.filter(r=>(!r.text_ready || !r.lexical_ready || !r.vector_ready) && !failedIds.has(r.source_id));
-      const working=rows.some(r=>['indexing','lexing','vectorizing'].includes(r.status));
+      const working=rows.some(r=>['indexing','lexing','vectorizing'].includes(r.status)||r.ocr_status==='running');
       let label;
       if (!this.app.base)label=zraT('本地组件未连接');
       else if(!this.app.hasIndex)label=zraT('正在读取索引状态');
@@ -753,13 +792,15 @@ var ZRAChatView = (() => {
       for(const [name,n] of [[zraT('授权'),rows.length],[zraT('可读正文'),rows.filter(r=>r.text_ready).length],[zraT('关键词就绪'),rows.filter(r=>r.lexical_ready).length],[zraT('向量就绪'),rows.filter(r=>r.vector_ready).length]]){
         const pair=this.el('div');pair.append(this.el('dt',name),this.el('dd',String(n)));counts.append(pair);
       }
-      this.indexPanel.append(counts,this.el('p',zraT("本地解析{0} · 向量化{1}", q.pdf_paused?zraT('已暂停'):zraT('已开启'), q.vector_paused?zraT('已暂停'):zraT('已开启')),'zra-muted'));
+      this.indexPanel.append(counts,this.el('p',zraT('文字层读取{0} · 向量化{1} · OCR{2}',q.pdf_paused?zraT('已暂停'):zraT('已开启'),q.vector_paused?zraT('已暂停'):zraT('已开启'),q.ocr_paused!==false?zraT('已暂停'):zraT('已开启')),'zra-muted'));
+      if(q.ocr_reason)this.indexPanel.append(this.el('p',zraT(q.ocr_reason),'zra-muted'));
       const progress=new Map((info?.pages || []).map(p=>[p.source_id,p]));
-      for(const r of [...rows.filter(r=>['indexing','lexing','vectorizing'].includes(r.status)),...failed]) {
+      const visible=new Map([...rows.filter(r=>['indexing','lexing','vectorizing','awaiting_ocr'].includes(r.status)||r.ocr_status==='running'),...failed].map(r=>[r.source_id,r]));
+      for(const r of visible.values()) {
         const row=this.el('div',undefined,'zra-index-row'),p=progress.get(r.source_id);
-        row.append(this.el('strong',r.title),this.el('span',zraT(r.reason) || ({indexing:zraT('正在解析'),lexing:zraT('正在建立关键词索引'),vectorizing:zraT('正在向量化')}[r.status] || r.status)));
+        row.append(this.el('strong',r.title),this.el('span',zraT(r.reason||r.ocr_reason) || ({indexing:zraT('正在提取文字层'),lexing:zraT('正在建立关键词索引'),vectorizing:zraT('正在向量化'),awaiting_ocr:zraT('等待 OCR，其他文献继续处理')}[r.status] || (r.ocr_status==='running'?zraT('正在补充 OCR 或表格'):r.status))));
         if(p?.ocr_candidates)row.append(this.el('span',zraT("OCR {0}/{1} 页", p.ocr_completed, p.ocr_candidates)));
-        if(r.status.endsWith('failed')||r.status==='waiting_config')row.append(this.button(zraT('重试'),async()=>{
+        if(r.status.endsWith('failed')||r.ocr_status==='failed'||r.status==='waiting_config')row.append(this.button(zraT('重试'),async()=>{
           await this.app.api(this.app.path('/sources/retry'),'POST',{source_id:r.source_id});await this.openIndex();
         },'zra-text-action'));
         this.indexPanel.append(row);
@@ -776,10 +817,7 @@ var ZRAChatView = (() => {
       body.addEventListener('click',async event=>{
         const link=event.target.closest?.('[data-citation-number]');if(!link)return;
         event.preventDefault();event.stopPropagation();
-        try{if(!row.open)await this.toggleDetail(row);
-          const source=(link.dataset.citationChunk && row.panel?.querySelector('[data-chunk-id="'+link.dataset.citationChunk+'"]')) || row.panel?.querySelector('[data-citation-number="'+link.dataset.citationNumber+'"]');
-          if(source){source.scrollIntoView({block:'nearest'});source.querySelector('button')?.focus({preventScroll:true});}
-        }catch(e){this.app.error(e);}
+        try{await this.locateCitation(row,link.dataset);}catch(e){this.app.error(e);}
       });
       if(m.role==='assistant'){
         const copy=this.button(zraT('复制'),()=>{
@@ -870,7 +908,8 @@ var ZRAChatView = (() => {
     async toggleDetail(row) {
       if(row.open){row.open=false;row.detailSerial=(row.detailSerial||0)+1;row.panel?.remove();row.detailButton.setAttribute('aria-expanded','false');return;}
       this.restoreBody(row);row.open=true;row.detailButton.setAttribute('aria-expanded','true');
-      return this.fillDetail(row,row.message.status==='running');
+      row.detailLoading=this.fillDetail(row,row.message.status==='running');
+      return row.detailLoading;
     }
     collapseControl(target,action){
       const footer=this.el('div',undefined,'zra-collapse-footer');
@@ -882,6 +921,31 @@ var ZRAChatView = (() => {
         this.positionFeed();
       },'zra-collapse-end','up'));
       return footer;
+    }
+    async locateCitation(row,citation) {
+      const cid=this.cid,serial=(this.citationJumpSerial||0)+1;this.citationJumpSerial=serial;
+      this.follow=false;this.hideMessagePreview();
+      if(!row.open)await this.toggleDetail(row);
+      else if(row.detailLoading)await row.detailLoading;
+      await new Promise(resolve=>{
+        const timeout=this.win.setTimeout(resolve,80);
+        this.win.requestAnimationFrame(()=>this.win.requestAnimationFrame(()=>{this.win.clearTimeout(timeout);resolve();}));
+      });
+      if(this.cid!==cid || this.citationJumpSerial!==serial || !row.open || !row.panel?.isConnected)return;
+      const sources=[...row.panel.querySelectorAll('.zra-source')];
+      const source=(citation.citationChunk && sources.find(s=>s.dataset.chunkId===citation.citationChunk)) || sources.find(s=>s.dataset.citationNumber===citation.citationNumber);
+      if(!source)return;
+      for(const old of this.flow.querySelectorAll('.zra-source-target')){
+        old.classList.remove('zra-source-target');old.removeAttribute('aria-current');old.querySelector('.zra-source-location')?.remove();
+      }
+      source.classList.add('zra-source-target');source.setAttribute('aria-current','true');source.tabIndex=-1;
+      const marker=this.el('div',zraT('已定位引用')+' 〔'+source.dataset.citationNumber+'〕','zra-source-location');marker.setAttribute('role','status');source.prepend(marker);
+      source.focus({preventScroll:true});
+      const align=()=>{if(this.cid!==cid || this.citationJumpSerial!==serial || !source.isConnected)return;
+        this.feed.scrollTop+=source.getBoundingClientRect().top-this.feed.getBoundingClientRect().top-16;
+        this.latest.hidden=this.atBottom();this.updateNavigationActive(String(row.message.id));
+      };
+      align();this.win.requestAnimationFrame(align);
     }
     async fillDetail(row,fresh) {
       const cid=this.cid,m=row.message,serial=(row.detailSerial||0)+1;row.detailSerial=serial;

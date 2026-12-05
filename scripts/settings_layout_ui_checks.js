@@ -31,7 +31,7 @@ async function runChecks(){
     check('Online search contains both requested subtitles',tiny.querySelector('legend').textContent==='Tinyfish·公网检索'&&browser.querySelector('h3').textContent==='浏览器插件·定向检索');
     check('Browser installation keeps its five steps and both actions',browser.querySelectorAll('ol > li').length===5&&browser.querySelector('[data-action=prepare-browser-extension]')&&browser.querySelector('[data-action=refresh-browser-connection]'));
     const review=root.querySelector('.zra-review-settings'),processing=root.querySelector('.zra-processing-settings');
-    check('Review writing immediately follows online search and precedes processing',online.nextElementSibling===review&&review.nextElementSibling===processing);
+    check('Document processing follows online search; collapsible Skill follows processing',online.nextElementSibling===processing&&processing.nextElementSibling===review&&review.localName==='details'&&review.firstElementChild.textContent==='Skill');
     const password=tiny.querySelector('input[type=password]');password.value='synthetic-unsaved-draft';
     const model=root.querySelector('.zra-model-catalog [data-field=model]'),originalModel=model.value;model.value='unsaved-synthetic-model';
     for(const panel of [online,panels[1]]){await click(panel.firstElementChild);await click(panel.firstElementChild);}

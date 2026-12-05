@@ -6,7 +6,7 @@ function setup(){
  const a=context.ZRA,selection=deferred(),submitted=[];a.conversation='chat-a';a.draft='这出自哪篇文献';a.quote={text:'Cheng 的学位论文',source_message_id:210};
  a.render=()=>{};a.selectedModelChoice=()=>({model:'model',id:'choice',connection:'connection'});a.selectedReasoning=()=> 'default';
  a.selection=()=>selection.promise;a.nativeDiscovery=async()=>({source_ids:[],matches:[]});a.addProgress=()=>{};a.load=async()=>{};a.stream=()=>{};a.refreshStatus=()=>{};
- a.api=async(path,method,body)=>{submitted.push(body);return {task_id:'task',id:'chat-new'};};
+ a.api=async(path,method,body)=>{if(path.endsWith('/authorization'))return {rules:[{library_id:1}]};submitted.push(body);return {task_id:'task',id:'chat-new'};};
  return {a,selection,submitted};
 }
 (async()=>{
@@ -39,7 +39,7 @@ function setup(){
  assert.equal(submitted.length,1);assert.deepEqual(Array.from(submitted[0].native_source_ids),[]);
  // Task POST cancellation is carried to its actual ID, not discarded.
  ({a,selection}=setup());const post=deferred();const stops=[];let posting=false;
- a.api=async(path,method,body)=>{if(path.endsWith('/stop')){stops.push(path);return {requested:true};}posting=true;return post.promise;};
+ a.api=async(path,method,body)=>{if(path.endsWith('/authorization'))return {rules:[{library_id:1}]};if(path.endsWith('/stop')){stops.push(path);return {requested:true};}posting=true;return post.promise;};
  sending=a.send(a.draft);selection.resolve({});while(!posting)await new Promise(r=>setImmediate(r));
  await a.stopCurrent();assert.equal(a.submission.cancelled,true);assert.equal(stops.length,0);
  post.resolve({task_id:'accepted-late'});await sending;
@@ -47,7 +47,7 @@ function setup(){
  // Stop remains possible while accepted-task history is still loading.
  ({a,selection}=setup());const history=deferred(),stopGate=deferred();let loading=false,streaming=false,stopCalls=0;
  a.load=async()=>{loading=true;return history.promise;};a.stream=()=>{streaming=true;};
- a.api=async path=>{if(path.endsWith('/stop')){stopCalls++;return stopGate.promise;}return {task_id:'running'};};
+ a.api=async path=>{if(path.endsWith('/authorization'))return {rules:[{library_id:1}]};if(path.endsWith('/stop')){stopCalls++;return stopGate.promise;}return {task_id:'running'};};
  sending=a.send(a.draft);selection.resolve({});while(!loading)await new Promise(r=>setImmediate(r));
  assert.equal(streaming,true);assert.equal(a.submitting,true);assert.equal(a.active,'running');
  const stopping=a.stopCurrent(),secondStop=a.stopCurrent();assert.equal(stopCalls,1);stopGate.resolve({requested:true});await Promise.all([stopping,secondStop]);

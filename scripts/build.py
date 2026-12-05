@@ -43,9 +43,15 @@ def package(plugin_only=False,stage_only=False,from_stage=False):
         if (ROOT/name).exists():shutil.copy2(ROOT/name,stage/name)
     if stage_only:
         print('Runtime staged for independent startup validation.');return
-    with zipfile.ZipFile(out/f'zra-windows-x64-{backend_version}.zip','w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
+    from ocr_bundle import build as build_ocr, optional
+    descriptor=build_ocr(stage/'.runtime/Lib/site-packages',out,backend_version,'Windows-x64')
+    (stage/'ocr-component.json').write_text(json.dumps(descriptor,indent=2),'utf8')
+    manifest['ocr-component.json']=digest(stage/'ocr-component.json')
+    (stage/'runtime-manifest.json').write_text(json.dumps(manifest,indent=2),'utf8')
+    prefix=f'Agent-for-Research-{backend_version}-Windows-x64'
+    with zipfile.ZipFile(out/(prefix+'.zip'),'w',zipfile.ZIP_DEFLATED,compresslevel=6) as z:
         for p in stage.rglob('*'):
-            if p.is_file() and '__pycache__' not in p.parts and p.suffix not in {'.pyc','.pyo'}:z.write(p,p.relative_to(stage))
+            if p.is_file() and '__pycache__' not in p.parts and p.suffix not in {'.pyc','.pyo'} and not optional(p):z.write(p,Path(prefix)/p.relative_to(stage))
     from package_macos_source import package_source
     package_source(out/f'Agent-for-Research-{backend_version}-source.zip', root=ROOT)
     print(json.dumps({p.name:{'bytes':p.stat().st_size,'sha256':digest(p)} for p in out.iterdir() if p.is_file()},indent=2))

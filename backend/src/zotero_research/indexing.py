@@ -51,7 +51,7 @@ def create_fts(rag,doc,cancelled=None):
 
 
 class StagedWorker:
-    def __init__(self,registry,base_rag,embedding):
+    def __init__(self,registry,base_rag,embedding,settings=None):
         self.registry,self.base_rag,self.embedding=registry,base_rag,embedding
         self.closed=threading.Event()
         self.threads=[]
@@ -59,6 +59,8 @@ class StagedWorker:
         self.pdf_stops=set()
         self.pdf_processes={}
         self.control_lock=threading.Lock()
+        from .enhancement import EnhancementWorker
+        self.enhancement=EnhancementWorker(registry,base_rag,settings) if settings else None
 
     def drain_pdf(self):
         with self.pdf_tasks:
@@ -82,20 +84,20 @@ class StagedWorker:
             return self.registry.controls()
 
     def pdf_runtime(self):
-        import torch
         with self.pdf_tasks:
             active=len(self.pdf_stops)
-        from rag_chunking.accelerator import parser_device
-        device=parser_device()
-        return {'device':device,'gpu_name':torch.cuda.get_device_name(0) if device=='cuda' else 'Apple Metal / MPS' if device=='mps' else None,
-                'active_jobs':active}
+        # Viewing status must not load PyTorch or any OCR model into the server.
+        return {'device':'auto','gpu_name':None,'active_jobs':active,
+                'ocr_active':bool(self.enhancement and self.enhancement.active)}
 
     def close(self):
         self.closed.set()
         self.registry.wake.set()
         self.drain_pdf()
+        if self.enhancement:self.enhancement.close()
 
     def start(self):
+        if self.enhancement:self.enhancement.start()
         for vector in [False]*PDF_WORKERS+[True]:
             th=threading.Thread(target=self.loop,args=(vector,),daemon=True,name='zra-vector' if vector else 'zra-pdf')
             self.threads.append(th)
@@ -167,6 +169,25 @@ class StagedWorker:
                     self.pdf_tasks.notify_all()
 
     def parse(self,row,stop):
+        from .document_processing import native_pages,save_native,assemble
+        def cancelled():
+            return stop.is_set() or self.closed.is_set() or self.registry.stage_paused(False)
+        if cancelled():raise PdfPaused()
+        path=Path(row['path']);before=stamp(path);digest=file_sha256(path)
+        if not self.registry.identify(row,digest):return {'obsolete':True}
+        plan=quick_plan(self.registry,path,digest)
+        page_data,pending=native_pages(path,plan,cancelled)
+        if cancelled():raise PdfPaused()
+        if stamp(path)!=before or file_sha256(path)!=digest:raise ValueError('处理期间附件发生变化')
+        save_native(self.registry.path.parent,digest,page_data,pending)
+        chunks,doc,info,tables,images=assemble(path,digest,page_data,pending)
+        if doc:store_text(self.base_rag(),chunks,tables,images)
+        self.registry.publish(row,'parsed' if doc else 'awaiting_ocr' if pending else 'no_text',
+            document_id=doc,text_id=doc,sha256=digest,parser_version=VERSION,text_info=json.dumps(info),reason=None)
+        self.registry.queue_enhancement(row,digest,pending)
+        return {'document_id':doc,'readable_pages':info['quick_pages'],'pending_pages':pending}
+
+    def parse_legacy(self,row,stop):
         def cancelled():
             return stop.is_set() or self.closed.is_set() or self.registry.stage_paused(False)
         if cancelled():raise PdfPaused()
@@ -237,14 +258,14 @@ class StagedWorker:
         chunks=rag.metadata.get_document_chunks(doc)
         if not chunks:raise ValueError('正式正文缺失')
         emb=self.embedding()
-        if emb is None:raise EmbeddingConfigurationError('请在高级设置中配置文献向量模型及其连接，正文和关键词仍可用')
+        if emb is None:raise EmbeddingConfigurationError('请在文献处理中配置文献向量模型及其连接，正文和关键词仍可用')
         batch_size=min(32,emb.embed_batch_size)
         requested=0
         for i in range(0,len(chunks),batch_size):
             if self.closed.is_set() or self.registry.stage_paused(True):
                 self.registry.publish(row,'lexical_ready')
                 return {'paused':True,'generated':requested}
-            if not self.registry.current(row):
+            if not self.registry.current(row,edition=True):
                 return {'obsolete':True,'generated':requested}
             batch=chunks[i:i+batch_size]
             ids=[c['chunk_id'] for c in batch]

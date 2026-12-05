@@ -13,7 +13,7 @@ function element(value='',extra={}){
       querySelectorAll:()=>[{remove(){icon=false}}]};},...extra};
 }
 async function adapterChecks(){
-  let query='translation',applied='translation',clicked=0,zero=false,loading=false,hasRows=true;
+  let query='translation',applied='translation',clicked=0,zero=false,loading=false,hasRows=true,breadcrumbs=true;
   const input=element('',{value:query,focus(){},dispatchEvent(){},closest:()=>null});
   const button=element('Search',{click(){clicked++}});
   const link=element('Example paper',{href:origin+'/wos/woscc/full-record/WOS:1'});
@@ -28,7 +28,7 @@ async function adapterChecks(){
         'button[data-ta="run-search"]':[button],
         '[aria-busy="true"],.loading-mask,mat-progress-bar':loading?[element()]:[],
         'main,[role="main"],.no-results,.no-records':zero?[element('No results found.')]:[]};
-      return selectors[s]||[];
+      return s==='.cdx-breadcrumb__list-item'&&!breadcrumbs?[]:selectors[s]||[];
     }}};
   vm.createContext(ctx);vm.runInContext(adapter,ctx);
   const snap=()=>ctx.researchPage('snapshot');
@@ -59,6 +59,19 @@ async function adapterChecks(){
   assert.equal((await snap()).query,applied);
   assert.equal((await ctx.researchPage('search',{query:'literary translation AND rhetoric'})).reuse_results,undefined);
   applied='keyboard_arrow_right';assert.equal((await snap()).query,'keyboard_arrow_right');
+  // New UI: title is the committed query; editing the input is not a search.
+  breadcrumbs=false;ctx.document.title='rhetoric – 58,872 – Web of Science Core Collection';
+  input.value='translation';assert.equal((await snap()).query,'rhetoric');
+  button.disabled=true;
+  assert.equal((await ctx.researchPage('search',{query:'rhetoric'})).reuse_results,true);
+  assert.equal((await ctx.researchPage('snapshot',{query:'translation'})).query_matches,false);
+  button.disabled=false;
+  assert.equal((await ctx.researchPage('search',{query:'translation'})).acted,true);
+  assert.equal((await snap()).query,'rhetoric');
+  ctx.document.title='translation – 120 – Web of Science Core Collection';
+  assert.equal((await ctx.researchPage('snapshot',{query:'translation'})).query_matches,true);
+  ctx.document.title='Web of Science';assert.equal((await snap()).query,null);
+  breadcrumbs=true;
   hasRows=false;assert.equal((await snap()).kind,'navigation');
   button.disabled=true;const oldClicks=clicked;
   assert.equal((await ctx.researchPage('search',{query:applied})).await_results,true);

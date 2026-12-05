@@ -52,6 +52,8 @@ def test_agent_search_and_conclusion_respect_permission_and_budget(tmp_path, mon
 
     monkeypatch.setattr(tinyfish, 'httpx', SimpleNamespace(
         Client=lambda **kw: httpx.Client(transport=httpx.MockTransport(upstream), **kw),
+        AsyncClient=lambda **kw: httpx.AsyncClient(transport=httpx.MockTransport(upstream), **kw),
+        Response=httpx.Response,
         TimeoutException=httpx.TimeoutException, RequestError=httpx.RequestError,
     ))
     monkeypatch.setenv('ZRA_HOME', str(tmp_path/'runtime'))
@@ -145,7 +147,7 @@ def test_agent_search_and_conclusion_respect_permission_and_budget(tmp_path, mon
         runtime.settings.save(config)
         runtime.registry.authorize([{'library_id': 1}], True)
         runtime.store = service.store
-        runtime.service = lambda roles, scope: service
+        runtime.service = lambda roles, scope, **kwargs: service
         runtime.facade.store = runtime.store
         runtime.chat = PluginWorkspace(runtime)
         runtimes.append(runtime)

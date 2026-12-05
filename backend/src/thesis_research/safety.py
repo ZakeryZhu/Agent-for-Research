@@ -2,14 +2,15 @@
 from __future__ import annotations
 import json
 import time
-from openai import APITimeoutError
+from openai import APITimeoutError, RateLimitError
 from .config import TASK_TIME_LIMIT_SECONDS
 from .streaming import IncompleteToolStream, PublicAnswer, TurnCancelled, check_cancelled, current_turn, text_blocks, validate_tool_stream
 from .usage import request_usage, plausible_usage
 from .completion import continue_main_response, ContinuationText
 from .tool_arguments import ToolArgumentGuard, ToolArgumentRunaway
 from .model_retries import (CONNECTION_ERRORS, CONNECTION_RETRY_DELAYS,
-                            HTTP_TRANSPORT_ERRORS, connection_diagnostics)
+                            HTTP_TRANSPORT_ERRORS, connection_diagnostics,
+                            RATE_LIMIT_RETRY_DELAYS, rate_limit_diagnostics, retry_after_seconds)
 from .model_capacity import ModelCapacity, TokenEstimator
 from .token_calibration import TokenCalibrations
 from .model_protocol import output_options, normalize_completion, resolve_protocol
@@ -268,6 +269,33 @@ class TaskSafety:
             try:
                 answer = self._request_once(model, messages, kind=kind, output_limit=output_limit,
                                             gate=gate, continuation=continuation)
+            except RateLimitError as exc:
+                diagnostics = rate_limit_diagnostics(exc)
+                reason = ('account_quota' if not diagnostics['retryable'] else
+                          'public_answer_started' if gate.published or continuation else
+                          'retry_limit' if attempt == len(RATE_LIMIT_RETRY_DELAYS) else None)
+                delay = retry_after_seconds(exc, now=time.time())
+                delay = delay if delay is not None else RATE_LIMIT_RETRY_DELAYS[min(attempt, len(RATE_LIMIT_RETRY_DELAYS)-1)]
+                available = self.time_limit_seconds - self.state()['elapsed_seconds']
+                if kind != 'final':
+                    available -= self.final_time_reserve() + self.next_decision_time()
+                if reason is None and delay >= available:
+                    reason = 'task_time_remaining'
+                if reason:
+                    self.store.record_event(self.task_id, '模型', '限流重试停止', {
+                        'kind':kind, 'retries':attempt, 'reason':reason, **diagnostics,
+                    })
+                    raise
+                self._check_retry_budget(kind)
+                self.store.record_event(self.task_id, '模型', '模型限流等待', {
+                    'kind':kind, 'attempt':attempt + 1, 'max_retries':len(RATE_LIMIT_RETRY_DELAYS),
+                    'delay_seconds':round(delay, 3), **diagnostics,
+                })
+                gate.reset_unpublished()
+                self._wait_before_retry(kind, delay)
+                self.store.record_event(self.task_id, '模型', '模型限流重试开始', {
+                    'kind':kind, 'attempt':attempt + 1, 'max_retries':len(RATE_LIMIT_RETRY_DELAYS),
+                })
             except CONNECTION_ERRORS as exc:
                 if gate.published or continuation or attempt == len(CONNECTION_RETRY_DELAYS):
                     reason = 'public_answer_started' if gate.published or continuation else 'retry_limit'
@@ -344,6 +372,12 @@ class TaskSafety:
                     if kind == 'query_expansion' else self.config.agent_provider)
         protocol = resolve_protocol(provider, getattr(self.config, prefix + 'api_base') or '',
                                     getattr(self.config, prefix + 'api_protocol'))
+        from .cancellable_io import request_check
+        def check_wait():
+            check_cancelled(self.task_id)
+            if time.time() >= deadline:
+                self.stop('time_limit')
+        interrupt_token = request_check.set(check_wait)
         try:
             turn = current_turn(self.task_id)
             stream_answer = turn is not None and kind in {'main', 'final'} and hasattr(model, 'stream') and not getattr(self,'repairing_citations',False)
@@ -439,6 +473,8 @@ class TaskSafety:
                 self.store.record_event(self.task_id, '模型', '模型工具参数异常，本次调用未执行', diagnostics)
             if isinstance(exc, CONNECTION_ERRORS):
                 diagnostics = {**diagnostics, **connection_diagnostics(exc)}
+            if isinstance(exc, RateLimitError):
+                diagnostics = {**diagnostics, **rate_limit_diagnostics(exc)}
             self.finish_request(kind,reserve,usage,time.monotonic()-started,
                                 prompt_cache=prompt_cache,
                                 usage_status=usage_status, usage_reports=usage_reports,
@@ -464,6 +500,7 @@ class TaskSafety:
                     raise FinalizeRequired('time_limit') from exc
             raise
         finally:
+            request_check.reset(interrupt_token)
             if stream is not None and hasattr(stream, 'close'):
                 try:
                     stream.close()

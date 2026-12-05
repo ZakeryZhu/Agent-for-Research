@@ -183,20 +183,25 @@ def test_export_does_not_write_through_symlinks(bundle, tmp_path, location):
     elsewhere = tmp_path/'unrelated'
     elsewhere.mkdir()
     (elsewhere/'personal.txt').write_text('untouched')
-    if location == 'parent':
-        destination.parent.symlink_to(elsewhere, target_is_directory=True)
-    elif location == 'destination':
-        destination.parent.mkdir()
-        destination.symlink_to(elsewhere, target_is_directory=True)
-    else:
-        browser_install.install(root)
-        (destination/'linked.txt').symlink_to(elsewhere/'personal.txt')
+    try:
+        if location == 'parent':
+            destination.parent.symlink_to(elsewhere, target_is_directory=True)
+        elif location == 'destination':
+            destination.parent.mkdir()
+            destination.symlink_to(elsewhere, target_is_directory=True)
+        else:
+            browser_install.install(root)
+            (destination/'linked.txt').symlink_to(elsewhere/'personal.txt')
+    except OSError as exc:
+        if getattr(exc, 'winerror', None) == 1314:
+            pytest.skip('Windows account cannot create symbolic links')
+        raise
     with pytest.raises(ValueError, match='符号链接'):
         browser_install.install(root)
     assert (elsewhere/'personal.txt').read_text() == 'untouched'
 
 
-def test_windows_still_returns_bundled_extension_directory(bundle, monkeypatch):
+def test_windows_exports_visible_folder_and_registers_bundled_host(bundle, monkeypatch):
     root, destination = bundle
     monkeypatch.setattr(sys, 'platform', 'win32')
     (root/'BrowserHost.exe').write_bytes(b'synthetic executable')
@@ -212,7 +217,19 @@ def test_windows_still_returns_bundled_extension_directory(bundle, monkeypatch):
         SetValueEx=lambda key, name, reserved, kind, value: registrations.append((key.path, value)))
     monkeypatch.setitem(sys.modules, 'winreg', registry)
     result = browser_install.install(root)
-    assert result['extension_path'] == str(root/'browser-extension')
+    assert result['extension_path'] == str(destination)
     assert len(registrations) == 2
-    assert not destination.exists()
+    assert snapshot(destination) == snapshot(root/'browser-extension')
     assert json.loads((root/'browser-native-host.json').read_text())['path'] == str(root/'BrowserHost.exe')
+
+
+def test_first_publish_failure_restores_preexisting_empty_directory(bundle, monkeypatch):
+    root, destination = bundle
+    destination.mkdir(parents=True)
+    def fail(*args):
+        raise OSError('synthetic first publish failure')
+    monkeypatch.setattr(browser_install.os, 'replace', fail)
+    with pytest.raises(OSError, match='synthetic first publish failure'):
+        browser_install.install(root)
+    assert destination.is_dir() and not list(destination.iterdir())
+    assert not list(destination.parent.glob('.browser-extension-*'))

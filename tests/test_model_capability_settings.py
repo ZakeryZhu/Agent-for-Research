@@ -101,6 +101,6 @@ def test_ui_removes_memory_picker_and_exposes_capabilities():
     from pathlib import Path
     source=(Path(__file__).parents[1]/'plugin/controller.js').read_text('utf-8')
     assert "['memory','记忆模型','chat']" not in source
-    assert '历史压缩跟随本次主模型' in source
+    assert '测试并保存' in source and '/settings/test-model/' in source
     assert "input.type='number'" in source and "input.dataset.field=key" in source
     assert "'context_window',contextWindow" in source and "'max_output_tokens',maxOutput" in source

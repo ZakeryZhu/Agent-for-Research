@@ -21,6 +21,7 @@ def runtime(tmp_path,monkeypatch):
     with patch.object(StagedWorker,'start'):
         rt=ProfileRuntime(profile('test-stages'),'test-stages')
     rt.registry.authorize([{'library_id':1}],True)
+    rt.registry.pause('vector',False)  # Fixture explicitly opts in; new users start paused.
     return rt
 
 
@@ -55,7 +56,7 @@ def test_pause_while_http_in_flight_and_resume_only_missing(tmp_path,monkeypatch
     th=threading.Thread(target=rt.worker.process,args=(job,True));th.start()
     assert entered.wait(5)
     registry.pause('vector',True)
-    assert registry.controls()=={'pdf_paused':False,'vector_paused':True,'vector_inflight':1}
+    assert {k:registry.controls()[k] for k in ('pdf_paused','vector_paused','vector_inflight')}=={'pdf_paused':False,'vector_paused':True,'vector_inflight':1}
     release.set();th.join(8);assert not th.is_alive()
     assert calls==[1] and registry.claim(True) is None
     assert rt.base_rag().collection.count()==1

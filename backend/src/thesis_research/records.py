@@ -614,9 +614,9 @@ class ResearchRecords:
             self.store.record_event(self.task,'研究','答案覆盖待核查',{'unaccounted_findings':len(missing)})
         return missing
 
-    def partial(self, reason):
+    def partial(self, reason, *, display_reason=None):
         snapshot = self.snapshot()
-        display_reason = '工具调用连续失败' if reason == 'tool_failures' else reason
+        display_reason = display_reason or ('工具调用连续失败' if reason == 'tool_failures' else reason)
         lines = [f"研究提前结束（{display_reason}）。以下为已保存的部分发现。"]
         ids = []
         nature = {'direct_author_statement':'作者论述', 'agent_inference':'Agent 推论', 'hypothesis':'待验证假设'}

@@ -168,6 +168,7 @@ def utc_timestamp(value):
 
 
 REASONS = {'cancelled':'已停止', 'interrupted':'回答未完成', 'model_request_failed':'模型连接中断',
+           'model_rate_limited':'模型限流，等待重试后仍未恢复', 'model_quota_exceeded':'模型账户额度不足',
            'citation_verification_incomplete':'部分来源未完成核验',
            'mixed_public_answer_and_tools':'模型混合输出了回答和工具请求', 'tool_failures':'工具调用失败',
            'missing_public_answer_marker':'模型未按回答协议输出正文', 'incomplete_tool_stream':'模型工具指令校验失败',
@@ -181,6 +182,10 @@ def status_text(task):
         return '已完成'
     if task['status'] == 'running':
         return '正在准备…'
+    failure = (task.get('safety') or {}).get('model_failure', {})
+    if task.get('end_reason') in {'model_rate_limited', 'model_quota_exceeded'} and failure:
+        from .model_retries import rate_limit_text
+        return rate_limit_text(failure)
     return REASONS.get(task['end_reason'], f"回答未完成（{task['end_reason'] or task['status']}）")
 
 
@@ -236,6 +241,18 @@ def progress_text(event):
         return '正在接着生成回答…'
     if action == '模型连接重试':
         return f"模型连接中断，{details['delay_seconds']} 秒后进行第 {details['attempt']}/{details['max_retries']} 次重试…"
+    if action == '模型限流等待':
+        from .model_retries import rate_limit_text
+        return rate_limit_text(details) + f"。{details['delay_seconds']} 秒后进行第 {details['attempt']}/{details['max_retries']} 次重试，可随时中止。"
+    if action == '模型限流重试开始':
+        return f"限流等待结束，正在重试模型请求（第 {details['attempt']}/{details['max_retries']} 次）…"
+    if action == '限流重试停止':
+        from .model_retries import rate_limit_text
+        suffix = {'account_quota':'请检查服务商账户余额或额度。',
+                  'public_answer_started':'已保留输出内容，没有重复生成。',
+                  'task_time_remaining':'服务商要求的等待时间超出本轮剩余时间，已保留材料。'}.get(
+                      details['reason'], f"已重试 {details['retries']} 次，仍未恢复。")
+        return rate_limit_text(details) + '。' + suffix
     if action == '模型连接重试开始':
         return f"正在重新连接模型（第 {details['attempt']}/{details['max_retries']} 次重试）…"
     if action == '模型连接恢复':
@@ -485,6 +502,8 @@ class ChatWorkspace:
                                  headers={'Cache-Control':'no-store', 'X-Accel-Buffering':'no'})
 
     def _events(self, conversation, task_id):
+        from .context_usage import ContextUsage
+        context_usage = ContextUsage(task_id)
         sequence, event_id, previous, last_text = -1, 0, '', ''
         while True:
             with self.store.connect() as conn:
@@ -501,17 +520,29 @@ class ChatWorkspace:
                 return 'data: ' + json.dumps(identity | {'type':kind} | data, ensure_ascii=False) + '\n\n'
             for entry in entries:
                 event_id = entry['event_id']
-                status = progress_text(dict(entry) | {'details':json.loads(entry['details_json'])})
+                event = dict(entry) | {'details':json.loads(entry['details_json'])}
+                if context_usage.accept(event):
+                    yield emit('context_usage', context_usage=context_usage.value)
+                status = progress_text(event)
                 if status and status != previous:
                     previous = status
                     yield emit('progress', sequence=event_id, text=status, at=utc_timestamp(entry['created_at']))
             if task['status'] != 'running':
+                # A terminal answer may be committed just before worker cleanup.
+                # Publish completion after its bounded browser-release handshake.
+                with self.lock:
+                    cleaning = task_id in self.jobs
+                if cleaning:
+                    time.sleep(.05)
+                    continue
+                with self.store.connect() as conn:
+                    browser_returned = bool(conn.execute("SELECT 1 FROM task_events WHERE task_id=? AND phase='浏览器' AND action='浏览器窗口已收起' LIMIT 1", (task_id,)).fetchone())
                 refs = self.service.get_task(task_id)['references']
                 message = self._message(dict(row), task, refs)
                 if refs:
                     yield emit('sources', sequence=row['stream_seq'], chunk_ids=[ref['chunk_id'] for ref in refs])
                 yield emit('completed' if task['status']=='completed' else ('stopped' if task['end_reason']=='cancelled' else 'error'),
-                           sequence=row['stream_seq'], message=message)
+                           sequence=row['stream_seq'], message=message, browser_returned=browser_returned)
                 break
             if row['stream_seq'] > sequence:
                 sequence = row['stream_seq']
@@ -534,6 +565,7 @@ class ChatWorkspace:
         return {'requested':bool(task['status']=='running' and turn)}
 
     def conversation(self, conversation):
+        from .context_usage import conversation_context_usage
         info = self.store.get_conversation(conversation)
         if not info or info['archived_at']:
             raise HTTPException(404, '会话不存在。')
@@ -546,7 +578,8 @@ class ChatWorkspace:
             messages.append(self._message(row, task, refs))
         associated = {m['task_id'] for m in messages if m['role']=='assistant'}
         legacy = [dict(task_id=t['task_id'], question=t['question']) for t in tasks.values() if t['task_id'] not in associated]
-        return dict(conversation_id=conversation, title=info['title'], messages=messages, legacy=legacy)
+        return dict(conversation_id=conversation, title=info['title'], messages=messages, legacy=legacy,
+                    context_usage=conversation_context_usage(self.store, conversation))
 
     def detail(self, conversation, task_id):
         from .ui import format_work_log

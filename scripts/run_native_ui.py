@@ -82,7 +82,7 @@ def run():
               'applications':{'zotero':{'id':'ui-check@local.invalid','update_url':'https://updates.zra.invalid/test',
                                         'strict_min_version':'10.0','strict_max_version':'10.0.*'}}}
     with zipfile.ZipFile(extensions/'ui-check@local.invalid.xpi','w',zipfile.ZIP_DEFLATED) as z:
-        script=('i18n_ui_checks.js' if os.environ.get('ZRA_I18N_UI_ONLY')=='1' else 'source_upgrade_ui_checks.js' if os.environ.get('ZRA_SOURCE_UPGRADE_UI_ONLY')=='1' else
+        script=('context_usage_ui_checks.js' if os.environ.get('ZRA_CONTEXT_USAGE_UI_ONLY')=='1' else 'task_finish_ui_checks.js' if os.environ.get('ZRA_TASK_FINISH_UI_ONLY')=='1' else 'processing_ui_checks.js' if os.environ.get('ZRA_PROCESSING_UI_ONLY')=='1' else 'i18n_ui_checks.js' if os.environ.get('ZRA_I18N_UI_ONLY')=='1' else 'source_upgrade_ui_checks.js' if os.environ.get('ZRA_SOURCE_UPGRADE_UI_ONLY')=='1' else
                 'source_layout_ui_checks.js' if os.environ.get('ZRA_SOURCE_LAYOUT_UI_ONLY')=='1' else
                 'plugin_lifecycle_ui_checks.js' if os.environ.get('ZRA_LIFECYCLE_UI_ONLY')=='1' else
                 'settings_layout_ui_checks.js' if os.environ.get('ZRA_SETTINGS_LAYOUT_UI_ONLY')=='1' else

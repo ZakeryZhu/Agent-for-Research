@@ -135,3 +135,59 @@ def test_browser_sources_cannot_be_read_by_cloud_after_disconnect(monkeypatch):
     reader.papers['〔网1〕']={'source':'〔网1〕','title':'article','url':'https://kns.cnki.net/article/1','transport':'local_browser'}
     reader.exposed.add('〔网1〕');bridge.disconnect(sid)
     with pytest.raises(ValueError,match='断开'):reader._load('〔网1〕')
+
+
+@pytest.mark.parametrize('browser', ['Chrome', 'Edge'])
+def test_generic_publisher_search_uses_real_site_not_public_discovery(monkeypatch, browser):
+    from thesis_research.tinyfish import OnlinePaperReader
+    bridge=BrowserBridge()
+    connected(bridge,browser,[(1,'https://publisher.example/doi/full/10.1234/old','Old article'),
+                             (2,'https://publisher.example/action/doSearch?q=old','Search')])
+    routes=BrowserRoutes(bridge,'在 https://publisher.example 检索 rhetoric')
+    reader=AutoOnlinePaperReader('key',routes,lambda:None,Tokenizer())
+    monkeypatch.setattr(OnlinePaperReader,'search',lambda *a,**k:pytest.fail('silently replaced site search'))
+    calls=[]
+    def request(action, **args):
+        calls.append((reader.binding.tab_id,action,args))
+        return {'kind':'results','candidates':[{'title':'A readable relevant paper','url':'https://publisher.example/doi/full/10.1234/new'}]}
+    monkeypatch.setattr(reader,'_request',request)
+    result=reader.search('rhetoric',['www.publisher.example'])
+    assert calls==[(2,'search',{'query':'rhetoric'})]
+    assert result['candidates'][0]['title']=='A readable relevant paper'
+    assert requested_domains('在打开的tylor francis搜rhetoric')==['tandfonline.com']
+    routes.close()
+
+
+@pytest.mark.parametrize('cloud_miss', [False, True])
+def test_public_candidate_read_reuses_browser_even_after_previous_cloud_miss(monkeypatch, cloud_miss):
+    from thesis_research.tinyfish import EXTRACTOR_VERSION
+    from zotero_research.browser_bridge import BrowserBinding
+    bridge=BrowserBridge()
+    connected(bridge,'Chrome',[(1,'https://publisher.example/action/doSearch?q=rhetoric','Search')])
+    reader=AutoOnlinePaperReader('key',BrowserRoutes(bridge,'读检索结果'),lambda:None,Tokenizer())
+    source='〔网1〕';url='https://publisher.example/doi/full/10.1234/new'
+    reader.papers[source]={'source':source,'title':'A readable relevant paper','url':url,
+        'fetch_checked':cloud_miss,'extractor_version':EXTRACTOR_VERSION}
+    reader.exposed.add(source)
+    calls=[]
+    def request(binding,action,check,**args):
+        calls.append((binding.browser,action))
+        return {'url':url,'kind':'article','candidates':[{'title':'A readable relevant paper','url':url,
+            'authors':['A. Scholar'],'year':'2020','sections':[{'title':'Adaptation','text':'Actual original body. '*40}]}]}
+    monkeypatch.setattr(BrowserBinding,'request',request)
+    monkeypatch.setattr(reader,'_cloud',lambda *a,**k:pytest.fail('connected publisher body sent to cloud'))
+    result=reader.read(source,section=1)
+    assert calls==[('Chrome','open')]
+    assert 'Actual original body' in result['passage']['text']
+    assert reader.papers[source]['transport']=='local_browser'
+    reader.routes.close()
+
+
+def test_open_public_candidate_promotes_transport_after_verified_article(monkeypatch):
+    from zotero_research.browser_reader import BrowserPaperReader
+    from test_browser_bridge import FakeBinding
+    reader=BrowserPaperReader(FakeBinding([]),lambda:None,Tokenizer())
+    source='〔网1〕';url='https://publisher.example/article/1'
+    reader.papers[source]={'source':source,'url':url,'title':'Actual paper'}
+    reader._ingest({'kind':'article','candidates':[{'url':url,'title':'Actual paper','abstract':'Original abstract'}]},source)
+    assert reader.papers[source]['transport']=='local_browser'

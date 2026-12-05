@@ -79,9 +79,12 @@ class Fixture:
         directory.mkdir(parents=True)
         self.settings_store=Settings(directory,NS,FixtureVault())
         self.settings_store.tinyfish_vault=FixtureVault({})
+        self.settings_store.mineru_vault=FixtureVault({})
+        self.queues={'pdf_paused':False,'vector_paused':False,'vector_inflight':0,'ocr_paused':True,
+                     'ocr_mode':'local','ocr_authorized':{'local':False,'cloud':False},'ocr_reason':None}
         self.tinyfish_failure=False
         self.sync_registry=None
-        self.sync_authorization=None
+        self.sync_authorization={'rules':[{'library_id':1}],'cloud_consent':True}
         self.review_citations=False
         self.review_skill_available=None
         self.settings_store.path.write_text(json.dumps(self.settings),'utf-8')
@@ -91,6 +94,7 @@ class Fixture:
         directory.mkdir(parents=True)
         self.settings_store=Settings(directory,NS,FixtureVault({}))
         self.settings_store.tinyfish_vault=FixtureVault({})
+        self.settings_store.mineru_vault=FixtureVault({})
         self.settings=self.settings_store.public()
         return self.settings
     def sources(self):
@@ -101,7 +105,7 @@ class Fixture:
             {'source_id':'paper3','library_id':1,'attachment_key':'P3','title':'山村叙述的声音','active':True,'text_ready':False,'lexical_ready':False,'vector_ready':False,'status':'queued' if self.retried else 'text_failed','reason':None if self.retried else '测试附件缺少可用的文字页'},
         ]
     def index(self):
-        return {'sources':self.sources(),'queues':{'pdf_paused':False,'vector_paused':False,'vector_inflight':0},'ocr_ready':True,
+        return {'sources':self.sources(),'queues':self.queues,'ocr_ready':True,
                 'pages':[{'source_id':'paper2','ocr_candidates':12,'ocr_completed':5}],'directory':'隔离测试目录','profile_bytes':456789}
     def detail(self,tid):
         task=self.tasks.get(tid)
@@ -155,7 +159,7 @@ class Fixture:
         if self.review_skill_available is not None:
             self.settings['review_skill']['available']=self.review_skill_available
         return self.settings
-    def emit(self,tid,kind='delta'):
+    def emit(self,tid,kind='delta',browser_returned=False):
         task=self.tasks[tid];m=task['message'];cid=task['cid']
         with self.cv:
             if kind=='delta':
@@ -164,7 +168,7 @@ class Fixture:
                 event={'type':'answer_delta','text':text,'html':m['html'],'message_id':m['id']}
             else:
                 m.update(status='stopped' if kind=='stopped' else 'completed',state_text='已停止' if kind=='stopped' else '已完成')
-                event={'type':kind,'message_id':m['id'],'message':dict(m)}
+                event={'type':kind,'message_id':m['id'],'message':dict(m),'browser_returned':browser_returned}
             task['events'].append(event|{'conversation_id':cid,'task_id':tid});self.cv.notify_all()
 
 class Handler(BaseHTTPRequestHandler):
@@ -176,6 +180,8 @@ class Handler(BaseHTTPRequestHandler):
         a=self.server.fixture;path=urlparse(self.path).path
         length=int(self.headers.get('Content-Length',0));body=json.loads(self.rfile.read(length)) if length else {}
         if path.startswith('/fixture/'):
+            if path=='/fixture/clear-authorization':
+                a.sync_authorization=None;return self.json({'ok':True})
             if path=='/fixture/sync-mode':
                 from zotero_research.sources import SourceRegistry
                 directory=a.settings_store.path.parent/'sync-sources';directory.mkdir(exist_ok=True)
@@ -200,7 +206,14 @@ class Handler(BaseHTTPRequestHandler):
             if path=='/fixture/models-delay':
                 a.model_delays[body['connection']]=min(2,max(0,float(body.get('milliseconds',0))/1000));return self.json({'ok':True})
             if path=='/fixture/state':return self.json({'requests':a.requests,'task_roles':{tid:t['roles'] for tid,t in a.tasks.items()}})
-            if path=='/fixture/emit':a.emit(body['tid'],body['kind']);return self.json({'ok':True})
+            if path=='/fixture/context-usage':
+                task=a.tasks[body['tid']];cid=task['cid'];value=body['value']
+                with a.cv:
+                    a.conversations[cid]['context_usage']=value
+                    task['events'].append(dict(type='context_usage',conversation_id=cid,task_id=body['tid'],context_usage=value))
+                    a.cv.notify_all()
+                return self.json({'ok':True})
+            if path=='/fixture/emit':a.emit(body['tid'],body['kind'],body.get('browser_returned',False));return self.json({'ok':True})
             if path=='/fixture/burst':
                 for _ in range(24):a.emit(body['tid'],'delta')
                 return self.json({'ok':True})
@@ -244,6 +257,11 @@ class Handler(BaseHTTPRequestHandler):
             return self.json(result)
         if parts==['settings','tinyfish']:
             result=a.settings_store.save_tinyfish(body);a.settings['tinyfish']=result;return self.json(result)
+        if parts==['settings','mineru']:
+            result=a.settings_store.save_mineru(body);a.settings['mineru']=result;return self.json(result)
+        if parts[:2]==['settings','test-model']:
+            a.settings_store.snapshot(model_choice=parts[2])
+            return self.json({'ok':True,'seconds':0,'usage':{'fixture':True}})
         if parts==['settings','test','tinyfish']:
             time.sleep(.1)
             if not a.settings_store.tinyfish_key():return self.json({'detail':'请先保存 Key'},422)
@@ -265,6 +283,15 @@ class Handler(BaseHTTPRequestHandler):
             try:return self.json({'sources':a.sync_registry.reconcile(body['records'])})
             except ValueError as exc:return self.json({'detail':str(exc)},422)
         if parts==['index'] or parts==['sources']:return self.json(a.index())
+        if parts==['index','control']:
+            a.queues[body['stage']+'_paused']=body['paused'];return self.json(a.queues)
+        if parts==['index','ocr-control']:
+            mode=body['mode']
+            if not body['paused'] and not a.queues['ocr_authorized'][mode] and not body.get('consent'):
+                return self.json({'detail':'Manual consent required'},422)
+            a.queues.update(ocr_mode=mode,ocr_paused=body['paused'])
+            if not body['paused']:a.queues['ocr_authorized'][mode]=True
+            return self.json(a.queues)
         if parts==['index','native-scope']:return self.json([])
         if parts==['sources','retry']:a.retried=True;return self.json({'ok':True})
         if parts==['conversations']:
@@ -281,7 +308,8 @@ class Handler(BaseHTTPRequestHandler):
                     c['archived']=True;return self.json({'ok':True})
                 if c.get('archived'):return self.json({'detail':'会话不存在。'},404)
                 if self.command=='PATCH':c['title']=body['title'];return self.json({'ok':True})
-                return self.json({'conversation_id':cid,'title':c['title'],'messages':c['messages'],'legacy':[]})
+                return self.json({'conversation_id':cid,'title':c['title'],'messages':c['messages'],'legacy':[],
+                                  'context_usage':c.get('context_usage')})
             if len(parts)==3 and parts[2]=='tasks':
                 try:resolved=a.settings_store.snapshot(model_choice=body.get('model_choice'),model=body.get('model'),model_connection=body.get('model_connection'),reasoning_choice=body.get('reasoning_choice'))
                 except ValueError as exc:return self.json({'detail':str(exc)},422)

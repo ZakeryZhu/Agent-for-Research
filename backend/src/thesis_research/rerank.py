@@ -57,7 +57,9 @@ def request_bytes(query,documents,model=MODEL):
 class SiliconFlowReranker:
     def __init__(self,safety,post=None):
         self.safety = safety
-        self.post = post or httpx.post
+        if post is None:
+            from .cancellable_io import post
+        self.post = post
         with safety.store.connect() as conn:
             conn.execute("CREATE TABLE IF NOT EXISTS rerank_request_cache(cache_key TEXT PRIMARY KEY, expires REAL, scores TEXT)")
 

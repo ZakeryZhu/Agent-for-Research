@@ -123,7 +123,7 @@ def test_public_text_is_preserved_without_replay(tmp_path, clock, error):
     assert not any(e['action'] == '模型连接重试' for e in store.events(task))
 
 
-@pytest.mark.parametrize('error,status', [(AuthenticationError, 401), (BadRequestError, 400), (RateLimitError, 429)])
+@pytest.mark.parametrize('error,status', [(AuthenticationError, 401), (BadRequestError, 400)])
 def test_non_connection_api_failures_are_not_retried(tmp_path, clock, error, status):
     _, _, _, safety = setup(tmp_path)
     class Model(ResponseModel):

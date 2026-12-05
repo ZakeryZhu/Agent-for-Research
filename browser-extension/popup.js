@@ -1,6 +1,6 @@
 var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 'use strict';
-const BUILD='20261203.i18n1';
+const BUILD='20261205.fulltext14';
 const statusEl=document.getElementById('status');
 const connectButton=document.getElementById('connect');
 const disconnectButton=document.getElementById('disconnect');

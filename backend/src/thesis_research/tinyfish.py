@@ -11,6 +11,7 @@ from html.parser import HTMLParser
 from urllib.request import getproxies, proxy_bypass
 
 import httpx
+from contextlib import contextmanager
 from .online_locator import locate, VERSION as EXTRACTOR_VERSION
 
 
@@ -226,6 +227,31 @@ def _retry_wait(seconds, check):
     check()
 
 
+@contextmanager
+def _response(method, url, key, check, *, max_bytes, timeout, trust_env, **kwargs):
+    from .streaming import active_turn
+    if active_turn.get() is None:
+        with httpx.Client(timeout=timeout, follow_redirects=False, trust_env=trust_env) as client:
+            with client.stream(method, url, headers={'X-API-Key': key}, **kwargs) as response:
+                yield response
+        return
+    from .cancellable_io import run_async
+    async def fetch():
+        async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, trust_env=trust_env) as client:
+            async with client.stream(method, url, headers={'X-API-Key': key}, **kwargs) as response:
+                body = bytearray()
+                if response.status_code == 200:
+                    async for chunk in response.aiter_bytes(chunk_size=16384):
+                        if len(body) + len(chunk) > max_bytes:
+                            raise TinyFishSearchError('TinyFish 响应过大', code='response_too_large')
+                        body.extend(chunk)
+                # Detached bytes are bounded. Closing the async context releases
+                # the real socket even when stopped before headers/body arrive.
+                headers = {k: v for k, v in response.headers.items() if k not in {'content-encoding', 'content-length'}}
+                return httpx.Response(response.status_code, headers=headers, content=bytes(body))
+    yield run_async(fetch(), check=check)
+
+
 def _request_json(method, url, key, check, *, operation, max_bytes, timeout, **kwargs):
     # Transport retries stay inside ONE logical tool call and share a deadline.
     # Never retry rejected credentials, permissions, quota or invalid payloads.
@@ -240,9 +266,8 @@ def _request_json(method, url, key, check, *, operation, max_bytes, timeout, **k
             break
         retry, delay = False, .5 * attempt
         try:
-            with httpx.Client(timeout=min(timeout, remaining), follow_redirects=False,
-                              trust_env=routes[route_index]) as client:
-                with client.stream(method, url, headers={'X-API-Key': key}, **kwargs) as response:
+            with _response(method, url, key, check, max_bytes=max_bytes, timeout=min(timeout, remaining),
+                           trust_env=routes[route_index], **kwargs) as response:
                     status = response.status_code
                     if status != 200:
                         reason, code = {

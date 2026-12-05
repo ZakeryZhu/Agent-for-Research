@@ -22,13 +22,13 @@ async function runChecks(){
   a.resizePanel(win,600,true);await sleep(100);await shot(win,v.box,'chat-localized.png');
   const before=JSON.stringify(await a.api(a.path('/settings')));
   prefs=Zotero.Utilities.Internal.openPreferences(a.pane);const root=await wait(()=>prefs.document.getElementById('zra-settings'),'settings');await wait(()=>root.querySelector('.zra-locations'),'rendered');
-  const select=root.querySelector('#zra-ui-language');check('Language selector offers auto, Chinese and English',select&&[...select.options].map(o=>o.value).join(',')==='auto,zh-CN,en-US');
-  check('Settings label localized',select.parentNode.textContent.includes(en?'Interface language':'界面语言'));
+  const choices=root.querySelector('#zra-ui-language');check('Language offers auto, Chinese and English directly',choices&&[...choices.querySelectorAll('input[type=radio]')].map(o=>o.value).join(',')==='auto,zh-CN,en-US');
+  check('Settings label localized',choices.parentNode.textContent.includes(en?'Interface language':'界面语言'));
   const password=root.querySelector('input[type=password]');password.value='synthetic-unsaved-value';
-  select.value=en?'zh-CN':'en-US';select.dispatchEvent(new prefs.Event('change',{bubbles:true}));await sleep(100);
-  check('Language stored without rebuilding settings or draft loss',password.value==='synthetic-unsaved-value'&&v.input.value===draft&&Zotero.Prefs.get('extensions.zra.uiLanguage',true)===select.value);
+  const languageChoice=choices.querySelector('input[value="'+(en?'zh-CN':'en-US')+'"]');languageChoice.click();await sleep(100);
+  check('Language stored without rebuilding settings or draft loss',password.value==='synthetic-unsaved-value'&&v.input.value===draft&&Zotero.Prefs.get('extensions.zra.uiLanguage',true)===languageChoice.value);
   check('Language change leaves model/API settings unchanged',JSON.stringify(await a.api(a.path('/settings')))===before);
-  const publicChoice=JSON.parse(await IOUtils.readUTF8(a.homeFile('ui-language.json')));check('Browser locale handoff contains only locale',Object.keys(publicChoice).join(',')==='locale'&&publicChoice.locale===select.value);
+  const publicChoice=JSON.parse(await IOUtils.readUTF8(a.homeFile('ui-language.json')));check('Browser locale handoff contains only locale',Object.keys(publicChoice).join(',')==='locale'&&publicChoice.locale===languageChoice.value);
   for(const w of [320,700]){root.style.width=w+'px';for(const panel of root.querySelectorAll('details'))panel.open=true;await sleep(100);check('Settings fit '+w+'px',root.scrollWidth<=root.clientWidth+1);}
   root.style.width='';for(const panel of root.querySelectorAll('details'))panel.open=false;root.scrollIntoView();await sleep(100);await shot(prefs,prefs.document.documentElement,'settings-localized.png');
   report.phase='passed';

@@ -5,7 +5,32 @@ var ZRA={
   quote:null, draft:'', active:null, streams:new Map(), sourceRows:[], settings:null, destroyed:false,
   drafts:new Map(), detailReads:new Map(), loadSeq:0, hasIndex:false, queues:null, uiError:'', progressNotice:'',
   syncIDs:new Set(), fullSyncPending:true, syncRows:null, streamUpdates:new Map(),
-  timelines:new Map(), settingsModelViews:new Set(), browserSessions:[], readerEntries:new Set(),
+  timelines:new Map(), settingsModelViews:new Set(), browserSessions:[],
+  contextUsage:new Map(),
+  adoptContextUsage(cid,value){
+    if(!cid || !value || !Number.isSafeInteger(value.event_id))return;
+    const previous=this.contextUsage.get(cid);
+    if(previous && previous.event_id>=value.event_id)return;
+    if(this.contextUsage.size>=64 && !this.contextUsage.has(cid))this.contextUsage.delete(this.contextUsage.keys().next().value);
+    this.contextUsage.set(cid,value);
+    if(cid===this.conversation)for(const view of this.visibleViews())view.renderContextUsage();
+  },
+  currentContextUsage(){
+    const choice=this.selectedModelChoice(),connection=this.settings?.connections.find(c=>c.id===choice?.connection);
+    const saved=this.contextUsage.get(this.conversation),model=saved?.model;
+    const clean=url=>String(url||'').replace(/\/+$/,'');
+    const protocol=choice?.api_protocol||connection?.api_protocol||'auto';
+    // Settings IDs identify local records, not model/tokenizer identity. Imports
+    // and restored chats can legitimately refer to different IDs for the same
+    // endpoint. Require the actual request identity before reusing its usage.
+    const matches=!!(choice && connection && model && model.model===choice.model &&
+      model.provider && clean(model.base_url) &&
+      model.provider===connection?.provider && clean(model.base_url)===clean(connection?.base_url) &&
+      (protocol==='auto' || protocol===model.api_protocol) &&
+      (choice.tokenizer_encoding||'')===(model.tokenizer_encoding||''));
+    const window=Number(choice?.context_window||choice?.capacity_defaults?.values?.context_window)||(matches?saved.window_tokens:0);
+    return {window,usage:matches?saved:null};
+  },
   onlineReady(){return !!(this.browserSessions.length > 0 || this.settings?.tinyfish?.has_key);},
   async refreshBrowsers(){const data=await this.api('/v1/browser');this.browserSessions=data.sessions||[];return data;},
   addProgress(tid,text){
@@ -27,19 +52,14 @@ var ZRA={
     image.style.cssText='display:block;flex:none;border-radius:4px;';button.prepend(image);
     button.style.cssText='display:inline-flex;align-items:center;gap:6px;';return button;
   },
-  readerEntry(doc){
-    const button=this.brandButton(doc,()=>Zotero.ZRA?.show(Zotero.getMainWindow()));button.dataset.zraReaderEntry='';
-    for(const old of this.readerEntries)if(!old.isConnected)this.readerEntries.delete(old);
-    this.readerEntries.add(button);return button;
-  },
   repairReaderEntries(){
-    // Open readers keep injected DOM across add-on upgrades. Replace our existing
-    // buttons so a legacy callback cannot resurrect a retired controller.
+    // The main-window toolbar already opens the agent. Remove only our legacy
+    // duplicate PDF-toolbar entries, including readers kept open across upgrades.
     for(const reader of Zotero.Reader._readers||[]){
       const doc=reader._iframeWindow?.document;if(!doc)continue;
       const entries=[...doc.querySelectorAll('button')].filter(node=>node.hasAttribute('data-zra-reader-entry')||
         (node.textContent.trim()==='Agent for Research'&&node.querySelector('img')?.getAttribute('src')===rootURI+'icons/agent-64.png'));
-      entries.forEach((node,i)=>{if(i===0)node.replaceWith(this.readerEntry(doc));else node.remove();});
+      entries.forEach(node=>node.remove());
     }
   },
   getPref(k,fallback=null){return Zotero.Prefs.get(this.pref+k,true)??fallback;},
@@ -76,8 +96,6 @@ var ZRA={
       }));
     };
     Zotero.Reader.registerEventListener('renderTextSelectionPopup',this.readerHandler,pluginID);
-    this.toolbarHandler=({doc,append})=>{if(!this.destroyed)append(this.readerEntry(doc));};
-    Zotero.Reader.registerEventListener('renderToolbar',this.toolbarHandler,pluginID);
     this.repairReaderEntries();
     if(this.getPref('launchConsent',true))this.connect(true).catch(e=>{if(!this.destroyed)this.error(e);});
   },
@@ -176,9 +194,13 @@ var ZRA={
       throw e;
     }
     if(this.destroyed)return false;
-    await this.heartbeat();if(this.destroyed)return false;
-    if(!this.heartbeatTimer)this.heartbeatTimer=Zotero.getMainWindow().setInterval(()=>this.heartbeat().catch(()=>{}),10000);
+    // The first profile request can initialize the database and index services.
+    // Do not put this cold start under the short recurring-heartbeat deadline:
+    // timing it out used to leave saved models and all history unloaded.
     this.settings=await this.api(this.path('/settings'));
+    if(this.destroyed)return false;
+    await this.heartbeat().catch(()=>{});if(this.destroyed)return false;
+    if(!this.heartbeatTimer)this.heartbeatTimer=Zotero.getMainWindow().setInterval(()=>this.heartbeat().catch(()=>{}),10000);
     await this.refreshBrowsers().catch(()=>{});
     if(this.destroyed)return false;
     const history=await this.api(this.path('/conversations'));this.conversations=history.conversations;
@@ -205,11 +227,14 @@ var ZRA={
     }catch(e){this.lifecycleLost=true;throw e;}
     finally{win.clearTimeout(timer);this.heartbeatBusy=false;}
   },
-  async ensureLibrarySync(){
+  async ensureLibrarySync(explicit=false){
     const rules=Zotero.Libraries.getAll().filter(l=>['user','group'].includes(l.libraryType))
       .map(l=>({library_id:l.libraryID,collection_key:null,include_children:false})).sort((a,b)=>a.library_id-b.library_id);
     const auth=await this.api(this.path('/authorization'));
+    if(!explicit && !auth)return null;
     const same=auth?.rules?.length===rules.length && rules.every(r=>auth.rules.some(a=>a.library_id===r.library_id&&!a.collection_key));
+    if(!same && !explicit && !this.getPref('libraryProcessingAuthorized',false))return auth;
+    if(explicit)this.setPref('libraryProcessingAuthorized',true);
     return same?auth:await this.api(this.path('/authorization'),'PUT',{rules,cloud_consent:true});
   },
   path(p){return '/v1/'+this.namespace+p;},
@@ -237,6 +262,7 @@ var ZRA={
     });
     this.conversation=cid;this.messages=messages;this.setPref('conversation',cid);this.conversations=h.conversations;
     this.restoreChatModel(cid,v.messages);
+    this.adoptContextUsage(cid,v.context_usage);
     this.active=messages.findLast(m=>m.role==='assistant'&&m.status==='running')?.task_id||null;
     this.progressNotice=this.timelines.get(this.active)?.at(-1)||'';
     this.render();if(this.active)this.stream(cid,this.active);
@@ -587,6 +613,14 @@ var ZRA={
     this.draft='';this.quote=null;
     this.submitting=true;this.submittingCid=cid;this.submittingText=text;this.submittingQuote=quote;this.uiError='';this.render();
     try{
+    const authorized=online_search || await this.prepareSubmission(submission,()=>this.api(this.path('/authorization'),'GET',undefined,submission.controller.signal));
+    this.checkSubmission(submission);
+    if(!authorized){
+      if(!Services.prompt.confirm(null,zraT('授权正文读取'),zraT('允许读取全部收藏夹中的 PDF 文字层，用于文献问答？OCR 保持关闭；相关文本仅在提问时发给所选模型。'))){submission.cancelled=true;throw new Error(zraT('操作已取消'));}
+      await this.prepareSubmission(submission,()=>this.ensureLibrarySync(true));
+      this.checkSubmission(submission);
+      await this.prepareSubmission(submission,()=>this.sync(true));
+    }
     const scope=await this.prepareSubmission(submission,()=>this.selection(undefined,submission.controller.signal));
     this.checkSubmission(submission);
     if(!cid){
@@ -627,9 +661,11 @@ var ZRA={
       while(!this.destroyed){const {done,value}=await reader.read();if(done)break;buffer+=decoder.decode(value,{stream:true});let end;
         while((end=buffer.indexOf('\n\n'))>=0){const block=buffer.slice(0,end);buffer=buffer.slice(end+2);if(!block.startsWith('data: '))continue;const e=JSON.parse(block.slice(6));if(e.task_id!==tid || e.conversation_id!==cid)continue;
           if(e.type==='progress'){this.addProgress(tid,e.text);continue;}
+          if(e.type==='context_usage'){this.adoptContextUsage(cid,e.context_usage);continue;}
           if(cid!==this.conversation)continue;
           if(e.type==='answer_delta'){const m=this.messages.find(m=>m.id===e.message_id);if(m){if(!m.text && e.text)this.addProgress(tid,zraT('正在输出回答…'));m.text=e.text;m.html=e.html;m.state_text=zraT('正在回答');this.queueStreamUpdate(cid,m);}}
           if(['completed','stopped','error'].includes(e.type)){
+            if(e.browser_returned && this.active===tid)this.returnFromBrowser();
             const terminal=this.terminalMessages??=new Map();if(terminal.size>=24)terminal.delete(terminal.keys().next().value);
             terminal.set(tid,{cid,message:e.message});
             const i=this.messages.findIndex(m=>m.id===e.message_id);if(i>=0)this.messages[i]=e.message;
@@ -641,6 +677,10 @@ var ZRA={
       }
     }catch(e){if(!this.destroyed&&e.name!=='AbortError' && cid===this.conversation)this.error(zraT('事件流已断开；点击设置里的重连即可恢复，不会重复执行任务。'));}
     finally{this.streams.delete(tid);}
+  },
+  returnFromBrowser(){
+    const target=this.expanded && !this.expanded.closed?this.expanded:Zotero.getMainWindow();
+    target?.restore?.();target?.focus();
   },
   scheduleSync(){if(this.syncTimer)Zotero.getMainWindow().clearTimeout(this.syncTimer);if(this.base&&!this.destroyed)this.syncTimer=Zotero.getMainWindow().setTimeout(()=>this.sync(false).catch(e=>this.error(e)),1500);},
   libraryChanged(event,type,ids){
@@ -686,6 +726,7 @@ var ZRA={
     const requestedFull=this.fullSyncPending;this.fullSyncPending=false;
     try{
       const auth=await this.ensureLibrarySync();
+      if(!auth)return true;
       const rulesKey=JSON.stringify(auth.rules);
       let rebuild=requestedFull || !this.syncRows || this.syncRules!==rulesKey;
       const attachments=new Set();
@@ -831,7 +872,14 @@ var ZRA={
       const defaultLabel=this.el(doc,'span'),defaultWrap=this.el(doc,'label',undefined,'zra-default-choice');defaultWrap.append(radio,defaultLabel);
       const summary=this.el(doc,'div',undefined,'zra-selected-model-text'),title=this.el(doc,'strong'),subtitle=this.el(doc,'span');summary.append(title,subtitle);
       const remove=action(zraT('移除'),async()=>{if(models.size===1){feedback.textContent=zraT('至少保留一个聊天模型，请先添加其他模型。');return;}models.delete(c.id);field.remove();if(defaultId===c.id)defaultId=models.keys().next().value;updateDefaults();feedback.textContent=zraT('模型列表已调整，保存后生效。');});remove.dataset.action='remove-chat-model';remove.setAttribute('aria-label',zraT('移除此聊天模型'));
-      row.append(defaultWrap,summary,remove);field.append(row);
+      const testFeedback=this.el(doc,'p','','zra-settings-result');testFeedback.dataset.status='chat-model';testFeedback.setAttribute('role','status');
+      const test=action(zraT('测试并保存'),async()=>locked(async()=>{
+        await persist(testFeedback);report(zraT('正在测试所选聊天模型…'),'pending',testFeedback);
+        const result=await this.api(this.path('/settings/test-model/'+encodeURIComponent(c.id)),'POST');
+        report(result.ok?zraT('设置已保存，所选模型连接成功'):zraT('设置已保存，测试未通过：')+zraT(result.error),result.ok?'success':'error',testFeedback);
+      },testFeedback));test.dataset.action='test-chat-model';test.setAttribute('aria-label',zraT('测试并保存')+' '+c.name);
+      const modelActions=this.el(doc,'div',undefined,'zra-model-actions');modelActions.append(test,remove);
+      row.append(defaultWrap,summary,modelActions);field.append(row,testFeedback);
       const detail=this.el(doc,'details',undefined,'zra-model-edit');detail.append(this.el(doc,'summary',zraT('模型高级设置')));
       const grid=this.el(doc,'div',undefined,'zra-chat-model-grid'),name=this.el(doc,'input'),select=this.el(doc,'select'),model=this.el(doc,'input');
       name.value=c.name;name.dataset.field='name';select.dataset.field='connection';model.value=c.model;model.dataset.field='model';
@@ -964,26 +1012,26 @@ var ZRA={
     };
     const chooseChat=action(zraT('搜索并添加模型'),async()=>chatPicker.open());chooseChat.dataset.action='choose-chat-models';modelSection.append(chooseChat);
     const chatPicker=makePicker(modelSection,'chat','chat',addChatModels,()=>models.get(defaultId)?.get());makeManual(modelSection,'chat',addChatModels,()=>models.get(defaultId)?.get());modelSection.append(current);this.settingsModelViews.add(current);this.refreshSettingsModels();
-    const advanced=this.el(doc,'details',undefined,'zra-settings-section zra-advanced');advanced.append(this.el(doc,'summary',zraT('高级设置')));root.append(advanced);
-    advanced.append(this.el(doc,'p',zraT('历史压缩跟随本次主模型。旧记忆数据保留，不再自动提取或检索。'),'zra-note'));
-    for(const [role,label,kind] of [['rerank',zraT('文献精排'),'rerank'],['embedding',zraT('文献向量'),'embedding']]){
+    const advanced=this.el(doc,'details',undefined,'zra-settings-section zra-processing-settings');advanced.append(this.el(doc,'summary',zraT('文献处理')));root.append(advanced);
+    let vectorField;
+    for(const [role,label,kind] of [['rerank',zraT('文献召回精排'),'rerank'],['embedding',zraT('文献向量化'),'embedding']]){
       const field=this.el(doc,'fieldset');field.dataset.role=role;field.append(this.el(doc,'legend',label));const row=this.el(doc,'div',undefined,'zra-role-choice'),summary=this.el(doc,'p'),choose=action(zraT('选择模型'),async()=>picker.open());choose.dataset.action='choose-role-model';
       const paint=()=>{const r=roleValues[role];summary.textContent=r.model?this.modelName(r.model)+' · '+connectionName(r.connection):zraT('未配置');summary.title=r.model;};
       const onChoose=(connection,choices)=>{roleValues[role]={connection,model:choices[0].id};paint();feedback.textContent=label+zraT('已选择，保存后生效。');};
       const result=this.el(doc,'p','','zra-settings-result');result.dataset.status=role;result.setAttribute('role','status');
       const test=action(zraT('保存并测试'),async()=>locked(async()=>{
-        await persist();result.textContent=zraT('正在测试')+label+'…';result.dataset.kind='pending';
+        await persist(result);result.textContent=zraT('正在测试')+label+'…';result.dataset.kind='pending';
         try{const r=await this.api(this.path('/settings/test/'+role),'POST');result.textContent=r.ok?label+zraT('连接成功')+(r.dimension?' · '+r.dimension+zraT(' 维'):''):label+zraT('测试未通过：')+zraT(r.error);result.dataset.kind=r.ok?'success':'error';}
         catch(e){result.textContent=label+zraT('测试失败：')+zraT(e.message);result.dataset.kind='error';}
-      }));test.dataset.action='test-'+role;test.setAttribute('aria-label',zraT('保存并测试')+label);
+      },result));test.dataset.action='test-'+role;test.setAttribute('aria-label',zraT('保存并测试')+label);
       row.append(summary,choose,test);field.append(row,result);advanced.append(field);const picker=makePicker(field,role,kind,onChoose,()=>roleValues[role]);makeManual(field,role,onChoose,()=>roleValues[role]);roleViews.set(role,{paint});paint();
       if(role==='rerank')field.append(this.el(doc,'p',zraT('未配置时使用基础排序；选择的服务需提供精排接口。'),'zra-note'));
       if(role==='embedding')field.append(this.el(doc,'p',zraT('未配置时使用关键词检索和正文阅读；已有向量索引时需保持模型一致。'),'zra-note'));
+      if(role==='embedding')vectorField=field;
     }
-    advanced.append(this.el(doc,'p',zraT('检索扩词自动使用当前聊天模型。'),'zra-note'));
-    const saveRow=this.el(doc,'div',undefined,'zra-actions'),saveFeedback=this.el(doc,'span','','zra-settings-result');saveFeedback.dataset.status='save';saveFeedback.setAttribute('role','status');root.append(saveRow);
-    const report=(text,kind)=>{saveFeedback.textContent=zraT(text);saveFeedback.dataset.kind=kind;feedback.textContent=zraT(text);};
-    const persist=async()=>{
+    const saveRow=this.el(doc,'div',undefined,'zra-actions'),saveFeedback=this.el(doc,'span','','zra-settings-result');saveFeedback.dataset.status='save';saveFeedback.setAttribute('role','status');modelSection.append(feedback,saveRow);
+    const report=(text,kind,target=saveFeedback)=>{target.textContent=zraT(text);target.dataset.kind=kind;};
+    const persist=async(target=saveFeedback)=>{
       const main=models.get(defaultId)?.get();if(!main)throw Error(zraT('请选择一个默认聊天模型。'));
       const selectedModels=[...models.values()].map(e=>e.get());
       if(selectedModels.some(m=>!connections.get(m.connection)?.get().provider))throw Error(zraT('请先为聊天模型对应的服务选择平台。'));
@@ -995,19 +1043,18 @@ var ZRA={
       Object.assign(roleValues,Object.fromEntries(Object.entries(saved.roles).map(([k,v])=>[k,{...v}])));updateDefaults();refreshConnections();
       if(this.conversation)this.restoreChatModel(this.conversation,this.messages);
       const incomplete=[...models.values()].filter(e=>e.missingCapacity().length).map(e=>e.get().name+'（'+e.missingCapacity().join('、')+'）');
-      this.notice=zraT('模型设置已保存')+(incomplete.length?zraT('；使用前请补充：')+incomplete.join('；'):'');this.render();report(this.notice,incomplete.length?'warning':'success');
+      const savedNotice=zraT('模型设置已保存')+(incomplete.length?zraT('；使用前请补充：')+incomplete.join('；'):'');this.render();report(savedNotice,incomplete.length?'warning':'success',target);
     };
-    const locked=async fn=>{
+    const locked=async(fn,target=saveFeedback)=>{
       if(busy)return;
       // A pending discovery must not repaint or enable new controls while a
       // settings save is committing a different connection configuration.
       for(const picker of pickers){picker.invalidate('');picker.box.hidden=true;}
       busy=true;const controls=[services,modelSection,advanced,saveRow].flatMap(p=>[...p.querySelectorAll('input,select,button')]).map(c=>[c,c.disabled]);controls.forEach(([c])=>{c.disabled=true;});
-      try{await fn();}catch(e){report(e.message,'error');}finally{busy=false;controls.forEach(([c,disabled])=>{c.disabled=disabled;});for(const entry of models.values())entry.paintCapacity();}
+      try{await fn();}catch(e){report(e.message,'error',target);}finally{busy=false;controls.forEach(([c,disabled])=>{c.disabled=disabled;});for(const entry of models.values())entry.paintCapacity();}
     };
-    const save=action(zraT('保存设置'),async()=>locked(persist));save.dataset.action='save-model-settings';
-    const test=action(zraT('保存并测试默认模型'),async()=>locked(async()=>{await persist();report(zraT('正在测试默认聊天模型…'),'pending');const r=await this.api(this.path('/settings/test/main'),'POST');report(r.ok?zraT('默认聊天模型连接成功'):zraT('测试未通过：')+zraT(r.error),r.ok?'success':'error');}));test.dataset.action='test-main';
-    saveRow.append(save,test,saveFeedback);saveRow.append(this.el(doc,'p',zraT('获取模型列表不运行研究任务；连接测试会产生少量模型用量。'),'zra-note'));
+    saveRow.append(saveFeedback,this.el(doc,'p',zraT('获取模型列表不运行研究任务；连接测试会产生少量模型用量。'),'zra-note'));
+    return {processing:advanced,vectorField,persist};
   },
   selectScopeCheck(choices,selected){
     for(const {entry,check} of choices){
@@ -1015,41 +1062,126 @@ var ZRA={
       if(!selected.collection_key || !entry.collection_key)check.checked=false;
     }
   },
+  confirmProcessing(title,message){return Services.prompt.confirm(null,zraT(title),zraT(message));},
+  async renderProcessingSettings(doc,form,feedback,action){
+    let info=await this.api(this.path('/index')),q=info.queues,busy=false;
+    const vectorStatus=this.el(doc,'p','','zra-settings-result');vectorStatus.dataset.status='vector-queue';vectorStatus.setAttribute('role','status');
+    const vector=action('',async()=>locked(async()=>{
+      if(q.vector_paused){
+        await form.persist();
+        if(!this.settings.roles.embedding?.model)throw Error(zraT('请先配置文献向量模型。'));
+        if(!(await this.api(this.path('/authorization'))) && !this.confirmProcessing(zraT('授权文献向量化'),zraT('授权全部收藏夹的文献读取，并将已提取正文发送给配置的向量服务？OCR 保持当前开关状态。')))return;
+        await this.ensureLibrarySync(true);await this.sync(true);
+      }
+      await this.api(this.path('/index/control'),'POST',{stage:'vector',paused:!q.vector_paused});
+    }));vector.dataset.action='toggle-vector';form.vectorField.append(vector,vectorStatus);
+    const ocr=this.el(doc,'fieldset',undefined,'zra-ocr-settings');ocr.dataset.role='ocr';ocr.append(this.el(doc,'legend',zraT('文献 OCR')));form.processing.append(ocr);
+    const modes=this.el(doc,'div',undefined,'zra-ocr-modes');let selected=q.ocr_mode||'local';
+    for(const [mode,label] of [['local',zraT('本地 RapidOCR')],['cloud',zraT('云端 MinerU')]]){
+      const radio=this.el(doc,'input');radio.type='radio';radio.name='zra-ocr-mode';radio.value=mode;radio.checked=selected===mode;radio.dataset.ocrMode=mode;
+      const wrap=this.el(doc,'label',undefined,'zra-check');wrap.append(radio,this.el(doc,'span',label));modes.append(wrap);
+      radio.addEventListener('change',()=>{if(radio.checked){selected=mode;paint();}});
+    }
+    ocr.append(modes);
+    const local=this.el(doc,'p',zraT('在本机逐页处理。先读取合格文字层；OCR 和表格解析不会阻塞关键词索引或向量化。'),'zra-note');ocr.append(local);
+    const component=this.el(doc,'p','','zra-settings-result');component.dataset.status='ocr-component';component.setAttribute('role','status');ocr.append(component);
+    const cloud=this.el(doc,'div',undefined,'zra-mineru-settings');ocr.append(cloud);
+    const key=this.el(doc,'input');key.type='password';key.autocomplete='off';key.dataset.field='mineru-key';key.placeholder=zraT('填写 MinerU API Key');
+    const keyLabel=this.el(doc,'label','MinerU API Key');keyLabel.append(key);cloud.append(keyLabel);
+    const session=this.el(doc,'input'),clear=this.el(doc,'input');session.type=clear.type='checkbox';
+    for(const [input,label] of [[session,zraT('仅本次后端会话保存')],[clear,zraT('清除已保存的 MinerU Key')]]){
+      const row=this.el(doc,'label',undefined,'zra-check');row.append(input,this.el(doc,'span',label));cloud.append(row);
+    }
+    const keyState=this.el(doc,'p','','zra-settings-result');keyState.setAttribute('role','status');
+    const saveKey=async()=>{
+      this.settings.mineru=await this.api(this.path('/settings/mineru'),'PUT',{api_key:key.value,session_only:session.checked,clear:clear.checked});
+      key.value='';clear.checked=false;session.checked=false;
+    };
+    const save=action(zraT('保存 MinerU 密钥'),async()=>locked(saveKey));save.dataset.action='save-mineru';
+    cloud.append(save,action(zraT('获取 MinerU API Key'),async()=>Zotero.launchURL('https://mineru.net/apiManage')),keyState,
+      this.el(doc,'p',zraT('启动后仅将需要识别或解析表格的页面上传至 MinerU。保存密钥和切换选项不会启动 OCR。'),'zra-note'));
+    const status=this.el(doc,'p','','zra-settings-result');status.dataset.status='ocr';status.setAttribute('role','status');
+    const toggle=action('',async()=>locked(async()=>{
+      const paused=q.ocr_paused!==false||q.ocr_mode!==selected;
+      if(paused){
+        if(selected==='cloud'){
+          if(key.value||clear.checked)await saveKey();
+          if(!this.settings.mineru?.has_key)throw Error(zraT('请先保存 MinerU API Key'));
+        }
+        if(!q.ocr_authorized?.[selected]){
+          const message=selected==='cloud'?zraT('授权全部收藏夹的文献处理，并将需要 OCR 或表格解析的页面上传至 MinerU？可随时暂停；已经提交的云端任务可能继续运行。'):zraT('授权全部收藏夹的文献读取，并在本机启动 RapidOCR 和表格解析？可随时暂停，已完成正文和索引会保留。');
+          if(!this.confirmProcessing(zraT('授权文献 OCR'),message))return;
+        }
+        await this.ensureLibrarySync(true);
+      }
+      await this.api(this.path('/index/ocr-control'),'POST',{mode:selected,paused:!paused,consent:paused});
+      if(paused){await this.api(this.path('/sources/retry'),'POST',{stage:'ocr'});await this.sync(true);}
+    }));toggle.dataset.action='toggle-ocr';ocr.append(toggle,status);
+    const refresh=action(zraT('刷新处理状态'),async()=>locked(async()=>{}));refresh.dataset.action='refresh-processing';
+    const retry=action(zraT('重试失败阶段'),async()=>locked(async()=>{await this.api(this.path('/sources/retry'),'POST',{});}));
+    const actions=this.el(doc,'div',undefined,'zra-actions');actions.append(refresh,retry);form.processing.append(actions);
+    const paint=()=>{
+      vector.textContent=zraT(q.vector_paused?'启动{0}':'暂停{0}',zraT('文献向量化'));
+      vectorStatus.textContent=q.vector_paused?zraT('向量化已暂停，关键词检索和正文阅读仍可用。'):zraT('向量化已开启，按已就绪正文独立处理。');
+      if(q.vector_inflight)vectorStatus.textContent+=zraT('（已发送的请求正在收尾）');
+      cloud.hidden=selected!=='cloud';local.hidden=selected!=='local';
+      const setup=info.ocr_component;component.hidden=selected!=='local'||!setup?.managed;
+      component.textContent=setup?.state==='ready'?zraT('本地 OCR 组件已就绪。开启 OCR 后才处理文献。'):setup?.state==='downloading'?zraT('本地 OCR 组件后台下载中 · {0}%；可以正常聊天。',setup.percent):setup?.state==='retrying'||setup?.state==='unavailable'?zraT('本地 OCR 组件暂未就绪，正在后台重试；聊天和文字层索引不受影响。'):zraT('正在后台准备本地 OCR 组件；可以正常聊天，无需停留在此界面。');
+      const active=q.ocr_paused===false&&q.ocr_mode===selected;
+      toggle.textContent=zraT(active?'暂停{0}':'启动{0}',selected==='local'?zraT('本地 OCR'):zraT('云端 OCR'));
+      status.textContent=q.ocr_reason?zraT(q.ocr_reason):q.ocr_paused!==false?zraT('OCR 已暂停，文字层提取和索引继续运行。'):(q.ocr_mode==='cloud'?zraT('云端 OCR 已开启'):zraT('本地 OCR 已开启'));
+      keyState.textContent=this.settings.mineru?.has_key?zraT('MinerU 密钥已保存'):zraT('尚未配置 MinerU 密钥');
+    };
+    const locked=async fn=>{
+      if(busy)return;busy=true;
+      const controls=[vector,...ocr.querySelectorAll('button,input'),refresh,retry];controls.forEach(c=>{c.disabled=true;});
+      try{await fn();}finally{
+        try{info=await this.api(this.path('/index'));q=info.queues;this.adoptIndex(info);paint();}finally{busy=false;controls.forEach(c=>{c.disabled=false;});}
+      }
+    };
+    paint();
+  },
   async renderSettings(win,root){
     if(!root)return;root.className='zra-settings';root.replaceChildren();const doc=win.document;
     root.setAttribute('lang',this.uiLocale());
-    const languageRow=this.el(doc,'div',undefined,'zra-language-row');
-    const language=this.el(doc,'select');language.id='zra-ui-language';language.dataset.field='ui-language';
-    for(const [value,label] of [['auto',zraT('跟随 Zotero')],['zh-CN','简体中文'],['en-US','English']]){
-      const option=this.el(doc,'option',label);option.value=value;language.append(option);
-    }
-    language.value=this.getPref('uiLanguage','auto');
-    const languageLabel=this.el(doc,'label',zraT('界面语言'));languageLabel.htmlFor=language.id;
+    const connectionRow=this.el(doc,'div',undefined,'zra-runtime-connection');
+    const connectionStatus=this.el(doc,'p',this.base?zraT('本地组件已连接'):zraT(this.runtimeNotice)||zraT('运行组件会自动准备。连接后可配置模型。'),'zra-feedback');connectionStatus.dataset.status='runtime';connectionStatus.setAttribute('role','status');
+    this.runtimeFeedback=connectionStatus;
+    const reconnect=this.button(doc,zraT('重试连接'),async()=>{
+      if(reconnect.disabled)return;reconnect.disabled=true;
+      try{this.setPref('launchConsent',true);await this.connect(true);if(root.contains(connectionStatus))await this.renderSettings(win,root);}
+      catch(e){connectionStatus.textContent=zraT(e.message);}
+      finally{reconnect.disabled=false;}
+    });reconnect.dataset.action='retry-runtime';connectionRow.append(connectionStatus,reconnect);root.append(connectionRow);
+    const feedback=this.el(doc,'p','','zra-settings-result');feedback.setAttribute('role','status');
+    const languageRow=this.el(doc,'details',undefined,'zra-settings-section zra-language-settings');languageRow.append(this.el(doc,'summary',zraT('界面语言')));
+    const language=this.el(doc,'div',undefined,'zra-language-options');language.id='zra-ui-language';language.setAttribute('role','radiogroup');language.setAttribute('aria-label',zraT('界面语言'));
+    const preference=this.getPref('uiLanguage','auto'),languageValue=['auto','zh-CN','en-US'].includes(preference)?preference:'auto';
     const languageHint=this.el(doc,'p',zraT('重启 Zotero 后应用界面语言。不会改变回答语言、聊天内容或模型设置。'),'zra-note');
     languageHint.hidden=true;languageHint.setAttribute('role','status');
-    language.addEventListener('change',async()=>{
-      if(!['auto','zh-CN','en-US'].includes(language.value))return;
-      this.setPref('uiLanguage',language.value);languageHint.hidden=false;
-      await this.publishUILanguage().catch(e=>Zotero.logError(e));
-    });
-    languageRow.append(languageLabel,language,languageHint);root.append(languageRow);
-    const feedback=this.el(doc,'p',zraT(this.notice)||zraT('运行组件会自动准备。连接后可配置模型。'),'zra-feedback');feedback.setAttribute('role','status');root.append(feedback);
-    this.runtimeFeedback=feedback;
-    const action=(label,fn)=>this.button(doc,label,async()=>{try{await fn();}catch(e){feedback.textContent=zraT(e.message);}});
-    root.append(action(zraT('重试连接'),async()=>{
-      this.setPref('launchConsent',true);
-      await this.connect(true);
-      if(root.contains(feedback))await this.renderSettings(win,root);
-    }));
+    for(const [value,label] of [['auto',zraT('跟随 Zotero')],['zh-CN','简体中文'],['en-US','English']]){
+      const option=this.el(doc,'input');option.type='radio';option.name='zra-ui-language';option.value=value;option.checked=value===languageValue;option.dataset.field='ui-language';
+      const choice=this.el(doc,'label',undefined,'zra-language-choice');choice.append(option,this.el(doc,'span',label));language.append(choice);
+      option.addEventListener('change',async()=>{
+        if(!option.checked)return;this.setPref('uiLanguage',value);languageHint.hidden=false;
+        await this.publishUILanguage().catch(e=>Zotero.logError(e));
+      });
+    }
+    languageRow.append(language,languageHint);root.append(languageRow);
+    const action=(label,fn)=>{
+      let error;
+      const button=this.button(doc,label,async()=>{try{error?.remove();await fn();}catch(e){error=this.el(doc,'p',zraT(e.message),'zra-settings-result');error.dataset.kind='error';error.setAttribute('role','alert');button.after(error);}});
+      return button;
+    };
     const locations=this.el(doc,'details',undefined,'zra-settings-section zra-locations');locations.append(this.el(doc,'summary',zraT('本地运行组件与数据位置')),this.el(doc,'p',zraT('数据位置：')+this.home,'zra-location'));
     try{const installed=JSON.parse(await IOUtils.readUTF8(this.homeFile('installation.json')));locations.append(this.el(doc,'p',zraT('运行组件：')+installed.launcher,'zra-location'));}catch{locations.append(this.el(doc,'p',zraT('运行组件尚未登记安装位置。'),'zra-location'));}
     if(!this.base||!this.settings){
       root.append(locations);
-      this.connectionTask?.then(()=>{if(!this.destroyed&&root.isConnected&&root.contains(feedback)&&this.settings)return this.renderSettings(win,root);}).catch(()=>{});
+      this.connectionTask?.then(()=>{if(!this.destroyed&&root.isConnected&&root.contains(connectionStatus)&&this.settings)return this.renderSettings(win,root);}).catch(()=>{});
       return;
     }
     if(this.settings.credential_store_error){const warning=this.el(doc,'p',this.settings.credential_store_error,'zra-feedback');warning.setAttribute('role','alert');root.append(warning);}
-    await this.renderModelSettings(win,root,feedback,action);
+    const modelForm=await this.renderModelSettings(win,root,feedback,action);
     const onlineSection=this.el(doc,'details',undefined,'zra-settings-section zra-online-settings');
     onlineSection.append(this.el(doc,'summary',zraT('联网文献检索')));root.append(onlineSection);
     if(this.settings.tinyfish){
@@ -1095,15 +1227,18 @@ var ZRA={
     const prepareStep=step(zraT('点击“准备并打开扩展文件夹”。程序会打开本次安装要选择的 browser-extension 文件夹。'));
     const browserInstallStatus=this.el(doc,'p','','zra-settings-result');browserInstallStatus.dataset.status='browser-install';browserInstallStatus.setAttribute('role','status');
     const browserFolder=this.el(doc,'p','','zra-settings-result');browserFolder.dataset.status='browser-folder';
+    let browserExtensionPath='';
+    const copyFolder=action(zraT('复制扩展文件夹路径'),async()=>{if(browserExtensionPath)this.copyText(browserExtensionPath);});copyFolder.disabled=true;copyFolder.dataset.action='copy-browser-extension-path';
     const browserPrepare=action(zraT('准备并打开扩展文件夹'),async()=>{
       if(browserPrepare.disabled)return;browserPrepare.disabled=true;
       try{
-      browserInstallStatus.dataset.kind='';browserInstallStatus.textContent=zraT('正在准备扩展文件夹…');browserFolder.textContent='';
+      browserInstallStatus.dataset.kind='';browserInstallStatus.textContent=zraT('正在准备扩展文件夹…');browserFolder.textContent='';browserExtensionPath='';copyFolder.disabled=true;
       let extensionPath;
       try{
         const result=await this.api('/v1/browser/install','POST',{});extensionPath=result.extension_path;
         if(typeof extensionPath!=='string'||!extensionPath.trim())throw new Error(zraT('未取得扩展文件夹路径，请重试。'));
         browserFolder.textContent=zraT('本次安装请选择此文件夹：')+extensionPath;
+        browserExtensionPath=extensionPath;copyFolder.disabled=false;
       }catch(e){browserInstallStatus.dataset.kind='error';browserInstallStatus.textContent=zraT('准备未完成：')+zraT(e.message);return;}
       try{
         await Zotero.File.reveal(extensionPath);
@@ -1111,7 +1246,7 @@ var ZRA={
       }catch(e){browserInstallStatus.dataset.kind='error';browserInstallStatus.textContent=zraT('扩展已准备，但未能打开文件夹。请按下方完整路径找到 browser-extension 文件夹，再按第 2—4 步安装。');}
       }finally{browserPrepare.disabled=false;}
     });browserPrepare.dataset.action='prepare-browser-extension';
-    prepareStep.append(browserPrepare,browserInstallStatus,browserFolder);
+    prepareStep.append(browserPrepare,copyFolder,browserInstallStatus,browserFolder);
     step(zraT('打开浏览器的扩展管理页。'),zraT('Chrome：点击右上角拼图图标 → “管理扩展程序”。'),zraT('Edge：点击“扩展” → “管理扩展”。'));
     step(zraT('开启开发模式，加载扩展。'),zraT('Chrome：开启“开发者模式”，点击“加载未打包的扩展程序”。'),zraT('Edge：开启“开发人员模式”，点击“加载解压缩”。'));
     step(zraT('选择第 1 步准备按钮刚刚打开的 browser-extension 文件夹，再点击“选择”或“选择文件夹”。选择整个文件夹，不要选择里面的 manifest.json，也不要另找安装包中的其他副本。'));
@@ -1119,38 +1254,18 @@ var ZRA={
     const browserNote=this.el(doc,'p','','zra-settings-result');browserNote.dataset.status='browser';browserNote.setAttribute('role','status');
     const browserRefresh=action(zraT('刷新浏览器连接'),async()=>{await this.refreshBrowsers();browserNote.textContent=['Chrome','Edge'].map(browser=>browser+'：'+(this.browserSessions.some(s=>s.browser===browser)?zraT('已连接'):zraT('未连接'))).join('；');this.render();});browserRefresh.dataset.action='refresh-browser-connection';
     browserPanel.append(browserSteps,browserRefresh,browserNote,this.el(doc,'p',zraT('安装并连接成功后，提问时勾选 online search 即可。已安装且连接正常时无需重复安装；Chrome 和 Edge 需要分别安装一次。'),'zra-note'));onlineSection.append(browserPanel);
+    root.append(modelForm.processing);
+    await this.renderProcessingSettings(doc,modelForm,feedback,action);
     if(this.settings.review_skill){
-      const skill=this.el(doc,'fieldset',undefined,'zra-review-settings');skill.append(this.el(doc,'legend',zraT('文献综述写作')));
+      const skill=this.el(doc,'details',undefined,'zra-settings-section zra-review-settings');skill.append(this.el(doc,'summary','Skill'));
+      const entry=this.el(doc,'fieldset');entry.append(this.el(doc,'legend',zraT('文献综述写作')));skill.append(entry);
       const enabled=this.el(doc,'input');enabled.type='checkbox';enabled.checked=this.settings.review_skill.enabled;
       enabled.disabled=!this.settings.review_skill.available;
-      const label=this.el(doc,'label',undefined,'zra-check');label.append(enabled,this.el(doc,'span',zraT('启用综述写作 skill')));skill.append(label);
-      const note=this.el(doc,'p',this.settings.review_skill.available?zraT('仅在综述任务中使用；关闭后保留聊天、文献和检索功能。变更从下次任务生效。'):zraT('技能文件已移除，普通问答和检索仍可用。'),'zra-note');skill.append(note);
+      const label=this.el(doc,'label',undefined,'zra-check');label.append(enabled,this.el(doc,'span',zraT('启用综述写作 skill')));entry.append(label);
+      const note=this.el(doc,'p',this.settings.review_skill.available?zraT('仅在综述任务中使用；关闭后保留聊天、文献和检索功能。变更从下次任务生效。'):zraT('技能文件已移除，普通问答和检索仍可用。'),'zra-note');entry.append(note);
       enabled.addEventListener('change',async()=>{enabled.disabled=true;try{this.settings.review_skill=await this.api(this.path('/settings/review-skill'),'PUT',{enabled:enabled.checked});}catch(e){enabled.checked=!enabled.checked;feedback.textContent=zraT(e.message);}finally{enabled.disabled=!this.settings.review_skill.available;}});
       root.append(skill);
     }
-    const stagePanel=this.el(doc,'details',undefined,'zra-settings-section zra-processing-settings');stagePanel.append(this.el(doc,'summary',zraT('文献处理')));const stages=this.el(doc,'fieldset');stages.append(this.el(doc,'legend',zraT('处理状态')));stagePanel.append(stages);root.append(stagePanel);
-    const updateStages=async()=>{
-      const info=await this.api(this.path('/index')),q=info.queues;
-      stages.replaceChildren(this.el(doc,'legend',zraT('文献处理')));
-      stages.append(this.el(doc,'p',zraT("本地解析 {0} · 向量化 {1}", q.pdf_paused?zraT('已暂停'):zraT('已开启'), q.vector_paused?zraT('已暂停'):zraT('已开启'))+(q.vector_inflight?zraT('（已发送的请求正在收尾）'):'')));
-      const controls=this.el(doc,'div',undefined,'zra-actions');stages.append(controls);
-      for(const [stage,label,paused] of [['pdf',zraT('本地解析 / OCR'),q.pdf_paused],['vector',zraT('后台向量化'),q.vector_paused]]){
-        controls.append(action((paused?zraT('启动'):zraT('暂停'))+label,async()=>{await this.api(this.path('/index/control'),'POST',{stage,paused:!paused});await updateStages();await this.updateIndexStatus();}));
-      }
-      controls.append(action(zraT('重试失败阶段'),async()=>{await this.api(this.path('/sources/retry'),'POST',{});await updateStages();}));
-      controls.append(action(zraT('优先处理选中 PDF'),async()=>{const s=await this.selection('attachments');await this.api(this.path('/sources/prioritize'),'POST',s);feedback.textContent=zraT('已提高选定附件优先级');}));
-      controls.append(action(zraT('刷新处理状态'),updateStages));
-      const selected=await this.selection('attachments');
-      for(const row of info.sources.filter(r=>selected.source_ids.includes(r.source_id))){
-        const progress=info.pages.find(p=>p.source_id===row.source_id);
-        stages.append(this.el(doc,'p',row.title+' · '+(row.text_ready?zraT('可阅读'):zraT('正文待处理'))+' · '+(row.lexical_ready?zraT('可关键词检索'):zraT('关键词待处理'))+' · '+(row.vector_ready?zraT('可语义检索'):q.vector_paused?zraT('向量化已暂停'):zraT('向量待处理'))+(row.reason?' · '+zraT(row.reason):'')+(progress?.ocr_candidates?(' · '+(progress.ocr_completed>=progress.ocr_candidates?zraT('OCR 已处理'):row.status==='indexing'?zraT('正在 OCR'):zraT('等待 OCR'))+' '+progress.ocr_completed+'/'+progress.ocr_candidates+zraT(' 页')): '')));
-      }
-      if(!info.ocr_ready)stages.append(action(zraT('准备 OCR 模型'),async()=>{feedback.textContent=zraT('正在准备 OCR 资源');await this.api(this.path('/index/prepare-ocr'),'POST',{});await updateStages();}));
-      stages.append(this.el(doc,'p',info.ocr_ready?zraT('OCR 资源可用'):zraT('OCR 资源缺失，请按运行组件说明准备模型后重试')));
-      stages.append(this.el(doc,'p',info.directory+zraT(' · 当前配置数据 ')+(info.profile_bytes/1048576).toFixed(1)+' MiB','zra-location'));
-    };
-    await updateStages();
-    root.append(this.el(doc,'p',zraT('文库中的 PDF 自动同步；有本地文件时自动解析、OCR 和向量化，缺失或异常附件会跳过。使用您配置的云端模型时，相关文本按需发送给对应服务。'),'zra-note'));
     const statuses=this.el(doc,'details',undefined,'zra-settings-section zra-index-settings');statuses.append(this.el(doc,'summary',zraT('附件索引状态')));const list=this.el(doc,'div');statuses.append(list);root.append(statuses);
     const refresh=async()=>{list.replaceChildren();for(const s of (await this.api(this.path('/sources'))).sources){const row=this.el(doc,'p',s.title+' · '+s.status+(s.reason?' · '+zraT(s.reason):''));if(['failed','unavailable','waiting_config'].includes(s.status))row.append(action(zraT('重试'),async()=>{await this.api(this.path('/sources/retry'),'POST',{source_id:s.source_id});await refresh();}));list.append(row);}};
     statuses.append(action(zraT('刷新状态'),refresh));await refresh();root.append(locations);
@@ -1167,8 +1282,6 @@ var ZRA={
     this.settingsModelViews.clear();this.streamUpdates.clear();
     this.cleanupStep(()=>Zotero.Notifier.unregisterObserver(this.observer));
     this.cleanupStep(()=>Zotero.Reader.unregisterEventListener('renderTextSelectionPopup',this.readerHandler));
-    this.cleanupStep(()=>Zotero.Reader.unregisterEventListener('renderToolbar',this.toolbarHandler));
-    for(const entry of this.readerEntries)this.cleanupStep(()=>{entry.hidden=true;});this.readerEntries.clear();
     for(const controller of this.streams.values())this.cleanupStep(()=>controller.abort());this.streams.clear();
     for(const win of [...this.attached.keys()])this.cleanupStep(()=>this.detach(win));
     for(const win of [...this.views.keys()])this.cleanupStep(()=>this.unmount(win));

@@ -167,7 +167,8 @@ def _has_layout_continuation_evidence(
 
 class DoclingPdfParser:
     def __init__(self, *, num_threads: int = 8, enable_ocr: bool = True, pipeline_cls=None, ocr_files=None,
-                 artifacts_path: Path | None = None, device: str | None = None) -> None:
+                 artifacts_path: Path | None = None, device: str | None = None, low_memory: bool = False,
+                 force_full_page_ocr: bool = False) -> None:
         from docling.datamodel.accelerator_options import (
             AcceleratorDevice,
             AcceleratorOptions,
@@ -186,6 +187,10 @@ class DoclingPdfParser:
         options.do_table_structure = True
         options.generate_page_images = False
         options.generate_picture_images = True
+        if low_memory:
+            options.ocr_batch_size = 1
+            options.layout_batch_size = 1
+            options.table_batch_size = 1
         options.accelerator_options = AcceleratorOptions(
             num_threads=num_threads,
             device=AcceleratorDevice(selected_device),
@@ -203,11 +208,14 @@ class DoclingPdfParser:
                     backend = "torch"
             backend = "onnxruntime" if ocr_files else backend
             params = {}
+            if low_memory:
+                params['Rec.rec_batch_num'] = 1
             if use_cuda and backend == "onnxruntime":
                 # The CUDA recognizer uses dynamic-width crops. Mixed batches can
                 # fail in cuDNN's ReduceMean kernel; a single crop still runs on GPU.
                 params["Rec.rec_batch_num"] = 1
-            options.ocr_options = RapidOcrOptions(backend=backend, rapidocr_params=params, **(ocr_files or {}))
+            options.ocr_options = RapidOcrOptions(backend=backend, rapidocr_params=params,
+                                                 force_full_page_ocr=force_full_page_ocr, **(ocr_files or {}))
             self.ocr_backend = options.ocr_options.backend
         self.converter = DocumentConverter(
             format_options={

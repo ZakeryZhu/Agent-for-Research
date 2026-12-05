@@ -126,6 +126,10 @@ def test_interactive_stream_tools_quote_and_single_request_accounting(tmp_path):
     result = service.get_task(key['task_id'])
     assert result['safety']['model_calls']==2 and result['tool_calls']==1
     assert (result['prompt_tokens'],result['completion_tokens']) == (120,40)
+    occupancy = [e['context_usage'] for e in received if e['type']=='context_usage']
+    assert len(occupancy) == 4  # estimate and provider usage for each main request
+    assert (occupancy[-1]['input_tokens'], occupancy[-1]['output_tokens']) == (60,20)
+    assert chat.conversation(cid)['context_usage'] == occupancy[-1]
     details = chat.detail(cid,key['task_id'])
     assert len(details['references'])==1
     assert details['unresolved_citations'] is False

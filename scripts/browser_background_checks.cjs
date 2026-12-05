@@ -7,9 +7,17 @@ const port={onDisconnect:event(),onMessage:event(),postMessage(m){messages.push(
 let searchDone=false,wosSearch=false,wosLoaded=3,articleShells=0,entrySnapshots=0;
 const chrome={storage:{local:{get:async()=>({}),set:async()=>{},remove:async()=>{}},session:{get:async()=>({}),set:async()=>{},remove:async()=>{}}},runtime:{id:'test-extension',onMessage:event(),onStartup:event(),connectNative:()=>port},action:{setBadgeText:()=>{}},alarms:{create:async()=>{},clear:async()=>{},onAlarm:event()},permissions:{onRemoved:event(),contains:async({origins})=>origins.every(x=>approvedSites.has(x)||approvedSites.has('https://*/*'))},tabs:{
  query:async()=>Array.from(map.values()),get:async id=>{if(!map.has(id))throw Error('closed');return map.get(id)},update:async(id,args)=>{navigations.push({id,...args});Object.assign(map.get(id),args);return map.get(id)},
- create:async args=>{const t={id:99,windowId:7,status:'complete',title:'Paper',...args};map.set(99,t);created.push(t);return t;},onCreated:event(),onRemoved:event(),onUpdated:event()},
+ create:async args=>{const t={id:99,windowId:7,status:'complete',title:'Paper',...args};map.set(99,t);created.push(t);return t;},
+ remove:async id=>{map.delete(id);chrome.tabs.onRemoved.handlers.forEach(f=>f(id));},onCreated:event(),onRemoved:event(),onUpdated:event()},
  windows:{get:async()=>({state:'normal'}),update:async()=>({})},
  scripting:{executeScript:async({target,args})=>{scripts.push({tab:target.tabId,action:args[0]});
+ if(args[0]==='follow_link'){
+   assert.equal(map.get(target.tabId).url,'https://kns.cnki.net/record');
+   map.set(100,{id:100,openerTabId:target.tabId,windowId:7,url:args[1].url,status:'complete'});
+   return [{result:{acted:true}}];
+ }
+ if(target.tabId===100)return [{result:{kind:'article',url:map.get(100).url,
+   candidates:[{title:'New',url:map.get(100).url,sections:[{title:'Conclusion',text:'Verified complete body'}]}]}}];
  if(target.tabId===99&&map.get(99).url.includes('/full-record/')){
    articleShells++;
    return [{result:{kind:articleShells<=5?'navigation':'article',loading:false,url:map.get(99).url,
@@ -40,6 +48,10 @@ async function wait(fn){for(let i=0;i<300;i++){if(fn())return;await new Promise(
  assert.equal(messages.find(m=>m.id==='s').result.kind,'results');
  command({id:'open',tab_id:21,action:'open',url:'https://kns.cnki.net/record'});await wait(()=>messages.some(m=>m.id==='open'));
  assert.equal(created.length,1);assert.equal(map.get(21).url,'https://kns.cnki.net/search');assert.equal(messages.find(m=>m.id==='open').result.kind,'article');
+ command({id:'follow',tab_id:21,action:'open',url:'https://kns.cnki.net/reader/xml?paper=1',from_url:'https://kns.cnki.net/record',expected_body:true});await wait(()=>messages.some(m=>m.id==='follow'));
+ assert.equal(messages.find(m=>m.id==='follow').result.candidates[0].sections[0].text,'Verified complete body');
+ assert.ok(scripts.some(m=>m.action==='follow_link'));assert.equal(map.get(21).url,'https://kns.cnki.net/search');
+ assert.ok(!navigations.some(n=>n.url==='https://kns.cnki.net/reader/xml?paper=1'));
  command({id:'page2',tab_id:21,action:'next'});await wait(()=>messages.some(m=>m.id==='page2'));
  assert.ok(scripts.some(m=>m.tab===21&&m.action==='next'));assert.equal(created.length,1);
  command({id:'unapproved',tab_id:21,action:'open',url:'https://127.0.0.1/paper'});await wait(()=>messages.some(m=>m.id==='unapproved'));
@@ -60,6 +72,58 @@ async function wait(fn){for(let i=0;i<300;i++){if(fn())return;await new Promise(
  command({id:'wos-retry',tab_id:33,action:'search',query:'rhetoric'});await wait(()=>messages.some(m=>m.id==='wos-retry'));
  assert.equal(messages.find(m=>m.id==='wos-retry').result.candidates.length,10);
  assert.ok(scripts.some(m=>m.tab===33&&m.action==='materialize_results'));
+ // A newly created tab can report an empty URL before navigation commits,
+ // especially in Edge. Opening a paper must wait for that initial commit.
+ let nextCreated=201,pendingReads=0;
+ chrome.tabs.create=async args=>{const t={id:nextCreated++,windowId:7,...args};
+   if(t.id===201){t.pendingUrl=t.url;t.url='';}map.set(t.id,t);return t;};
+ const getTab=chrome.tabs.get;
+ chrome.tabs.get=async id=>{const t=await getTab(id);if(id===201&&++pendingReads>=3)t.url=t.pendingUrl;return t;};
+ command({id:'new-publisher',action:'create_tab',url:'https://publisher.example/article'});
+ await wait(()=>messages.some(m=>m.id==='new-publisher'));
+ command({id:'new-publisher-read',tab_id:201,action:'open',url:'https://publisher.example/article'});
+ await wait(()=>messages.some(m=>m.id==='new-publisher-read'));
+ assert.ok(!messages.find(m=>m.id==='new-publisher-read').result.error,JSON.stringify(messages.find(m=>m.id==='new-publisher-read').result));
+ assert.ok(pendingReads>=3);
+ // Generic publisher redirects can show a stable empty document before HTML
+ // arrives. It must not be returned as a successfully opened, unreadable page.
+ const injectBeforeShell=chrome.scripting.executeScript;let genericShells=0;
+ chrome.scripting.executeScript=async input=>{
+   if(input.target.tabId===202&&input.args[0]==='snapshot'){
+     genericShells++;
+     return [{result:{url:map.get(202).url,kind:genericShells<=5?'navigation':'article',
+       candidates:genericShells<=5?[]:[{title:'Actual publisher paper',sections:[{title:'Results',text:'Actual body'}]}],
+       links:genericShells<=5?[{text:'Privacy Policy',url:'https://example.org/privacy'},{text:'reCAPTCHA',url:'https://example.org/captcha'}]:[]}}];
+   }
+   return injectBeforeShell(input);
+ };
+ command({id:'publisher-shell',tab_id:201,action:'open',url:'https://publisher.example/delayed'});
+ await wait(()=>messages.some(m=>m.id==='publisher-shell'));
+ assert.ok(genericShells>5);assert.equal(messages.find(m=>m.id==='publisher-shell').result.kind,'article');
+ chrome.scripting.executeScript=async input=>input.target.tabId===202&&input.args[0]==='snapshot'?
+   [{result:{url:map.get(202).url,kind:'navigation',candidates:[],links:[]}}]:injectBeforeShell(input);
+ command({id:'publisher-empty',tab_id:201,action:'open',url:'https://publisher.example/empty'});
+ await wait(()=>messages.some(m=>m.id==='publisher-empty'));
+ assert.ok(messages.find(m=>m.id==='publisher-empty').result.error.includes('尚未取得正文'));
+  let viewerSnapshots=0,viewerMenu=false,viewerExpansions=0;
+  chrome.scripting.executeScript=async input=>{
+    if(input.target.tabId===202){
+      if(input.args[0]==='reveal_reading_links'){viewerMenu=true;viewerExpansions++;return [{result:{acted:true}}]}
+      if(input.args[0]==='snapshot'){
+        viewerSnapshots++;
+        return [{result:{url:map.get(202).url,kind:'navigation',candidates:[],reader_menu:viewerSnapshots>5,
+          links:viewerMenu?[{text:'PDF • 305.1 KB',url:'https://publisher.example/document.pdf'}]:[
+            {text:'Skip to content',url:'https://publisher.example/reader#'},{text:'Home Page',url:'https://publisher.example/'}]}}];
+      }
+    }
+    return injectBeforeShell(input);
+  };
+  command({id:'publisher-reader',tab_id:201,action:'open',url:'https://publisher.example/reader',expected_reading:true});
+  await wait(()=>messages.some(m=>m.id==='publisher-reader'));
+  assert.ok(viewerSnapshots>5,'viewer shell links must not finish reading before its controls appear');
+  assert.equal(viewerExpansions,1);
+  assert.equal(messages.find(m=>m.id==='publisher-reader').result.links[0].text,'PDF • 305.1 KB');
+ chrome.scripting.executeScript=injectBeforeShell;
  await request({type:'disconnect',tab:33});
  await request({type:'disconnect',tab:21});assert.equal((await request({type:'status'})).tabs.length,0);
  console.log('PASS: native handshake, browser-authorized search, separate reading tab, pagination preserved, private URL rejected, cancel/late result, closed tab, WoS lazy rows, disconnect');

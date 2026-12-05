@@ -8,6 +8,21 @@ from langchain_openai import ChatOpenAI as BaseChatOpenAI
 
 
 class ChatOpenAI(BaseChatOpenAI):
+    def invoke(self, input, config=None, *, stop=None, **kwargs):
+        from .streaming import active_turn
+        if active_turn.get() is None:
+            return super().invoke(input, config, stop=stop, **kwargs)
+        from .cancellable_io import run_async
+        return run_async(super().ainvoke(input, config, stop=stop, **kwargs))
+
+    def stream(self, input, config=None, *, stop=None, **kwargs):
+        from .streaming import active_turn
+        if active_turn.get() is None:
+            yield from super().stream(input, config, stop=stop, **kwargs)
+            return
+        from .cancellable_io import iterate_async
+        yield from iterate_async(super().astream(input, config, stop=stop, **kwargs))
+
     def _reasoning_origin(self):
         return hashlib.sha256(f'{self.openai_api_base}|{self.model_name}'.encode()).hexdigest()
 

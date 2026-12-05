@@ -22,7 +22,9 @@ def safe_url(value):
     from thesis_research.tinyfish import _public_link
     if not _public_link(value):
         raise ValueError('不能打开本地或内部服务地址')
-    return urlunsplit((url.scheme, url.netloc, url.path, url.query, ''))
+    # Browsers serialize a bare HTTPS origin with a trailing slash. Normalize
+    # that equivalent spelling before validating a newly created tab.
+    return urlunsplit((url.scheme, url.netloc, url.path or '/', url.query, ''))
 
 
 class BrowserBridge:
@@ -161,7 +163,7 @@ class BrowserBridge:
             session['tabs'].append({'id': tab['id'], 'url': url, 'title': str(tab.get('title', ''))[:200]})
             return self.bind(sid, tab['id'])
 
-    def request(self, sid, command, check):
+    def request(self, sid, command, check, *, timeout=COMMAND_TIMEOUT_SECONDS):
         check()
         ident = uuid4().hex
         item = {'session': sid, 'event': threading.Event(), 'sent': False,
@@ -170,7 +172,7 @@ class BrowserBridge:
             self._session(sid)
             self.pending[ident] = item
         try:
-            deadline = time.monotonic() + COMMAND_TIMEOUT_SECONDS
+            deadline = time.monotonic() + timeout
             while not item['event'].wait(.2):
                 check()
                 with self.lock: self._session(sid)
@@ -202,11 +204,13 @@ class BrowserBinding:
         return {'browser': self.browser, 'tab_id': self.tab_id,
                 'title': self.tab['title'], 'site': urlsplit(self.tab['url']).hostname}
 
-    def request(self, action, check, **args):
-        if action not in {'snapshot', 'search', 'next', 'open'}:
+    def request(self, action, check, *, timeout=COMMAND_TIMEOUT_SECONDS, **args):
+        if action not in {'snapshot', 'search', 'next', 'open', 'read_pdf', 'pdf_chunk', 'pdf_release'}:
             raise ValueError('不支持的浏览器操作')
-        if action == 'open':
+        if action in {'open', 'read_pdf'}:
             args['url'] = safe_url(args.get('url'))
+            if args.get('from_url'):
+                args['from_url'] = safe_url(args['from_url'])
         if action == 'search' and not 0 < len(str(args.get('query', ''))) <= 280:
             raise ValueError('请输入简短的检索词')
         def checked():
@@ -214,10 +218,21 @@ class BrowserBinding:
             with self.bridge.lock:
                 if self.closed or self.bridge.leases.get((self.sid, self.tab_id)) != self.lease:
                     raise ValueError('浏览器研究连接已释放')
-        return self.bridge.request(self.sid, {'tab_id': self.tab_id, 'action': action, **args}, checked)
+        return self.bridge.request(self.sid, {'tab_id': self.tab_id, 'lease_id': self.lease, 'action': action, **args}, checked, timeout=timeout)
 
-    def close(self):
+    def close(self, *, return_to_app=False):
+        if self.closed:
+            return False
+        returned = False
+        if return_to_app:
+            try:
+                result = self.bridge.request(self.sid, {'action': 'finish_research', 'lease_id': self.lease},
+                                             lambda: None, timeout=.8)
+                returned = result.get('minimized', 0) > 0
+            except (ValueError, ConnectionError):
+                pass  # a disconnected/older extension must not delay task completion
         with self.bridge.lock:
             self.closed = True
             if self.bridge.leases.get((self.sid, self.tab_id)) == self.lease:
                 self.bridge.leases.pop((self.sid, self.tab_id), None)
+        return returned

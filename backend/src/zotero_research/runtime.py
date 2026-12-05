@@ -77,7 +77,7 @@ class ProfileRuntime:
         self.bibliography=BibliographyResolver(self.registry)
         self.store=ResearchStore(directory/'research.sqlite3')
         self._rag=None;self.rag_lock=threading.RLock()
-        self.worker=StagedWorker(self.registry,self.base_rag,lambda:self.embedder(self.settings.snapshot(),"index"))
+        self.worker=StagedWorker(self.registry,self.base_rag,lambda:self.embedder(self.settings.snapshot(),"index"),self.settings)
         self.facade=HistoryFacade(self)
         self.chat=PluginWorkspace(self)
         self.worker.start()
@@ -99,13 +99,20 @@ class ProfileRuntime:
     def embedder(self,roles,purpose='research'):
         return BoundEmbedding(roles['embedding'],self.settings,self.registry,purpose) if roles['embedding']['key'] else None
 
-    def service(self,roles,scope):
+    def service(self,roles,scope,*,historical=False):
         changed=(lambda s:self.registry.extend_scope(s['task_id'],s)) if scope.get('task_id') else None
-        rag=ScopedRAG(self.base_rag(),scope,embedding=self.embedder(roles),registry=self.registry,quick=self.worker.quick,on_change=changed)
+        base=self.base_rag()
+        if historical:
+            from .history_archive import archived_rag
+            base=archived_rag(base,self.directory,scope)
+        rag=ScopedRAG(base,scope,embedding=self.embedder(roles),registry=self.registry,quick=self.worker.quick,on_change=changed)
+        rag.historical=historical
         selected=scope.get('selection',{}).get('mode')=='attachments'
         if selected:
-            fast={r['document_id']:{'pages':r['quick_pages'],'total':r['page_count']} for r in scope['sources'] if 'quick_pages' in r}
-            if fast:rag.scope_note+=' 快速文字可读范围（表图待正式解析）：'+json.dumps(fast,ensure_ascii=False)
+            fast={r['document_id']:{'pages':r['quick_pages'],'total':r['page_count'],
+                  'structured_pages':r.get('structured_pages',[]),'pending_pages':r.get('pending_pages',[])}
+                  for r in scope['sources'] if 'quick_pages' in r}
+            if fast:rag.scope_note+=' 已取得正文的物理页范围（结构化结果仅覆盖已处理页面，不能从未处理页推断无表图）：'+json.dumps(fast,ensure_ascii=False)
             rag.scope_note+=' 当前选定的附件：'+json.dumps([{'document_id':catalogue_id(r),'title':r['metadata'].get('title'),'stage':r['status']} for r in scope['attachments']][:150],ensure_ascii=False)
         if scope.get('read_ranges'):rag.scope_note+=' 已提供物理页面：'+json.dumps(scope['read_ranges'],ensure_ascii=False)+'。仅这些页可以引用。'
         # Do not silently use a credential left on the ingestion service.
@@ -115,7 +122,8 @@ class ProfileRuntime:
     def source(self,task_id,chunk_id):
         scope=self.registry.task_scope(task_id)
         if not scope:raise HTTPException(404,'来源任务不存在')
-        row=self.base_rag().get_chunk(chunk_id)
+        from .history_archive import archived_rag
+        row=archived_rag(self.base_rag(),self.directory,scope).get_chunk(chunk_id)
         sources=[r for r in scope['sources'] if row and r['document_id']==row['document_id']]
         if not sources:raise HTTPException(404,'此来源不在任务范围内')
         current={r['source_id']:r for r in self.registry.rows()}
@@ -132,8 +140,7 @@ class HistoryFacade:
     def __init__(self,runtime):self.runtime,self.store=runtime,runtime.store
     def get_task(self,task_id):
         scope=self.runtime.registry.task_scope(task_id) or {'sources':[],'coverage':{}}
-        service=self.runtime.service(self.runtime.settings.snapshot(),scope)
-        service.rag.historical=True
+        service=self.runtime.service(self.runtime.settings.snapshot(),scope,historical=True)
         return service.get_task(task_id)
 
 
@@ -235,12 +242,18 @@ class PluginWorkspace(ChatWorkspace):
                         service.rag.scope_note+=' 当前可读文献 '+actual+'；快速读取仅覆盖 PDF 页 '+str(info.get('pages',[]))+'，共 '+str(info.get('total_pages','未知'))+' 页。'
                     service.ask(request.question,roles['main']['model'],conversation,turn=turn)
                 except Exception as exc:
-                    self.store.finish_chat_turn(tid,mid,'failed',type(exc).__name__,turn.partial or '任务初始化失败，请检查设置和索引状态。','',[], '')
+                    from thesis_research.streaming import TurnCancelled
+                    cancelled = isinstance(exc, TurnCancelled)
+                    self.store.finish_chat_turn(tid,mid,'failed','cancelled' if cancelled else type(exc).__name__,
+                                                turn.partial or ('' if cancelled else '任务初始化失败，请检查设置和索引状态。'),'',[], '')
                 finally:
-                    if browser_binding:browser_binding.close()
-                    if online_routes:online_routes.close()
-                    active_turn.reset(token)
-                    with self.lock:self.jobs.pop(tid,None)
+                    try:
+                        returned = browser_binding.close(return_to_app=True) if browser_binding else False
+                        if online_routes:returned = online_routes.close(return_to_app=True) or returned
+                        if returned:self.store.record_event(tid,'浏览器','浏览器窗口已收起',{})
+                    finally:
+                        active_turn.reset(token)
+                        with self.lock:self.jobs.pop(tid,None)
             threading.Thread(target=worker,name='zra-task-'+tid,daemon=True).start()
         return {'conversation_id':conversation,'task_id':tid,'message_id':mid,'created':created,'scope':(self.runtime.registry.task_scope(tid) or scope)['coverage']}
 

@@ -42,8 +42,13 @@ def create_app(token,runtime_factory=None):
     runtimes={};lock=threading.RLock()
     @asynccontextmanager
     async def lifespan(app):
-        yield
-        for runtime in runtimes.values():runtime.worker.close()
+        from .ocr_components import start_background
+        installer = start_background() if runtime_factory is None else None
+        try:
+            yield
+        finally:
+            if installer: installer.close()
+            for runtime in runtimes.values():runtime.worker.close()
     app=FastAPI(title=SERVICE_ID,version=VERSION,docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
 
     @app.middleware('http')
@@ -126,6 +131,17 @@ def create_app(token,runtime_factory=None):
     @app.post('/v1/{ns}/settings/test/{role}')
     def test_role(ns:str,role:str):return runtime(ns).settings.test_role(role)
 
+    @app.post('/v1/{ns}/settings/test-model/{choice}')
+    def test_model(ns:str,choice:str):return runtime(ns).settings.test_role('main',model_choice=choice)
+
+    @app.put('/v1/{ns}/settings/mineru')
+    def save_mineru(ns:str,payload:dict):
+        rt=runtime(ns)
+        result=rt.settings.save_mineru(payload)
+        if payload.get('clear') and rt.registry.ocr_controls()['ocr_mode']=='cloud':
+            rt.registry.control_ocr('cloud',True)
+        return result
+
     @app.post('/v1/{ns}/settings/models')
     async def models(ns:str,request:Request):
         # Parse manually so validation errors cannot echo a draft API key.
@@ -162,6 +178,7 @@ def create_app(token,runtime_factory=None):
 
     @app.get('/v1/{ns}/index')
     def index_status(ns:str):
+        from .ocr_components import status as component_status
         from .pdf_pages import resources,VERSION
         from .paths import home
         rt=runtime(ns)
@@ -170,6 +187,14 @@ def create_app(token,runtime_factory=None):
                 sum(CASE WHEN p.ocr IS NOT NULL THEN 1 ELSE 0 END) ocr_completed,
                 sum(CASE WHEN p.kind IN ('regions','damaged') THEN 1 ELSE 0 END) ocr_candidates
                 FROM attachments a JOIN pdf_pages p ON p.digest=a.sha256 AND config=? WHERE a.active=1 GROUP BY a.source_id""",(VERSION,))]
+        sources=rt.registry.status()
+        progress_by_id={p['source_id']:p for p in progress}
+        for source in sources:
+            if source.get('processing_revision'):
+                progress_by_id[source['source_id']]={
+                    'source_id':source['source_id'],'pages':source['page_count'],
+                    'ocr_candidates':len(source.get('ocr_pages',[])),
+                    'ocr_completed':len(source.get('structured_pages',[]))}
         directory=rt.directory
         size=0
         for p in directory.rglob('*'):
@@ -177,8 +202,8 @@ def create_app(token,runtime_factory=None):
                 if p.is_file():size+=p.stat().st_size
             except FileNotFoundError:continue
         return {'queues':rt.registry.controls(),'lifecycle':rt.registry.lifecycle_status(),'pdf_runtime':rt.worker.pdf_runtime(),'pdf_model_wait':rt.registry.model_wait(),
-                'ocr_ready':bool(resources()),'pages':progress,
-                'directory':str(home()),'profile_bytes':size,'sources':rt.registry.status()}
+                'ocr_ready':bool(resources()),'ocr_component':component_status(),'pages':list(progress_by_id.values()),
+                'directory':str(home()),'profile_bytes':size,'sources':sources}
 
     @app.post('/v1/{ns}/index/prepare-ocr')
     def prepare_ocr(ns:str):
@@ -194,6 +219,13 @@ def create_app(token,runtime_factory=None):
     def control(ns:str,payload:dict):
         return runtime(ns).worker.control(payload.get('stage'),payload.get('paused'))
 
+    @app.post('/v1/{ns}/index/ocr-control')
+    def ocr_control(ns:str,payload:dict):
+        rt=runtime(ns)
+        if payload.get('mode')=='cloud' and payload.get('paused') is False and not rt.settings.mineru_key():
+            raise ValueError('请先保存 MinerU API Key')
+        return rt.registry.control_ocr(payload.get('mode'),payload.get('paused'),payload.get('consent',False))
+
     @app.post('/v1/{ns}/index/native-scope')
     def native_scope(ns:str,payload:dict):
         snap=runtime(ns).registry.snapshot(payload)
@@ -206,7 +238,7 @@ def create_app(token,runtime_factory=None):
         rt.registry.prioritize([r['source_id'] for r in scope['attachments']]);return {'ok':True}
 
     @app.post('/v1/{ns}/sources/retry')
-    def retry(ns:str,payload:dict):runtime(ns).registry.retry(payload.get('source_id'));return {'ok':True}
+    def retry(ns:str,payload:dict):runtime(ns).registry.retry(payload.get('source_id'),payload.get('stage'));return {'ok':True}
 
     @app.get('/v1/{ns}/conversations')
     def conversations(ns:str):

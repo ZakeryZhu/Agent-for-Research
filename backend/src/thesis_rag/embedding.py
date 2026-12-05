@@ -26,6 +26,7 @@ class SiliconFlowEmbedding(BaseEmbedding):
     _api_key: str = PrivateAttr()
     _client: httpx.Client = PrivateAttr()
     _dimension: int | None = PrivateAttr(default=None)
+    _custom_client: bool = PrivateAttr(default=False)
 
     def __init__(self, *, api_key: str, client: httpx.Client | None = None, **kwargs: Any) -> None:
         if not api_key or not api_key.strip():
@@ -33,6 +34,7 @@ class SiliconFlowEmbedding(BaseEmbedding):
         super().__init__(**kwargs)
         self._api_key = api_key.strip()
         self._client = client or httpx.Client(timeout=self.timeout_seconds)
+        self._custom_client = client is not None
 
     @property
     def service_id(self) -> str:
@@ -57,10 +59,19 @@ class SiliconFlowEmbedding(BaseEmbedding):
             self._before_http()
             started=time.monotonic();status="failed";usage=None
             try:
-                response = self._client.post(
+                post = self._client.post
+                options = {}
+                # Background indexing keeps its existing transport. A research
+                # query must release its socket immediately when the user stops.
+                from thesis_research.streaming import active_turn
+                if active_turn.get() is not None and not self._custom_client:
+                    from thesis_research.cancellable_io import post
+                    options['timeout'] = self.timeout_seconds
+                response = post(
                     url,
                     headers={"Authorization": f"Bearer {self._api_key}", "Content-Type": "application/json"},
                     json={"model": self.model_name, "input": texts, "encoding_format": "float"},
+                    **options,
                 )
                 if response.status_code in {429, 500, 502, 503, 504} and attempt + 1 < self.max_retries:
                     time.sleep(0.5 * (2**attempt))

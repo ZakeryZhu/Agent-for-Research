@@ -9,17 +9,42 @@ from importlib import metadata, util
 from pathlib import Path
 
 import pypdfium2 as pdfium
-from docling.utils.locks import pypdfium2_lock
+from .pdfium_lock import pypdfium2_lock
 from rag_chunking.chunker import ParagraphFirstChunker, CHUNKING_VERSION
 from rag_chunking.docling_parser import stable_document_id
 from rag_chunking.models import ParsedElement
 from rag_chunking.normalization import NativePdfTextIndex, SafeTextNormalizer
 
-VERSION = '/'.join(('zra-page-v2-pdfium-ocr-regions',metadata.version('docling'),metadata.version('rapidocr'),
-                    metadata.version('pypdfium2'),CHUNKING_VERSION,'safe-normalization-v1','500t'))
+# Native text must have a stable identity before and after optional OCR install.
+VERSION = '/'.join(('zra-page-v3-pdfium-ocr-regions',metadata.version('pypdfium2'),CHUNKING_VERSION,'safe-normalization-v1','500t'))
 _page_lock = threading.Lock()
 QUICK_TEXT_REVISION = 2
 _CID_PLACEHOLDER = re.compile(r'\(cid:\s*\d+\)', re.IGNORECASE)
+
+
+def compatible_page_cache(version):
+    """v3 only removed optional OCR package versions from the native identity.
+
+    PDFium, chunking and normalization must still match exactly. This does not
+    declare an arbitrary parser change compatible or require OCR to be installed.
+    """
+    if version == VERSION:
+        return True
+    parts = str(version or '').split('/')
+    return (len(parts) == 7 and parts[0] == 'zra-page-v2-pdfium-ocr-regions'
+            and all(parts[1:3]) and parts[3:] == VERSION.split('/')[1:])
+
+
+def migrate_page_cache(db):
+    """Retain published text/FTS/vectors when only the cache key changed."""
+    versions = {r[0] for r in db.execute('SELECT DISTINCT parser_version FROM attachments')}
+    versions.update(r[0] for r in db.execute('SELECT DISTINCT config FROM pdf_pages'))
+    for version in versions:
+        if version == VERSION or not compatible_page_cache(version):
+            continue
+        db.execute('''INSERT OR IGNORE INTO pdf_pages(digest,config,page,kind,native,ocr,ocr_cells)
+            SELECT digest,?,page,kind,native,ocr,ocr_cells FROM pdf_pages WHERE config=?''', (VERSION, version))
+        db.execute('UPDATE attachments SET parser_version=? WHERE parser_version=?', (VERSION, version))
 
 
 def classify(text, images, ink):

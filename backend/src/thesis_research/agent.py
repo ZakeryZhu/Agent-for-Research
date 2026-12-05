@@ -49,6 +49,8 @@ class AgentState(TypedDict):
     context_bibliography: dict
     citation_repairs: int
     citation_repair_pending: bool
+    online_search_repairs: int
+    online_search_repair_pending: bool
 
 
 def read_request_key(call):
@@ -213,7 +215,11 @@ class ResearchAgent:
                 return json.dumps({'structured_ready':False,'message':'正式表格结构尚未就绪；快速文字不能证明没有表格。'},ensure_ascii=False)
             rows = self.rag.list_tables(document_id)
             log_tool("list_tables", {"document_id": document_id})
-            return json.dumps([{k: row.get(k) for k in ("table_id", "caption", "pages", "chunk_id")} for row in rows], ensure_ascii=False)
+            listed=[{k: row.get(k) for k in ("table_id", "caption", "pages", "chunk_id")} for row in rows]
+            coverage=self.rag.read_coverage(document_id) if hasattr(self.rag,'read_coverage') else None
+            if coverage and coverage.get('pending_pages'):
+                return json.dumps({'tables':listed,'coverage':coverage,'message':'仅列出已完成页面的表格；其他页面待处理。'},ensure_ascii=False)
+            return json.dumps(listed, ensure_ascii=False)
 
         @tool("get_table", description="按 Table ID 阅读完整表格；超大表格可用 start_row、limit 分页读取单元格，默认从第零行起最多三十行。")
         def get_table(table_id: str, start_row: int = 0, limit: int = 30, purpose: str = "", issue_id: str = "") -> str:
@@ -246,7 +252,11 @@ class ResearchAgent:
                 return json.dumps({'structured_ready':False,'message':'正式图片提取尚未就绪；快速文字不能证明没有图。'},ensure_ascii=False)
             rows = self.rag.list_images(document_id)
             log_tool("list_images", {"document_id": document_id})
-            return json.dumps([{k: row.get(k) for k in ("image_id", "caption", "pages", "status", "chunk_id")} for row in rows], ensure_ascii=False)
+            listed=[{k: row.get(k) for k in ("image_id", "caption", "pages", "status", "chunk_id")} for row in rows]
+            coverage=self.rag.read_coverage(document_id) if hasattr(self.rag,'read_coverage') else None
+            if coverage and coverage.get('pending_pages'):
+                return json.dumps({'images':listed,'coverage':coverage,'message':'仅列出已完成页面的图片；其他页面待处理。'},ensure_ascii=False)
+            return json.dumps(listed, ensure_ascii=False)
 
         @tool("get_image", description="按 Image ID 读取图片及出处。只有 DeepSeek Flash 能接收真实图像；Pro 返回元数据及原始 PDF 路径，供原文核查。")
         def get_image(image_id: str, purpose: str = "", issue_id: str = "") -> str | list[dict[str, Any]]:
@@ -794,8 +804,16 @@ class ResearchAgent:
                 return decide(state)
             except SafetyStop as exc:return {"forced_stop":str(exc),"last_answer":partial(str(exc))}
             except (OpenAIError, TimeoutError, ConnectionError) as exc:
-                self.store.record_event(task_id,'安全','交付未确认',{'error_type':type(exc).__name__})
-                return {"forced_stop":"model_request_failed","last_answer":partial("model_request_failed")}
+                from openai import RateLimitError
+                from .model_retries import rate_limit_diagnostics
+                details = {'error_type':type(exc).__name__}
+                reason = 'model_request_failed'
+                if isinstance(exc, RateLimitError):
+                    details.update(rate_limit_diagnostics(exc))
+                    reason = 'model_rate_limited' if details['retryable'] else 'model_quota_exceeded'
+                self.safety.update(model_failure=details)
+                self.store.record_event(task_id,'安全','交付未确认',details)
+                return {"forced_stop":reason,"last_answer":partial(reason)}
             self.delivery.delivered(supplied,records=self.records,tool_names=tool_names)
             if session:
                 session.confirm_history_delivery()
@@ -836,9 +854,32 @@ class ResearchAgent:
                       "context_bibliography":bibliography_state,
                       "repeat_read_batches":repeat_batches,"repeat_read_requests":sorted(repeat_requests)}
             result['citation_repair_pending'] = False
+            result['online_search_repair_pending'] = False
             if force_final and answer.tool_calls:
                 return result | {"forced_stop":closing, "last_answer":partial(closing)}
             if not answer.tool_calls:
+                pending_online = (online_reader.pending_fulltext_work(question)
+                    if online_reader and hasattr(online_reader, 'pending_fulltext_work') else [])
+                if pending_online and not force_final and not self.safety.closing_reason():
+                    attempts = state.get('online_search_repairs', 0)
+                    self.store.record_event(task_id, '联网', '可读全文检索尚有未核验入口',
+                                            {'attempt': attempts, 'sites': pending_online})
+                    if attempts < 3:
+                        notice = HumanMessage(content=(
+                            '本轮运行核验：用户要求找到可读正文，以下网站尚无本轮交付的正文，但仍有真实候选或下一页。'
+                            '单篇 access_denied 只说明该篇受限，不能推断整个网站无权限；needAccess=true 或 Login 链接本身也不能证明权限不足。'
+                            '程序尚未要求因时间或调用预算收尾，不要虚构“剩余调用额度不足”。'
+                            '请继续选取相关的 Open access/Full access 候选并实际读取；当前页没有合适候选时使用下列 next_search 原样翻页。'
+                            '无需用户先登录没有明确要求登录的页面，也不要让用户替你找论文或复制正文。'
+                            '只有用户明确要求的数量已满足，或实际入口已核验且无法继续时，再整理答案。\n'
+                            + json.dumps(pending_online, ensure_ascii=False)))
+                        revised_working = [*working_messages, answer, notice]
+                        if session:session.save_current([task_message, *revised_working])
+                        return result | {'working_messages': revised_working, 'online_search_repairs': attempts+1,
+                                         'online_search_repair_pending': True, 'last_answer': raw}
+                    sites = '、'.join(dict.fromkeys(p['domain'] for p in pending_online))
+                    return result | {'forced_stop': 'online_search_incomplete', 'last_answer':
+                        f'本轮尚未完成 {sites} 的可读正文核验。检索结果仍有未核验候选或下一页，因此不能判断这些网站没有可读全文或没有访问权限。'}
                 try:
                     from .context_manager import _parse_json
                     final = _parse_json(raw) if raw.lstrip().startswith(('{','```')) else None
@@ -895,6 +936,8 @@ class ResearchAgent:
                 return END
             if state.get('citation_repair_pending'):
                 return 'decide'
+            if state.get('online_search_repair_pending'):
+                return 'decide'
             last = state["messages"][-1]
             return "tools" if isinstance(last, AIMessage) and last.tool_calls else END
 
@@ -902,7 +945,10 @@ class ResearchAgent:
             # A budget/cancel stop must never replace a long draft with an empty summary.
             turn = current_turn(task_id)
             draft = getattr(turn, 'partial', '') or getattr(self.safety, 'answer_draft', '')
-            return draft or self.records.partial(reason)
+            from .model_retries import rate_limit_text
+            detail = self.safety.state().get('model_failure', {})
+            display_reason = rate_limit_text(detail) if reason in {'model_rate_limited', 'model_quota_exceeded'} else None
+            return draft or self.records.partial(reason, display_reason=display_reason)
 
         def execute_batch(state):
             calls=state["messages"][-1].tool_calls;results=[];successes=[]

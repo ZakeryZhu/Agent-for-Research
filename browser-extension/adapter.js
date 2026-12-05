@@ -18,8 +18,14 @@ async function researchPage(action, payload={}) {
   const all=(selector,root=document)=>Array.from(root.querySelectorAll(selector));
   const text=e=>(e?.innerText||'').replace(/\s+/g,' ').trim();
   const first=selector=>all(selector).find(visible);
-  const meta=name=>document.querySelector('meta[name="'+name+'"],meta[property="'+name+'"]')?.content?.trim()||'';
+  const isNext=e=>e.getAttribute('rel')?.split(/\s+/).includes('next')||
+    [text(e),e.getAttribute('aria-label'),e.getAttribute('title'),
+      ...all('img[alt],[aria-label],svg title',e).map(n=>n.getAttribute('alt')||n.getAttribute('aria-label')||text(n))]
+      .some(label=>/^(?:next(?: page)?|下一页)$/i.test(String(label||'').trim()));
+  const meta=name=>(document.querySelector('meta[name="'+name+'"],meta[property="'+name+'"]')||
+    all('meta[name],meta[property]').find(e=>(e.getAttribute('name')||e.getAttribute('property')||'').toLowerCase()===name.toLowerCase()))?.content?.trim()||'';
   const year=s=>(String(s||'').match(/\b(?:18|19|20)\d{2}\b/)||[])[0]||null;
+  const cnkiAuthor=e=>text(e).replace(/\s*\d+(?:\s*[,，]\s*\d+)*\s*$/,'').trim();
   const url=location.href, host=location.hostname;
   const publicLink=value=>{
     try{
@@ -35,20 +41,102 @@ async function researchPage(action, payload={}) {
       u.searchParams.delete('captchaId');return u.protocol==='https:'?u.href:'';
     }catch(_){return '';}
   };
-  const links=()=>all('a[href]').filter(visible).map(a=>({url:publicLink(a.href),text:text(a).slice(0,180)}))
+  const links=()=>[...all('a[href]').filter(visible).map(a=>({url:publicLink(a.href),text:text(a).slice(0,180)})),
+    ...(meta('citation_title')&&meta('citation_pdf_url')?[{url:publicLink(meta('citation_pdf_url')),text:'PDF'}]:[])]
     .filter(a=>a.url.startsWith('https:')&&a.text&&!/注销|退出登录|退出登入|登出|删除|购物车|购买|支付|sign out|log ?out|purchase|checkout/i.test(a.text))
     .filter((a,i,ar)=>ar.findIndex(b=>b.url===a.url)===i).slice(0,300);
   // Hidden captcha widgets and an ordinary personal sign-in link are not blocks.
-  const gate=all('iframe[src*="captcha"],iframe[src*="recaptcha"],iframe[src*="hcaptcha"],.geetest_panel,.yidun_modal,.verifybox,#tCaptchaDyMainWrap,[role="dialog"]')
+  const gate=all('iframe[src*="captcha"],iframe[src*="recaptcha"],iframe[src*="hcaptcha"],.geetest_panel,.yidun_modal,.verifybox,#tCaptchaDyMainWrap,.frc-captcha,.frc-container,[role="dialog"]')
     .find(e=>onScreen(e)&&(/captcha|recaptcha|hcaptcha/i.test(e.getAttribute('src')||'')||/验证码|安全验证|拖动.*拼图|verify you are|checking your browser/i.test(text(e))));
-  if(gate||(/\/verify\//.test(location.pathname)&&/安全验证/.test(document.title)))return {status:'needs_user',message:'请在原浏览器完成网页验证，完成后会继续。'};
+  const challenge=first('main,[role="main"],body');
+  const challengeText=text(challenge);
+  const verificationRoute=/\/(?:verify|captcha|challenge)(?:\/|$)/i.test(location.pathname);
+  const verificationPrompt=/安全验证|人机验证|verify (?:that )?you are (?:human|not a robot)|verifying (?:that )?you are human|checking your browser|complete (?:the |this )?(?:security )?(?:check|verification)|security verification/i;
+  const friendly=all('.frc-captcha,.frc-container').some(onScreen);
+  const challengeHeading=challengeText.length<3000&&all('h1,h2,[role="heading"]').filter(visible)
+    .some(e=>verificationPrompt.test(text(e)))&&/just a moment|请稍候|安全验证|security verification/i.test(document.title);
+  if(gate||friendly||challengeHeading||(verificationRoute&&verificationPrompt.test(document.title+' '+challengeText)))
+    return {status:'needs_user',access_state:'verification_required',url,message:'请在原浏览器完成网页验证，完成后会继续。'};
+  // CNKI's HTML reader uses a separate inline verification slider. A visible
+  // trial excerpt must never be accepted as a complete paper while it is shown.
+  if(first('#js-handler'))return {status:'needs_user',message:'请在原浏览器完成正文阅读验证，完成后会继续。',url};
   const password=all('input[type="password"]').find(visible);
   if(password && !first('#main-content tr td.name,.summary-record,.wx-tit h1,app-full-record'))
     return {status:'needs_user',message:'请在原浏览器完成登录，Agent 不读取账号或密码。',url};
   const cnki=host==='cnki.net'||host.endsWith('.cnki.net');
   const wos=host==='webofscience.com'||host.endsWith('.webofscience.com');
+  // Site-independent search: only a visible, semantically labelled search form
+  // with its own submit control. Never submit login/contact/payment forms.
+  const genericSearch=()=>{
+    const forms=all('form').filter(visible).filter(f=>
+      !f.querySelector('input[type="password"]')&&
+      (f.getAttribute('role')==='search'||/search/i.test(f.getAttribute('action')||'')));
+    forms.sort((a,b)=>Number(!!b.closest('main,[role="main"]'))-Number(!!a.closest('main,[role="main"]')));
+    for(const form of forms){
+      const input=all('input[type="search"],input[role="searchbox"],input[name="q"],input[name="query"]',form).find(visible);
+      const button=all('button[type="submit"],button:not([type]),input[type="submit"]',form).find(e=>visible(e)&&
+        /search|find|检索|搜索/i.test([text(e),e.getAttribute('aria-label'),e.value].join(' ')));
+      if(input&&button)return {form,input,button};
+    }
+    return null;
+  };
+  const generic=!cnki&&!wos?genericSearch():null;
+  const resultRows=()=>all('article,[role="article"],li,[role="listitem"]').filter(row=>visible(row)&&
+    !row.closest('nav,header,footer,aside,[role="navigation"],[role="banner"],[role="contentinfo"]')&&
+    all('h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]',row).filter(visible).length===1)
+    .filter((row,index,rows)=>!rows.some(other=>other!==row&&row.contains(other)));
+  const appliedGeneric=generic?.input.name?new URL(url).searchParams.get(generic.input.name):null;
   if(host==='access.clarivate.com'&&/登录|登入|sign in|log in/i.test(text(first('body'))))
     return {status:'needs_user',message:'Web of Science 已跳转到登录页，请在原浏览器恢复机构登录后继续。'};
+  // Online document viewers often put their real PDF link in a collapsed menu.
+  // Expand only the visible download menu, never purchase or login controls.
+  const readerMenu=all('button[aria-haspopup]').find(e=>visible(e)&&
+    /^(?:download|下载)$/i.test(e.getAttribute('aria-label')||e.getAttribute('title')||text(e)));
+  if(action==='fetch_pdf'){
+    // Same-origin download in the authorized document, using the browser's
+    // normal session. Only a currently observed PDF link is eligible.
+    let target;try{target=new URL(payload.url);}catch(_){return {error:'PDF 地址无效'};}
+    const declared=meta('citation_title')&&publicLink(meta('citation_pdf_url'))===target.href;
+    const observed=all('a[href]').some(a=>visible(a)&&publicLink(a.href)===target.href&&
+      /^(?:PDF(?:\s*[•·]\s*\d[\d.,]*\s*[KMGT]?B)?|download\s*(?:the\s*)?PDF|view\s*PDF|PDF\s*(?:下载|阅读))$/i.test(text(a)));
+    if(target.protocol!=='https:'||target.origin!==location.origin||target.username||target.password||(!declared&&!observed))
+      return {error:'未找到同源且已核实的 PDF 下载入口'};
+    const abort=new AbortController();const timeout=setTimeout(()=>abort.abort(),Math.min(20000,Math.max(1,(payload.__expiresAt||Date.now()+20000)-Date.now())));
+    try{
+      current();const response=await fetch(target.href,{credentials:'include',redirect:'error',signal:abort.signal});
+      if(!response.ok)return {error:'网页内 PDF 下载返回 HTTP '+response.status};
+      const max=32*1024*1024;if(Number(response.headers.get('content-length'))>max)return {error:'PDF 超过本次读取大小限制'};
+      const reader=response.body.getReader();let size=0;const chunks=[];
+      while(true){current();const {done,value}=await reader.read();if(done)break;size+=value.length;if(size>max){await reader.cancel();return {error:'PDF 超过本次读取大小限制'};}chunks.push(value);}
+      const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.length;}
+      if(String.fromCharCode(...bytes.subarray(0,5))!=='%PDF-')return {error:'网页内下载返回了非 PDF 内容'};
+      let binary='';for(let i=0;i<bytes.length;i+=8192)binary+=String.fromCharCode(...bytes.subarray(i,i+8192));
+      return {pdf_base64:btoa(binary),size};
+    }catch(e){return {error:'网页内 PDF 下载未完成：'+e.message};}finally{clearTimeout(timeout);}
+  }
+  if(action==='reveal_reading_links'){
+    if(!readerMenu)return {error:'当前页面没有可识别的下载菜单',url};
+    if(readerMenu.getAttribute('aria-expanded')!=='true'){current();readerMenu.click();}
+    return {acted:true,url};
+  }
+  if(action==='follow_link'){
+    const link=all('a[href]').find(a=>visible(a)&&publicLink(a.href)===payload.url&&
+      !/注销|退出登录|登出|删除|购物车|购买|支付|sign out|log ?out|purchase|checkout/i.test(text(a)));
+    if(!link){
+      // Scholarly metadata can declare a PDF without a visible anchor. Recheck
+      // this exact current-page declaration; never navigate a guessed URL.
+      if(meta('citation_title')&&publicLink(meta('citation_pdf_url'))===payload.url)
+        return {navigate:payload.url,url};
+      return {error:'当前页面未找到此前记录的全文入口；请刷新来源链接后继续。',url};
+    }
+    // Run the actual link (and its site's click handlers/referrer) inside our
+    // reading companion. Chromium _blank links can intentionally omit openerTabId,
+    // so trying to discover that new tab afterward can leave us on the abstract.
+    const target=link.getAttribute('target');
+    current();link.setAttribute('target','_self');
+    try{link.click();}finally{if(target===null)link.removeAttribute('target');else link.setAttribute('target',target);}
+    return {acted:true,url};
+  }
   // Use the applied result breadcrumb, never the editable search box. WoS
   // labels later searches "Refine results for" and keeps the older trail.
   const breadcrumbText=e=>{
@@ -56,8 +144,13 @@ async function researchPage(action, payload={}) {
     all('mat-icon,.mat-icon,.material-icons,[aria-hidden="true"],[hidden]',copy).forEach(n=>n.remove());
     return (copy.textContent||'').replace(/\s+/g,' ').trim();
   };
-  const currentQuery=wos?all('.cdx-breadcrumb__list-item').filter(visible).map(breadcrumbText)
+  const breadcrumbQuery=wos?all('.cdx-breadcrumb__list-item').filter(visible).map(breadcrumbText)
     .filter(t=>/^(?:Refine\s+)?Results for\s+/i.test(t)).at(-1)?.replace(/^(?:Refine\s+)?Results for\s+/i,'').trim():null;
+  // New WoS results omit that breadcrumb. Their document title still records
+  // the committed query and result count, independently of the editable box.
+  const titleQuery=wos&&/\/wos\/[^/]+\/summary\//i.test(location.pathname)?
+    document.title.match(/^(.+?)\s+[–—-]\s+[\d,.\s]+\s+[–—-]\s+Web of Science(?:\s.*)?$/i)?.[1]?.trim():null;
+  const currentQuery=breadcrumbQuery||titleQuery||appliedGeneric||null;
   const normalizeQuery=q=>String(q||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
   const matchesQuery=(actual,requested)=>{
     const shown=normalizeQuery(actual),wanted=normalizeQuery(requested);
@@ -70,6 +163,21 @@ async function researchPage(action, payload={}) {
   };
   const currentPage=wos?Number(document.querySelector('#snNextPageTop')?.value)||null:null;
   if(action==='search_entry'){
+    if(!cnki&&!wos){
+      if(generic)return {ready:true,url};
+      // Many publishers expose Search as an accessible disclosure before its
+      // form appears. Expand only its declared search panel, never arbitrary UI.
+      const toggle=all('button[aria-controls][aria-expanded]').find(e=>visible(e)&&
+        /^(?:search|搜索|检索)$/i.test(text(e)||e.getAttribute('aria-label')||'')&&
+        document.getElementById(e.getAttribute('aria-controls'))?.querySelector('form input[type="search"],form input[name="query"],form input[name="q"]'));
+      if(toggle){
+        if(toggle.getAttribute('aria-expanded')==='false'){current();toggle.click();}
+        return {wait:true,url};
+      }
+      const entry=all('a[href]').find(a=>visible(a)&&new URL(a.href).origin===location.origin&&
+        /^(?:advanced )?search$|^(?:高级)?检索$|^搜索$/i.test(text(a)));
+      return entry?{navigate:publicLink(entry.href),url}:{error:'当前网站没有可识别的站内检索表单；尚未执行检索，不能据此声称没有可读文献。',url};
+    }
     if(wos&&currentPage>1){
       const home=first('a[href="/wos/woscc/smart-search"]');
       if(home)return {navigate:publicLink(home.href),url};
@@ -77,7 +185,8 @@ async function researchPage(action, payload={}) {
     if((cnki&&first('#txt_search'))||(wos&&first('#composeQuerySmartSearch,[data-ta="search-criteria-input"]')))return {ready:true,url};
     const entry=cnki?(first('a[href*="/kns8s/search"]')||first('#highSearch')):
       wos?first('a[href="/wos/woscc/smart-search"]'):null;
-    return entry?{navigate:publicLink(entry.href),url}:{ready:true,url};
+    return entry?{navigate:publicLink(entry.href),url}:
+      cnki&&/^\/reader\//.test(location.pathname)?{navigate:'https://kns.cnki.net/kns8s/search',url}:{ready:true,url};
   }
   if(action==='materialize_results'){
     // WoS initially renders only nearby records. Visit this page's placeholder
@@ -115,14 +224,38 @@ async function researchPage(action, payload={}) {
       if(currentQuery&&matchesQuery(currentQuery,payload.query)&&/\/wos\/[^/]+\/summary\//i.test(location.pathname))return {await_results:true,url};
       const button=first('button[data-ta="run-search"]')||first('button[aria-label="Submit your question"]')||all('button',input?.closest('form')||document).find(e=>visible(e)&&text(e)==='Search');
       return submit(input,button,true);}
-    return {error:'当前版本的站内检索适配 Web of Science 和知网。此站可读取已打开文献；请先在浏览器手动检索。',url};
+    if(generic){
+      const params=new URL(url).searchParams;
+      const firstPage=Number(params.get('startPage')||0)===0&&Number(params.get('page')||1)<=1;
+      if(firstPage&&currentQuery&&matchesQuery(currentQuery,payload.query)&&
+        resultRows().length)
+        return {reuse_results:true,url};
+      return submit(generic.input,generic.button);
+    }
+    return {error:'当前网页没有可识别的站内检索框；尚未执行检索，不能据此判定没有可读全文。',url};
   }
   if(action==='next'){
-    const button=cnki?first('#PageNext'):wos?first('button[aria-label="Top Next Page"]'):null;
+    const button=cnki?first('#PageNext'):wos?first('button[aria-label="Top Next Page"]'):
+      all('a[href],button').find(e=>visible(e)&&isNext(e));
     if(!button||button.disabled||button.getAttribute('aria-disabled')==='true')return {error:'当前没有可用的下一页。',url};
     current();button.click();return {acted:true,url};
   }
   let candidates=[],has_next=false,kind='navigation';
+  if(!cnki&&!wos&&generic&&currentQuery){
+    for(const row of resultRows()){
+      if(!visible(row))continue;
+      const a=all('h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]',row).find(visible);
+      if(!a||!publicLink(a.href)||text(a).length<8)continue;
+      const authors=all('[rel="author"],[itemprop="author"],.author a',row).filter(visible).map(text).filter(Boolean);
+      const access=all('[role="img"],img[alt]',row).filter(visible).map(e=>e.getAttribute('aria-label')||e.getAttribute('alt')||'')
+        .filter(t=>/access|开放|授权/i.test(t)).join(' ');
+      candidates.push({title:text(a),url:publicLink(a.href),authors,doi:row.getAttribute('data-doi')||'',
+        year:year(text(row.querySelector('time,.publication-year,[itemprop="datePublished"]'))),
+        snippet:(access+' '+text(row)).trim().slice(0,1000)});
+    }
+    has_next=all('a[href],button').some(e=>visible(e)&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&
+      isNext(e));
+  }
   if(cnki){
     for(const row of all('#main-content tr')){
       const a=row.querySelector('td.name a');if(!a||!visible(a))continue;
@@ -133,7 +266,7 @@ async function researchPage(action, payload={}) {
     if(h){
       const bibliolink=all('a[href*="navi.cnki.net/knavi/detail"]').find(a=>visible(a)&&/^(?:19|20)\d{2}/.test(text(a)));
       const journal=bibliolink?.parentElement?.querySelector('a');
-      candidates=[{title:text(h),url,authors:all('#authorpart a').filter(visible).map(text),year:year(text(bibliolink)),venue:text(journal).replace(/\s*\.\s*$/,''),abstract:text(first('#ChDivSummary'))}];kind='article';
+      candidates=[{title:text(h),url,authors:all('#authorpart a').filter(visible).map(cnkiAuthor),year:year(text(bibliolink)),venue:text(journal).replace(/\s*\.\s*$/,''),abstract:text(first('#ChDivSummary'))}];kind='article';
     }
   }
   if(wos){
@@ -144,13 +277,27 @@ async function researchPage(action, payload={}) {
       candidates.push({title:text(a),url:a.href,authors:all('a[href*="/author/record/"]',row).map(text),year:year(dates),venue:text(row.querySelector('[data-ta="jcr-link-menu"]')).replace(/arrow_drop_down/g,''),snippet:rowText.slice(0,1000)});
     }
     const next=first('button[aria-label="Top Next Page"]');has_next=!!next&&!next.disabled&&next.getAttribute('aria-disabled')!=='true';
-    const title=first('[data-ta="FullRTa-fullRecordtitle-0"]');
+    const title=first('[data-ta="FullRTa-fullRecordtitle-0"]')||first('[data-ta="FullRHomeTa-fullRecordtitle-0"]');
     if(title){
       const source=first('[data-ta="FullRTa-sourceLabel"]')?.parentElement;
+      const journal=first('.full-record-title-card__journal');
+      const journalText=text(journal);
       candidates=[{title:text(title),url,authors:all('[data-ta^="SumAuthTa-FrAuthStandard-author-"]').map(e=>text(e).replace(/^\(|\)$/g,'')),
-        year:year(text(first('[data-ta="FullRTa-pubdate"]'))),venue:text(source?.querySelector('.source-title-display a')),
+        year:year(text(first('[data-ta="FullRTa-pubdate"]'))||journalText),
+        venue:(text(source?.querySelector('.source-title-display a'))||text(journal?.querySelector('.source-title-link'))).replace(/arrow_drop_down/g,'').trim(),
+        doi:(journalText.match(/\b10\.\d{4,9}\/[^\s]+/i)||[])[0]||'',
         abstract:text(first('[data-ta="FullRTa-abstract-basic"]'))}];
       kind='article';has_next=false;
+    }
+  }
+  const xml=cnki?first('#XMLContent'):null;
+  if(xml){
+    const h=all('h1',xml).find(visible);
+    if(h){
+      candidates=[{title:text(h),url,authors:all('a[href*="/author/detail"]',xml).filter(visible).map(cnkiAuthor),
+        year:year(text(first('#paperRead .source-info'))),venue:text(first('#paperRead .source-info a')),
+        abstract:all('.para',xml).filter(visible).map(text).find(t=>/^摘要\s*[:：]/.test(t))?.replace(/^摘要\s*[:：]\s*/, '')||''}];
+      kind='article';
     }
   }
   // Publisher semantic metadata is used only on article pages, never to promote
@@ -158,29 +305,73 @@ async function researchPage(action, payload={}) {
   if(!candidates.length){
     const title=meta('citation_title')||meta('dc.Title');
     if(title){
-      const authors=all('meta[name="citation_author"]').map(e=>e.content.trim()).filter(Boolean);
+      const authors=all('meta[name="citation_author"],meta[name="dc.Creator"],meta[name="dc.creator"],meta[name="DC.creator"]').map(e=>e.content.replace(/\s+/g,' ').trim()).filter(Boolean);
       const abstract=meta('citation_abstract')||text(first('[data-test="abstract"],section.abstract,.article-abstract,[role="doc-abstract"]'));
-      candidates=[{title,url,authors,year:year(meta('citation_publication_date')||meta('citation_date')||meta('dc.Date')),venue:meta('citation_journal_title'),abstract}];kind='article';
-      const body=first('[itemprop="articleBody"],[role="doc-body"]');
-      if(body){
-        let sections=[],heading='正文',parts=[];
-        const flush=()=>{if(parts.length)sections.push({title:heading,text:parts.join('\n\n')});parts=[];};
-        for(const e of all('h2,h3,p',body).filter(visible)){
-          if(/^H/.test(e.tagName)){flush();heading=text(e);if(/references|bibliography|参考文献/i.test(heading))break;}
-          else if(text(e))parts.push(text(e));
-        }flush();
-        let remaining=500000;for(const s of sections){s.text=s.text.slice(0,remaining);remaining-=s.text.length;}
-        candidates[0].sections=sections.filter(s=>s.text);candidates[0].body_truncated=remaining===0;
-      }
+      candidates=[{title,url,authors:[...new Set(authors)],year:year(meta('citation_publication_date')||meta('citation_date')||meta('citation_online_date')||meta('dc.Date')||meta('prism.publicationDate')),venue:meta('citation_journal_title'),doi:meta('citation_doi')||meta('publication_doi')||meta('dc.Identifier').replace(/^doi:/i,'')||'',abstract}];kind='article';
+    }
+  }
+  if(kind==='article'&&candidates.length===1){
+    let body=xml||first('[itemprop="articleBody"],[role="doc-body"],.article-body,.article__body,.article-body-content,.c-article-body');
+    // Humanities papers need not have IMRaD headings, and their title is often
+    // outside <article>. Require matching article identity and substantive
+    // structural paragraphs, while rejecting result cards and related papers.
+    if(!body){
+      const normalized=s=>s.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu,'');
+      const pageTitle=all('h1').filter(visible).some(h=>normalized(text(h))===normalized(candidates[0].title));
+      body=all('article').filter(visible).find(e=>{
+        const headings=all('h1,h2,h3',e).filter(visible);
+        const ownTitles=headings.filter(h=>h.tagName==='H1');
+        const matches=ownTitles.length?ownTitles.some(h=>normalized(text(h))===normalized(candidates[0].title)):pageTitle;
+        return matches&&headings.length>0&&
+          all('p',e).filter(visible).filter(p=>!p.closest('.abstract,.hlFld-Abstract,[role="doc-abstract"],nav,aside')).reduce((n,p)=>n+text(p).length,0)>=800;
+      });
+    }
+    if(body){
+      let sections=[],heading='正文',parts=[],inAbstract=false;
+      const flush=()=>{if(parts.length)sections.push({title:heading,text:parts.join('\n\n')});parts=[];};
+      // Structural paragraphs only; never scrape a result list, abstract panel,
+      // bibliography, sidebar or hidden trial text as the paper's body.
+      for(const e of all('h1,h2,h3,h4,p,table',body).filter(visible)){
+        if(e.closest('.references-box,.source-info,.para,.abstract,.hlFld-Abstract,[role="doc-abstract"],section[aria-label="Abstract"],section[aria-label="Similar content being viewed by others"],section[aria-label="Explore related subjects"],#Abs1-section,[data-test="inline-recommendations"],nav,aside'))continue;
+        if(e.closest('table')&&e.tagName!=='TABLE')continue;
+        const value=text(e);
+        if(/^H/.test(e.tagName)){
+          if(value===candidates[0].title)continue;
+          flush();heading=value||'正文';inAbstract=/^(?:abstract|summary|摘要)$/i.test(heading);
+          if(/^(?:references|bibliography|works cited|literature cited|notes|footnotes|参考文献|注释)$/i.test(heading))break;
+        }else if(value&&!inAbstract&&!/^(?:key\s*words?|关键词)\s*[:：]?$/i.test(value))parts.push(e.tagName==='TABLE'?e.innerText.trim():value);
+      }flush();
+      let remaining=500000;for(const s of sections){s.text=s.text.slice(0,Math.max(0,remaining));remaining-=s.text.length;}
+      candidates[0].sections=sections.filter(s=>s.text);candidates[0].body_truncated=remaining===0;
     }
   }
   if(candidates.length&&kind!=='article')kind='results';
+  // Ordinary site login links are not proof of a paywall. Require an explicit
+  // article restriction plus a current authentication/subscription statement.
+  const restriction=all('img[alt],[aria-label],h1,h2,[role="alert"]').filter(visible).find(e=>
+    /content unavailable|restricted access|access (?:is )?(?:denied|restricted)|full[ -]?text access (?:is )?restricted|全文访问受限|无全文访问权限/i.test(
+      [e.getAttribute('alt'),e.getAttribute('aria-label'),text(e)].join(' ')));
+  const needsSubscription=/this content is not available within|you (?:are not currently authenticated|do not have access)|access (?:to (?:this|the) (?:article|content) )?requires (?:a )?subscription|institution (?:does not have|has no) access|您的机构.*(?:未订阅|无权限)|请登录.*阅读全文/i.test(challengeText);
+  // Access panels identify a restriction more reliably than a normal login
+  // link. This is structural, not tied to a publisher hostname.
+  const accessPanel=all('[id*="accessDenial"],[class*="access-denial"],[class*="access-denied"]').filter(visible)
+    .some(e=>/log in|access through your institution|登录|机构访问/i.test(text(e))&&
+      /purchase options|subscribe|购买|订阅/i.test(text(e)));
+  const preview=all('p,[role="alert"]').filter(visible).some(e=>
+    /^this is a preview of subscription content[,.;]?\s*log in via an institution\s*to check access[.!]?$/i.test(text(e)));
+  const denied=kind!=='results'&&((restriction&&needsSubscription)||accessPanel);
+  if(denied||preview){
+    for(const row of candidates){delete row.sections;row.body_truncated=true;}
+    return {url,kind,candidates,links:preview?links():[],status:preview?'preview_only':'access_denied',access_state:'subscription_required',
+      message:preview?'网页仅提供订阅内容预览，尚未取得主体正文；可继续核验该页实际提供的 PDF 入口。':
+        '出版社页面明确显示全文访问受限，当前浏览器尚未获得该文献的全文授权。已取得题录或摘要，未取得正文；可寻找其他合法全文版本或选择可读文献。'};
+  }
   const loading=!!first('[aria-busy="true"],.loading-mask,mat-progress-bar');
   // An empty shell is not a zero-hit search. Require an explicit visible notice.
   const noResults=!loading&&!candidates.length&&kind!=='article'&&!!all('main,[role="main"],.no-results,.no-records').filter(visible)
-    .find(e=>/(?:^|[\n.!?])\s*(?:No (?:results|records)(?: (?:were )?found)?|Your search (?:did not return|returned no) (?:any )?(?:results|records))\s*[.!?]?(?:\s|$)|未检索到相关(?:文献|结果)|没有找到相关结果/i.test(e.innerText||''));
+    .find(e=>/(?:^|[\n.!?])\s*(?:No (?:results|records)(?: (?:were )?found)?|Your search (?:did not return|returned no|did not match) (?:any )?(?:results|records|articles))\s*[.!?]?(?:\s|$)|未检索到相关(?:文献|结果)|没有找到相关结果/i.test(e.innerText||''));
   if(noResults)kind='results';
-  return {url,kind,query:currentQuery,query_matches:payload.query&&currentQuery?matchesQuery(currentQuery,payload.query):null,page:currentPage,search_ready:!!first('#txt_search,#composeQuerySmartSearch,[data-ta="search-criteria-input"]'),candidates:candidates.slice(0,100),has_next,links:links(),loading,no_results:noResults,
+  return {url,kind,query:currentQuery,query_matches:payload.query&&currentQuery?matchesQuery(currentQuery,payload.query):null,page:currentPage,search_ready:!!generic||!!first('#txt_search,#composeQuerySmartSearch,[data-ta="search-criteria-input"]'),candidates:candidates.slice(0,100),has_next,links:links(),reader_menu:!!readerMenu,loading,no_results:noResults,
     message:noResults?'网站明确返回无匹配结果。':kind==='navigation'?'页面已打开，但未识别为文献详情；可沿页面链接继续打开具体记录。':undefined};
 }
 if(typeof module!=='undefined')module.exports={researchPage};

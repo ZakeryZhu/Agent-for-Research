@@ -42,14 +42,16 @@ def test_sigkill_worker_preserves_committed_vectors_and_resumes_missing(tmp_path
     rt=runtime(tmp_path,monkeypatch);rec,chunks=attached(rt,tmp_path)
     rt.registry.lifecycle('original','active');rt.registry.lifecycle('original','closing')
     script=tmp_path/'worker.py';script.write_text(CHILD)
-    env=dict(os.environ);env['PYTHONPATH']=str(Path(__file__).resolve().parents[1]/'backend/src')
+    env=dict(os.environ)
+    env['PYTHONPATH']=os.pathsep.join(filter(None,[str(Path(__file__).resolve().parents[1]/'backend/src'),env.get('PYTHONPATH')]))
     log=(tmp_path/'worker.log').open('w')
     p=subprocess.Popen([sys.executable,str(script),'kill',str(tmp_path)],env=env,stdout=log,stderr=log)
     try:
         deadline=time.monotonic()+45
         while not (tmp_path/'blocked').exists() and p.poll() is None and time.monotonic()<deadline:time.sleep(.1)
         assert (tmp_path/'blocked').exists(),(tmp_path/'worker.log').read_text()
-        p.kill();p.wait(10);assert p.returncode<0
+        # POSIX reports a negative signal; Windows TerminateProcess returns 1.
+        p.kill();p.wait(10);assert p.returncode!=0
     finally:
         if p.poll() is None:p.kill();p.wait(10)
         log.close()

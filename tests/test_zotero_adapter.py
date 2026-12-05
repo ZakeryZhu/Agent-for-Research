@@ -260,7 +260,7 @@ def test_new_api_auth_stream_idempotency_reconnect_and_isolated_paths(tmp_path,m
         rt.settings.save(p)
         rt.registry.authorize([{'library_id':1}],True)
         rt.store=service.store
-        rt.service=lambda roles,scope:service
+        rt.service=lambda roles,scope,**kwargs:service
         rt.facade.store=rt.store;rt.chat=PluginWorkspace(rt)
         runtimes.append(rt);services.append(service);return rt
     app=create_app('test-pairing',factory);headers={'Authorization':'Bearer test-pairing'}
