@@ -1,0 +1,52 @@
+name: Browser search on macOS and Windows
+on:
+  push:
+    branches: [fix/search-entry-support]
+  pull_request:
+    paths:
+      - 'browser-extension/**'
+      - 'backend/src/zotero_research/online_routing.py'
+      - 'scripts/browser*'
+      - 'tests/test_online_routing.py'
+      - '.github/workflows/browser-search.yml'
+permissions:
+  contents: read
+jobs:
+  browser-search:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Install test dependencies
+        run: |
+          npm install --prefix work/test-deps --no-audit --no-fund linkedom@0.18.12
+          python -m pip install pytest==9.0.2 httpx==0.28.1
+      - name: Search entry and publisher regression tests
+        run: |
+          node scripts/browser_search_entry_checks.cjs work/test-deps/node_modules/linkedom
+          node scripts/browser_generic_publisher_checks.cjs work/test-deps/node_modules/linkedom
+          node scripts/browser_adapter_checks.cjs work/test-deps/node_modules/linkedom
+          node scripts/browser_publisher_checks.cjs work/test-deps/node_modules/linkedom
+          node scripts/browser_wos_regression_checks.cjs
+      - name: Chrome and Edge bridge regression tests
+        run: |
+          node scripts/browser_background_checks.cjs Chrome
+          node scripts/browser_background_checks.cjs Edge
+          node scripts/browser_lifecycle_checks.cjs
+          node scripts/browser_finish_checks.cjs
+      - name: Requested website routing
+        env:
+          PYTHONPATH: backend/src
+        run: python -m pytest tests/test_online_routing.py tests/test_web_search.py tests/test_browser_extension_export.py --import-mode=prepend
+      - name: Build the Windows native host
+        if: runner.os == 'Windows'
+        run: python scripts/build_browser.py
