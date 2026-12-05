@@ -29,7 +29,7 @@ jobs:
       - name: Install test dependencies
         run: |
           npm install --prefix work/test-deps --no-audit --no-fund linkedom@0.18.12
-          python -m pip install pytest==9.0.2 httpx==0.28.1
+          python -m pip install "./backend[test]"
       - name: Search entry and publisher regression tests
         run: |
           node scripts/browser_search_entry_checks.cjs work/test-deps/node_modules/linkedom
