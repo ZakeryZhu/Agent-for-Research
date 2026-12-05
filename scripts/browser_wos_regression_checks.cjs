@@ -114,6 +114,7 @@ async function transportChecks(){
   assert.equal((await ctx.settle(command('search',{query:'rhetoric'}),'previous',true)).query,'rhetoric (Topic)');
   // Loading an exact URL must not accept a previous record or a navigation shell.
   const target=origin+'/wos/woscc/summary/new-search/relevance/1';
+  tabs.set(99,{id:99,windowId:7,url:target,status:'complete'});
   n=0;handler=()=>++n<=5?result():n<=10?shell(target):result('translation',target);
   assert.equal((await ctx.settle(command('open',{url:target}),'',false,99)).url,target);assert.ok(n>=13);
   // Result URLs use the companion tab for lazy rows and retain the search tab.

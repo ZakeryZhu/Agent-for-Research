@@ -124,6 +124,59 @@ async function wait(fn){for(let i=0;i<300;i++){if(fn())return;await new Promise(
   assert.equal(viewerExpansions,1);
   assert.equal(messages.find(m=>m.id==='publisher-reader').result.links[0].text,'PDF • 305.1 KB');
  chrome.scripting.executeScript=injectBeforeShell;
+ // HUST/Scopus can expose usable-looking navigation links before their record.
+ let libraryShells=0,indexShells=0;
+ chrome.scripting.executeScript=async input=>{
+   const url=map.get(input.target.tabId)?.url||'';
+   if(input.target.tabId===202&&input.args[0]==='snapshot'&&/lib.hust.edu.cn|scopus.com/.test(url)){
+     const count=url.includes('scopus.com')?++indexShells:++libraryShells;
+     return [{result:{url,kind:count<=5?'navigation':'article',
+       links:[{text:'消息',url:'https://lib.hust.edu.cn/user/publicmessage'}],
+       search_ready:true,candidates:count<=5?[]:[{title:'Verified library record',url}]}}];
+   }
+   return injectBeforeShell(input);
+ };
+ command({id:'library-record',tab_id:201,action:'open',url:'https://lib.hust.edu.cn/asset/detail/0/123'});
+ await wait(()=>messages.some(m=>m.id==='library-record'));
+ assert.equal(messages.find(m=>m.id==='library-record').result.kind,'article');assert.ok(libraryShells>5);
+ command({id:'index-record',tab_id:201,action:'open',url:'https://www.scopus.com/pages/publications/123'});
+ await wait(()=>messages.some(m=>m.id==='index-record'));
+ assert.equal(messages.find(m=>m.id==='index-record').result.kind,'article');assert.ok(indexShells>5);
+ // A delayed DOI redirect must not reuse the preceding article, and a real
+ // PDF viewer must hand its committed URL to the PDF byte reader, not DOM code.
+ const pdfURL='https://publisher.example/original.pdf';
+ const previousUpdate=chrome.tabs.update,previousGet=chrome.tabs.get;
+ let redirectReads=0,pdfInjections=0;
+ chrome.tabs.update=async(id,args)=>{
+   if(args.url==='https://doi.org/10.1234/actual'){
+     map.get(id).pendingUrl=args.url;map.get(id).status='loading';return map.get(id);
+   }
+   return previousUpdate(id,args);
+ };
+ chrome.tabs.get=async id=>{
+   const tab=await previousGet(id);
+   if(id===202&&tab.pendingUrl==='https://doi.org/10.1234/actual'&&++redirectReads>=5){
+     tab.url=pdfURL;tab.status='complete';delete tab.pendingUrl;
+   }
+   return tab;
+ };
+ const beforePDF=chrome.scripting.executeScript;
+ chrome.scripting.executeScript=async input=>{
+   if(map.get(input.target.tabId)?.url===pdfURL){pdfInjections++;throw Error('Cannot inject PDF viewer');}
+   return beforePDF(input);
+ };
+ command({id:'doi-pdf',tab_id:201,action:'open',url:'https://doi.org/10.1234/actual',expected_reading:true});
+ await wait(()=>messages.some(m=>m.id==='doi-pdf'));
+ assert.equal(messages.find(m=>m.id==='doi-pdf').result.links[0].url,pdfURL);
+ assert.ok(redirectReads>=5);assert.equal(pdfInjections,0);
+ Object.assign(context,{setInterval,clearInterval,AbortController,crypto:{randomUUID:()=> 'pdf-ticket'},
+   fetch:async url=>{assert.equal(url,pdfURL);let delivered=false;return {ok:true,url,
+     headers:{get:()=>null},body:{getReader:()=>({read:async()=>delivered?{done:true}:
+       (delivered=true,{done:false,value:Uint8Array.from(Buffer.from('%PDF-test'))})})}};}});
+ command({id:'pdf-direct',tab_id:201,action:'read_pdf',url:pdfURL,from_url:pdfURL});
+ await wait(()=>messages.some(m=>m.id==='pdf-direct'));
+ assert.equal(messages.find(m=>m.id==='pdf-direct').result.status,'pdf_ready',JSON.stringify(messages.find(m=>m.id==='pdf-direct')));assert.equal(pdfInjections,0);
+ chrome.tabs.update=previousUpdate;chrome.tabs.get=previousGet;chrome.scripting.executeScript=injectBeforeShell;
  await request({type:'disconnect',tab:33});
  await request({type:'disconnect',tab:21});assert.equal((await request({type:'status'})).tabs.length,0);
  console.log('PASS: native handshake, browser-authorized search, separate reading tab, pagination preserved, private URL rejected, cancel/late result, closed tab, WoS lazy rows, disconnect');

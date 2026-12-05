@@ -3,7 +3,7 @@ import base64
 import re
 
 
-def read_browser_pdf(binding, url, title, check, *, request=None, from_url=None):
+def read_browser_pdf(binding, url, title, check, *, request=None, from_url=None, alternate_titles=()):
     args = {'url':url, **({'from_url':from_url} if from_url else {})}
     result = request('read_pdf', **args) if request else binding.request('read_pdf', check, **args)
     if result.get('error') or result.get('status') != 'pdf_ready':
@@ -55,6 +55,7 @@ def read_browser_pdf(binding, url, title, check, *, request=None, from_url=None)
         finally: doc.close()
     normal = lambda s: re.sub(r'[^\w\u3400-\u9fff]', '', s).casefold()
     first = normal(''.join(s['text'] for s in sections[:3]))
-    if len(normal(title)) < 8 or normal(title) not in first:
+    titles = [title, *alternate_titles]
+    if not any(len(normal(t)) >= 8 and normal(t) in first for t in titles):
         raise ValueError('PDF 的前页未核对到目标题名，未将该文件算作这篇文献的正文。')
     return sections, truncated or page_count > 200

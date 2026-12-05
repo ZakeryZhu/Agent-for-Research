@@ -1,7 +1,7 @@
 'use strict';
 importScripts('adapter.js');
 const HOST='org.zoteroresearchagent.browser';
-const BUILD='20261205.search15';
+const BUILD='20261206.fulltext1';
 const ACCESS={origins:['https://*/*']},RECONNECT='browser-reconnect';
 let port=null,connected=false,error='',enabled=false,epoch=0,retryTimer=null,retryDelay=1000,stateTimer=null;
 let busy=new Set(),cancelled=new Set(),readingTabs=new Map(),lastTab=new Map(),openingTabs=new Map();
@@ -23,7 +23,7 @@ async function pdfCommand(c){
     return {data:btoa(binary)};
   }
   const url=validURL(c.url).href;if(!await permitted(url))throw Error('此 PDF 网站未授权');
-  if(c.from_url){
+  if(c.from_url&&c.from_url!==url){
     const parent=await openReading({...c,action:'open',url:c.from_url,from_url:undefined,expected_body:false});
     if(parent.status==='needs_user')return {...parent,retry_action:true};
     if(parent.status==='access_denied')return parent;
@@ -210,11 +210,14 @@ function documentReady(p){return !!(p.candidates?.length||p.links?.some(l=>
   !/^(?:privacy(?: policy)?|terms(?: of (?:service|use))?|recaptcha|隐私政策|使用条款)$/i.test(String(l.text||'').trim()))||
   p.search_ready||p.no_results||p.status==='access_denied');}
 function signature(p){return pageIdentity(p)+'|'+p.kind+'|'+!!p.no_results+'|'+p.candidates?.map(x=>x.url+'|'+x.title+'|'+(x.sections||[]).reduce((n,s)=>n+s.text.length,0)).join('\n');}
-const hasReadingLink=p=>p.links?.some(l=>/^(?:PDF(?:\s*[•·]\s*\d[\d.,]*\s*[KMGT]?B)?|download\s*(?:the\s*)?PDF|view\s*PDF|full[ -]?(?:text|article)|HTML\s*阅读|全文阅读)/i.test(String(l.text||'').trim()));
+const hasReadingLink=p=>p.links?.some(l=>/^(?:PDF(?:\s*[•·]\s*\d[\d.,]*\s*[KMGT]?B)?|download\s*(?:the\s*)?PDF|view\s*PDF|full[ -]?(?:text|article)|HTML\s*阅读|全文阅读|电子馆藏：|DOI$)/i.test(String(l.text||'').trim()));
 const normalizeQuery=q=>String(q||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
 async function settle(c,before='',changed=false,target=c.tab_id){
   let last=null,stable=0;const expandedMenus=new Set();
-  const expectedArticle=c.action==='open'&&/\/wos\/[^/]+\/full-record\/|\/kcms2?\//i.test(new URL(c.url).pathname);
+  const requested=new URL(c.url||(await chrome.tabs.get(target)).url);
+  const expectedArticle=c.action==='open'&&(/\/wos\/[^/]+\/full-record\/|\/kcms2?\//i.test(requested.pathname)||
+    requested.hostname==='lib.hust.edu.cn'&&/^\/asset\/detail\//.test(requested.pathname)||
+    /(^|\.)scopus\.com$/.test(requested.hostname)&&/^\/pages\/publications\//.test(requested.pathname));
   const searchHome=/\/wos\/[^/]+\/(?:smart|basic)-search\/?$|\/kns8s\/search\/?$/i;
   const expectedSearchHome=['entry','open'].includes(c.action)&&searchHome.test(new URL(c.url).pathname);
   const expectedResults=c.action==='search'||c.action==='next'||
@@ -225,6 +228,13 @@ async function settle(c,before='',changed=false,target=c.tab_id){
     // A background request/ancillary resource may keep the browser's tab busy
     // after the site's result records are ready. Inspect the actual document.
     try{
+      const tab=await chrome.tabs.get(target);
+      if(c.navigation_from&&tab.url===c.navigation_from)continue;
+      // A DOI or institutional resolver may land directly in Chromium's PDF
+      // viewer, whose document cannot be read with ordinary DOM extraction.
+      // Return the browser's committed public destination for the PDF transport.
+      if(tab.url&&/\.pdf$/i.test(validURL(tab.url).pathname)&&tab.status!=='loading')
+        return {url:tab.url,kind:'navigation',candidates:[],links:[{url:tab.url,text:'PDF'}]};
       const result=await page(target,'snapshot',c.action==='search'?{query:c.query}:{},c);
       if(result.status==='needs_user')return result;
       if(c.action==='open'&&result.kind==='navigation'&&result.reader_menu&&!hasReadingLink(result)&&!expandedMenus.has(result.url)){
@@ -242,13 +252,14 @@ async function settle(c,before='',changed=false,target=c.tab_id){
       // A reused companion tab may still expose the preceding document while
       // navigating. Only accept the requested route, with real loaded content.
       const checkTarget=c.action==='open'&&(expectedResults||expectedArticle)&&/(^|\.)webofscience\.com$/.test(new URL(c.url).hostname);
-      const targetReady=!checkTarget||(result.url&&new URL(result.url).origin===new URL(c.url).origin&&
-        new URL(result.url).pathname.replace(/\/$/,'')===new URL(c.url).pathname.replace(/\/$/,''));
+      const targetReady=(!c.navigation_from||result.url!==c.navigation_from)&&(!checkTarget||(result.url&&new URL(result.url).origin===new URL(c.url).origin&&
+        new URL(result.url).pathname.replace(/\/$/,'')===new URL(c.url).pathname.replace(/\/$/,'')));
       const bodyReady=!c.expected_body||result.candidates?.some(x=>x.sections?.length)||['access_denied','preview_only'].includes(result.status);
       const readingReady=!c.expected_reading||contentReady||hasReadingLink(result)||result.status==='access_denied';
       if(documentReady(result)&&(!result.loading||contentReady)&&bodyReady&&readingReady&&queryMatches&&homeReady&&resultsReady&&targetReady&&(!expectedArticle||result.kind==='article')&&(!changed||sig!==before)&&stable>=2)return result;
     }catch(e){if(n>95)throw e;}
   }
+  if(c.navigation_from&&(!last||last.url===c.navigation_from))throw Error('全文入口尚未完成跳转，未把原来的题录页当作正文页面');
   if(expectedResults||changed)throw Error('检索结果尚未载入完成或仍显示旧检索；未将页面外壳当作空结果，请稍后重试');
   if(expectedArticle)throw Error('文献详情尚未载入完成，请稍后重试；未把页面外壳计为已读文献');
   if(expectedSearchHome)throw Error('检索首页尚未载入完成，请稍后重试');
@@ -302,7 +313,7 @@ async function prepareSearch(c){
   throw Error('尚未到达可用的检索页，请先在网站中打开检索页面');
 }
 async function openReading(c){
-  let result;
+  let result,navigationFrom;
       const target=validURL(c.url).href;
       if(!await permitted(target)){
         result={error:'浏览器的网站访问授权已被撤销，请重新授权连接浏览器。'};
@@ -315,10 +326,11 @@ async function openReading(c){
         const start=c.from_url?validURL(c.from_url).href:target;
         if(!await permitted(start))throw Error('全文入口所在网页未授权');
         if(!read){read=(await chrome.tabs.create({url:start,active:false})).id;readingTabs.set(c.tab_id,read);}
-        else if((await chrome.tabs.get(read)).url!==start){checkCommand(c);await chrome.tabs.update(read,{url:start});}
+        else if((await chrome.tabs.get(read)).url!==start){navigationFrom=(await chrome.tabs.get(read)).url;checkCommand(c);await chrome.tabs.update(read,{url:start});}
         lastTab.set(c.tab_id,read);
         if(c.from_url){
-          const parent=await settle({...c,url:start,expected_body:false},'',false,read);
+          const parent=await settle({...c,url:start,expected_body:false,navigation_from:navigationFrom},'',false,read);
+          navigationFrom=parent.url;
           if(parent.status==='needs_user')return {...parent,retry_action:true};
           if(parent.status==='access_denied')return parent;
           const prior=new Set((await chrome.tabs.query({})).map(t=>t.id));
@@ -339,7 +351,7 @@ async function openReading(c){
           }
         }
         await revealResearchTab(read,target,c);
-        lastTab.set(c.tab_id,read);result=await collectResults(c,await settle(c,'',false,read),read);
+        lastTab.set(c.tab_id,read);result=await collectResults(c,await settle({...c,navigation_from:navigationFrom},'',false,read),read);
       }
 
   return result;

@@ -112,6 +112,9 @@ class BrowserPaperReader(OnlinePaperReader):
                 for key in ('authors', 'year', 'venue', 'doi'):
                     if row.get(key) and not existing.get(key):
                         existing[key] = row[key]
+            if entry.get('alternate_titles'):
+                existing['alternate_titles'] = list(dict.fromkeys([*existing.get('alternate_titles', []),
+                    *[str(t)[:500] for t in entry['alternate_titles'][:5] if str(t).strip()]]))[:10]
             if entry.get('abstract'):
                 existing['abstract'] = str(entry['abstract'])[:20000]
                 existing['abstract_truncated'] = len(str(entry['abstract'])) > 20000
@@ -248,7 +251,7 @@ class BrowserPaperReader(OnlinePaperReader):
                 self._remember_access(source, result)
             return result
         sections, truncated = read_browser_pdf(self.binding, link['url'], paper['title'], self.check,
-            request=request, from_url=link.get('from_url'))
+            request=request, from_url=link.get('from_url'), alternate_titles=paper.get('alternate_titles', ()))
         paper.update(sections=sections, body_truncated=truncated, read_url=link['url'])
         paper.pop('browser_access_status', None)
         self.pages.pop(source, None)

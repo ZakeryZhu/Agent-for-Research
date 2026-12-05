@@ -82,6 +82,41 @@ const result = '<article><h3><a href="https://publisher.example/article/one">Tra
   library.document.querySelector('.search-term').remove();
   assert.equal((await library.run('snapshot')).no_results, false);
 
+  const libraryRecord = fixture('<div class="article-summary"><h1>Translation and society</h1><em>Traducción y sociedad</em></div>' +
+    '<div class="article-detail"><p class="author"><strong>作者：</strong><a>Marina Gil Aranda</a></p>' +
+    '<p class="organ"><a>University affiliation</a></p><p><a href="https://lib.hust.edu.cn/asset/journal/0/12">《Cedille》</a></p>' +
+    '<p class="from">2026年第29期</p><p class="abstrack">摘要：This is only the abstract.</p></div>' +
+    '<a href="https://lib.hust.edu.cn/down?id=123&key=rotating-signature" target="_blank">Scopus期刊</a>',
+    'https://lib.hust.edu.cn/asset/detail/0/123');
+  const record = await libraryRecord.run('snapshot');
+  assert.equal(record.kind, 'article');
+  assert.equal(record.candidates[0].abstract, 'This is only the abstract.');
+  assert.equal(record.candidates[0].authors.join(), 'Marina Gil Aranda');
+  assert.equal(record.candidates[0].alternate_titles.join(), 'Traducción y sociedad');
+  assert.equal(record.candidates[0].venue, 'Cedille');
+  assert.ok(!record.candidates[0].sections, 'library abstract must never become full text');
+  const resolver = record.links.find(l => l.text.startsWith('电子馆藏：'));
+  assert.equal(resolver.url, 'https://lib.hust.edu.cn/down?id=123');
+  assert.ok(!JSON.stringify(record).includes('rotating-signature'));
+  let resolved = 0;
+  const resolverAnchor = libraryRecord.document.querySelector('a[target]');
+  resolverAnchor.setAttribute('href', 'https://lib.hust.edu.cn/down?id=123&key=new-signature');
+  resolverAnchor.click = () => {assert.equal(resolverAnchor.getAttribute('target'), '_self'); resolved++;};
+  await libraryRecord.run('follow_link', {url:resolver.url});
+  assert.equal(resolved, 1, 'click the current signed link using its stable public identity');
+
+  const indexRecord = fixture('<main><article><h2 data-testid="publication-titles">Translation and society</h2>' +
+    '<h2 data-testid="publication-titles">[Traducción y sociedad]</h2><span data-testid="publication-year">2026</span>' +
+    '<span data-testid="publication-doi">DOI: 10.25145/j.cedille.2026.29.12</span></article></main>',
+    'https://www.scopus.com/pages/publications/123');
+  const index = await indexRecord.run('snapshot');
+  assert.equal(index.kind, 'article');
+  assert.equal(index.candidates[0].doi, '10.25145/j.cedille.2026.29.12');
+  assert.ok(!index.candidates[0].sections, 'Scopus Preview is bibliographic metadata');
+  const doi = index.links.find(l => l.text === 'DOI').url;
+  assert.equal((await indexRecord.run('follow_link', {url:doi})).navigate, doi);
+  assert.ok((await indexRecord.run('follow_link', {url:'https://doi.org/10.9999/guessed'})).error);
+
   for (const html of [
     '<form><input type="email"><input name="q"><button>Search</button></form>',
     '<div><input placeholder="Search papers"><input type="email"><button>Search</button></div>',

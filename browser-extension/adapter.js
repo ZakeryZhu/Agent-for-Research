@@ -37,11 +37,27 @@ async function researchPage(action, payload={}) {
         if(u.searchParams.get('DestURL'))return publicLink(u.searchParams.get('DestURL'));
         return '';
       }
+      // Keep signed library resolver values inside the page. The stable record
+      // ID is enough to re-find and click its current, freshly rendered link.
+      if(u.hostname==='lib.hust.edu.cn'&&u.pathname==='/down'&&/^\d+$/.test(u.searchParams.get('id')||''))u.searchParams.delete('key');
       if(Array.from(u.searchParams.keys()).some(k=>/^(?:token|access_token|session|sid|srcappsid|hmac|authorization)$/i.test(k)))return '';
       u.searchParams.delete('captchaId');return u.protocol==='https:'?u.href:'';
     }catch(_){return '';}
   };
-  const links=()=>[...all('a[href]').filter(visible).map(a=>({url:publicLink(a.href),text:text(a).slice(0,180)})),
+  const recordDOI=()=>{
+    const declared=(meta('citation_title')||meta('dc.Title'))?
+      meta('citation_doi')||meta('publication_doi')||meta('dc.Identifier').replace(/^doi:/i,''):'';
+    const value=declared||
+      (/(^|\.)scopus\.com$/.test(host)&&first('[data-testid="publication-titles"]')?text(first('[data-testid="publication-doi"]')).replace(/^DOI:\s*/i,''):'');
+    return /^10\.\d{4,9}\/[^\s]+$/i.test(value)?value:'';
+  };
+  const doiURL=()=>recordDOI()?'https://doi.org/'+recordDOI():'';
+  const libraryReading=a=>{
+    try{const u=new URL(a.href);return host==='lib.hust.edu.cn'&&/^\/asset\/detail\/\d+\/\d+$/.test(location.pathname)&&
+      u.hostname===host&&u.pathname==='/down'&&u.searchParams.get('id')===location.pathname.split('/').at(-1);}catch(_){return false;}
+  };
+  const links=()=>[...all('a[href]').filter(visible).map(a=>({url:publicLink(a.href),text:(libraryReading(a)?'电子馆藏：':'')+text(a).slice(0,160)})),
+    ...(doiURL()?[{url:doiURL(),text:'DOI'}]:[]),
     ...(meta('citation_title')&&meta('citation_pdf_url')?[{url:publicLink(meta('citation_pdf_url')),text:'PDF'}]:[])]
     .filter(a=>a.url.startsWith('https:')&&a.text&&!/注销|退出登录|退出登入|登出|删除|购物车|购买|支付|sign out|log ?out|purchase|checkout/i.test(a.text))
     .filter((a,i,ar)=>ar.findIndex(b=>b.url===a.url)===i).slice(0,300);
@@ -154,7 +170,8 @@ async function researchPage(action, payload={}) {
     if(!link){
       // Scholarly metadata can declare a PDF without a visible anchor. Recheck
       // this exact current-page declaration; never navigate a guessed URL.
-      if(meta('citation_title')&&publicLink(meta('citation_pdf_url'))===payload.url)
+      if((meta('citation_title')&&publicLink(meta('citation_pdf_url'))===payload.url)||
+          (doiURL()&&doiURL()===payload.url))
         return {navigate:payload.url,url};
       return {error:'当前页面未找到此前记录的全文入口；请刷新来源链接后继续。',url};
     }
@@ -324,6 +341,26 @@ async function researchPage(action, payload={}) {
         venue:(text(source?.querySelector('.source-title-display a'))||text(journal?.querySelector('.source-title-link'))).replace(/arrow_drop_down/g,'').trim(),
         doi:(journalText.match(/\b10\.\d{4,9}\/[^\s]+/i)||[])[0]||'',
         abstract:text(first('[data-ta="FullRTa-abstract-basic"]'))}];
+      kind='article';has_next=false;
+    }
+  }
+  if(hust&&/^\/asset\/detail\/\d+\/\d+$/.test(location.pathname)){
+    const h=first('.article-summary h1');
+    if(h){
+      const info=first('.article-detail');
+      candidates=[{title:text(h),url,authors:all('.author a',info||document).filter(visible).map(text),
+        alternate_titles:[text(first('.article-summary em'))].filter(Boolean),
+        year:year(text(first('.article-detail .from'))),
+        venue:text(first('.article-detail a[href*="/asset/journal/"]')).replace(/^[《〈]|[》〉]$/g,''),
+        abstract:text(first('.article-detail .abstrack')).replace(/^摘要\s*[:：]\s*/,'')}];
+      kind='article';has_next=false;
+    }
+  }
+  if(/(^|\.)scopus\.com$/.test(host)&&/^\/pages\/publications\/\d+/.test(location.pathname)){
+    const titles=all('[data-testid="publication-titles"]').filter(visible).map(text);
+    if(titles.length){
+      candidates=[{title:titles[0],url,alternate_titles:titles.slice(1).map(t=>t.replace(/^\[|\]$/g,'')),
+        year:year(text(first('[data-testid="publication-year"]'))),doi:recordDOI()}];
       kind='article';has_next=false;
     }
   }

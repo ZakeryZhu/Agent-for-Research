@@ -422,3 +422,52 @@ def test_prior_access_denial_is_rechecked_after_login_without_repeated_requests(
     assert bool(second.get('passage')) is now_allowed
     if not now_allowed:
         assert first['status'] == 'Subscription is still required'
+
+
+@pytest.mark.parametrize('browser', ['Chrome', 'Edge'])
+def test_library_resolver_index_doi_and_pdf_keep_the_same_source(browser, monkeypatch):
+    record = 'https://lib.hust.edu.cn/asset/detail/0/123'
+    resolver = 'https://lib.hust.edu.cn/down?id=123'
+    index = 'https://www.scopus.com/pages/publications/456'
+    doi = '10.25145/j.cedille.2026.29.12'
+    pdf = 'https://riull.ull.es/paper.pdf'
+    row = candidate(title='Translation and society', url=record, alternate_titles=['Traducción y sociedad'])
+    binding = FakeBinding([
+        {'kind':'article', 'url':record, 'candidates':[row],
+         'links':[{'url':resolver, 'text':'电子馆藏：Scopus期刊'}]},
+        {'kind':'article', 'url':index, 'candidates':[row | {'url':index, 'doi':doi}],
+         'links':[{'url':'https://doi.org/'+doi, 'text':'DOI'}]},
+        {'kind':'navigation', 'url':pdf, 'links':[{'url':pdf, 'text':'PDF'}]},
+    ])
+    binding.browser = browser
+    reader = BrowserPaperReader(binding, lambda:None, Tokenizer())
+    reader.allowed_urls.add(record)
+    opened = reader.open_source(record)
+    assert opened['availability'] != 'article_body'
+    source = opened['candidates'][0]['source']; reader.exposed.add(source)
+    calls = []
+    def read_pdf(binding, url, title, check, **kwargs):
+        calls.append((url, kwargs['alternate_titles']))
+        return [{'title':'PDF 第 3 页', 'text':'Verified original introduction. '*40}], False
+    monkeypatch.setattr('zotero_research.browser_pdf.read_browser_pdf', read_pdf)
+    result = reader.read(source, section=1)
+    assert 'Verified original introduction.' in result['passage']['text']
+    assert calls == [(pdf, ['Traducción y sociedad'])]
+    assert [args.get('from_url') for action, args in binding.calls] == [None, record, index]
+    assert reader.papers[source]['doi'] == doi
+    assert len(reader.papers) == 1
+    reader.accept(result)
+    assert reader.task_reads[source] & {'body', 'ending', 'conclusion'}
+
+
+def test_pdf_identity_accepts_observed_original_title_but_rejects_unrelated_titles():
+    from pathlib import Path
+    from test_browser_pdf import PDFBinding
+    from zotero_research.browser_pdf import read_browser_pdf
+    data = (Path(__file__).parent/'mac_fixtures/native-table.pdf').read_bytes()
+    sections, truncated = read_browser_pdf(PDFBinding(data), 'https://example.com/paper.pdf',
+        'English catalogue translation', lambda:None, alternate_titles=['Mac 研究流程测试'])
+    assert sections and not truncated
+    with pytest.raises(ValueError, match='未核对到目标题名'):
+        read_browser_pdf(PDFBinding(data), 'https://example.com/paper.pdf',
+            'Wrong paper', lambda:None, alternate_titles=['Another unrelated title'])
