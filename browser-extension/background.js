@@ -1,7 +1,7 @@
 'use strict';
 importScripts('adapter.js');
 const HOST='org.zoteroresearchagent.browser';
-const BUILD='20261205.fulltext14';
+const BUILD='20261205.search15';
 const ACCESS={origins:['https://*/*']},RECONNECT='browser-reconnect';
 let port=null,connected=false,error='',enabled=false,epoch=0,retryTimer=null,retryDelay=1000,stateTimer=null;
 let busy=new Set(),cancelled=new Set(),readingTabs=new Map(),lastTab=new Map(),openingTabs=new Map();

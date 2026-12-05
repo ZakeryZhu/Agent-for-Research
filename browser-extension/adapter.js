@@ -65,25 +65,54 @@ async function researchPage(action, payload={}) {
     return {status:'needs_user',message:'请在原浏览器完成登录，Agent 不读取账号或密码。',url};
   const cnki=host==='cnki.net'||host.endsWith('.cnki.net');
   const wos=host==='webofscience.com'||host.endsWith('.webofscience.com');
-  // Site-independent search: only a visible, semantically labelled search form
-  // with its own submit control. Never submit login/contact/payment forms.
+  const hust=host==='lib.hust.edu.cn';
+  const searchLabel=/search|find|query|关键词|检\s*索|搜\s*索/i;
+  const controlLabel=e=>[text(e),e.getAttribute('aria-label'),e.getAttribute('title'),
+    e.tagName==='INPUT'?e.value:''].filter(Boolean).join(' ').trim();
+  const searchButton=e=>visible(e)&&searchLabel.test(controlLabel(e))&&
+    !/advanced|reset|clear|cancel|subscribe|高级|清空|取消|订阅/i.test(controlLabel(e));
+  const queryInput=e=>visible(e)&&!e.disabled&&!e.readOnly&&
+    ['text','search','txt'].includes(e.type||'text');
+  const labelledQuery=e=>e.type==='search'||e.getAttribute('role')==='searchbox'||
+    /^(?:q|query|keyword|search|searchTerm)$/i.test(e.name||'')||
+    searchLabel.test([e.getAttribute('placeholder'),e.getAttribute('aria-label'),
+      ...Array.from(e.labels||[]).map(text)].filter(Boolean).join(' '));
+  const searchButtons=root=>all('button,input[type="submit"],input[type="button"],[role="button"]',root).filter(searchButton);
+  // Submit through the site's own control, including JS-intercepted forms and
+  // bounded, labelled input/button groups. Multiple plausible controls are ambiguous.
   const genericSearch=()=>{
-    const forms=all('form').filter(visible).filter(f=>
-      !f.querySelector('input[type="password"]')&&
-      (f.getAttribute('role')==='search'||/search/i.test(f.getAttribute('action')||'')));
+    if(hust){
+      const input=first('.js-search-input input')||first('#txtKey');
+      const button=input?.closest('.js-search-input')?.querySelector('button')||first('#searchBtn');
+      if(input&&queryInput(input)&&button&&searchButton(button))return {input,button};
+    }
+    const forms=all('form').filter(visible).filter(f=>!f.querySelector('input[type="password"],input[type="email"],input[autocomplete^="cc-"]'));
     forms.sort((a,b)=>Number(!!b.closest('main,[role="main"]'))-Number(!!a.closest('main,[role="main"]')));
     for(const form of forms){
-      const input=all('input[type="search"],input[role="searchbox"],input[name="q"],input[name="query"]',form).find(visible);
-      const button=all('button[type="submit"],button:not([type]),input[type="submit"]',form).find(e=>visible(e)&&
-        /search|find|检索|搜索/i.test([text(e),e.getAttribute('aria-label'),e.value].join(' ')));
-      if(input&&button)return {form,input,button};
+      const inputs=all('input',form).filter(queryInput);
+      const labelled=inputs.filter(labelledQuery);
+      const input=labelled.length===1?labelled[0]:inputs.length===1&&
+        (form.getAttribute('role')==='search'||/search/i.test(form.getAttribute('action')||''))?inputs[0]:null;
+      const buttons=searchButtons(form);
+      if(input&&buttons.length===1)return {input,button:buttons[0]};
     }
-    return null;
+    const groups=[];
+    for(const input of all('input').filter(e=>queryInput(e)&&labelledQuery(e)&&!e.closest('form'))){
+      let root=input.parentElement;
+      for(let depth=0;root&&root!==document.body&&depth<4;depth++,root=root.parentElement){
+        if(root.querySelector('input[type="password"],input[type="email"],textarea,input[autocomplete^="cc-"]'))break;
+        if(all('input',root).filter(queryInput).length!==1)break;
+        const buttons=searchButtons(root);
+        if(buttons.length>1)break;
+        if(buttons.length===1){groups.push({input,button:buttons[0]});break;}
+      }
+    }
+    return groups.length===1?groups[0]:null;
   };
   const generic=!cnki&&!wos?genericSearch():null;
-  const resultRows=()=>all('article,[role="article"],li,[role="listitem"]').filter(row=>visible(row)&&
+  const resultRows=()=>all('article,[role="article"],li,[role="listitem"]'+(hust?',.search-result-list dl':'')).filter(row=>visible(row)&&
     !row.closest('nav,header,footer,aside,[role="navigation"],[role="banner"],[role="contentinfo"]')&&
-    all('h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]',row).filter(visible).length===1)
+    all('h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]'+(hust?',dt a.title[href*="/asset/detail/"]':''),row).filter(visible).length===1)
     .filter((row,index,rows)=>!rows.some(other=>other!==row&&row.contains(other)));
   const appliedGeneric=generic?.input.name?new URL(url).searchParams.get(generic.input.name):null;
   if(host==='access.clarivate.com'&&/登录|登入|sign in|log in/i.test(text(first('body'))))
@@ -150,7 +179,12 @@ async function researchPage(action, payload={}) {
   // the committed query and result count, independently of the editable box.
   const titleQuery=wos&&/\/wos\/[^/]+\/summary\//i.test(location.pathname)?
     document.title.match(/^(.+?)\s+[–—-]\s+[\d,.\s]+\s+[–—-]\s+Web of Science(?:\s.*)?$/i)?.[1]?.trim():null;
-  const currentQuery=breadcrumbQuery||titleQuery||appliedGeneric||null;
+  // Rendered headings are committed state. An editable input can still contain
+  // a query whose asynchronous results have not arrived.
+  const renderedQuery=all('h1,h2,[role="status"],.search-query,.search-term').filter(visible)
+    .map(e=>text(e).match(/^(?:search )?results for\s+["“]?(.+?)["”]?\s*$/i)?.[1]).find(Boolean);
+  const libraryQuery=hust?text(first('.search-term b')).match(/^["“]?任意字段=(.+?)["”]?$/)?.[1]:null;
+  const currentQuery=breadcrumbQuery||titleQuery||libraryQuery||renderedQuery||appliedGeneric||null;
   const normalizeQuery=q=>String(q||'').normalize('NFC').replace(/\s+/g,' ').trim().toLowerCase();
   const matchesQuery=(actual,requested)=>{
     const shown=normalizeQuery(actual),wanted=normalizeQuery(requested);
@@ -230,7 +264,7 @@ async function researchPage(action, payload={}) {
       if(firstPage&&currentQuery&&matchesQuery(currentQuery,payload.query)&&
         resultRows().length)
         return {reuse_results:true,url};
-      return submit(generic.input,generic.button);
+      return submit(generic.input,generic.button,true);
     }
     return {error:'当前网页没有可识别的站内检索框；尚未执行检索，不能据此判定没有可读全文。',url};
   }
@@ -244,13 +278,16 @@ async function researchPage(action, payload={}) {
   if(!cnki&&!wos&&generic&&currentQuery){
     for(const row of resultRows()){
       if(!visible(row))continue;
-      const a=all('h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]',row).find(visible);
+      const a=all('h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]'+(hust?',dt a.title[href*="/asset/detail/"]':''),row).find(visible);
       if(!a||!publicLink(a.href)||text(a).length<8)continue;
+      const authorRow=hust?all('dd',row).find(e=>visible(e)&&/^作者[：:]/.test(text(e))):null;
       const authors=all('[rel="author"],[itemprop="author"],.author a',row).filter(visible).map(text).filter(Boolean);
+      if(authorRow)authors.push(...all('span:first-of-type a',authorRow).filter(visible).map(text));
       const access=all('[role="img"],img[alt]',row).filter(visible).map(e=>e.getAttribute('aria-label')||e.getAttribute('alt')||'')
         .filter(t=>/access|开放|授权/i.test(t)).join(' ');
       candidates.push({title:text(a),url:publicLink(a.href),authors,doi:row.getAttribute('data-doi')||'',
-        year:year(text(row.querySelector('time,.publication-year,[itemprop="datePublished"]'))),
+        year:year(text(row.querySelector('time,.publication-year,[itemprop="datePublished"]'+(hust?',dd.from':'')))),
+        venue:hust?text(row.querySelector('dd.from a')):'',
         snippet:(access+' '+text(row)).trim().slice(0,1000)});
     }
     has_next=all('a[href],button').some(e=>visible(e)&&!e.disabled&&e.getAttribute('aria-disabled')!=='true'&&
@@ -368,8 +405,9 @@ async function researchPage(action, payload={}) {
   }
   const loading=!!first('[aria-busy="true"],.loading-mask,mat-progress-bar');
   // An empty shell is not a zero-hit search. Require an explicit visible notice.
-  const noResults=!loading&&!candidates.length&&kind!=='article'&&!!all('main,[role="main"],.no-results,.no-records').filter(visible)
-    .find(e=>/(?:^|[\n.!?])\s*(?:No (?:results|records)(?: (?:were )?found)?|Your search (?:did not return|returned no|did not match) (?:any )?(?:results|records|articles))\s*[.!?]?(?:\s|$)|未检索到相关(?:文献|结果)|没有找到相关结果/i.test(e.innerText||''));
+  const libraryEmpty=hust&&!!libraryQuery&&/^共\s*0\s*条/.test(text(first('#search-count')));
+  const noResults=!loading&&!candidates.length&&kind!=='article'&&(libraryEmpty||!!all('main,[role="main"],.no-results,.no-records').filter(visible)
+    .find(e=>/(?:^|[\n.!?])\s*(?:No (?:results|records)(?: (?:were )?found)?|Your search (?:did not return|returned no|did not match) (?:any )?(?:results|records|articles))\s*[.!?]?(?:\s|$)|未检索到相关(?:文献|结果)|没有找到相关结果/i.test(e.innerText||'')));
   if(noResults)kind='results';
   return {url,kind,query:currentQuery,query_matches:payload.query&&currentQuery?matchesQuery(currentQuery,payload.query):null,page:currentPage,search_ready:!!generic||!!first('#txt_search,#composeQuerySmartSearch,[data-ta="search-criteria-input"]'),candidates:candidates.slice(0,100),has_next,links:links(),reader_menu:!!readerMenu,loading,no_results:noResults,
     message:noResults?'网站明确返回无匹配结果。':kind==='navigation'?'页面已打开，但未识别为文献详情；可沿页面链接继续打开具体记录。':undefined};

@@ -191,3 +191,44 @@ def test_open_public_candidate_promotes_transport_after_verified_article(monkeyp
     reader.papers[source]={'source':source,'url':url,'title':'Actual paper'}
     reader._ingest({'kind':'article','candidates':[{'url':url,'title':'Actual paper','abstract':'Original abstract'}]},source)
     assert reader.papers[source]['transport']=='local_browser'
+
+
+@pytest.mark.parametrize('browser', ['Chrome', 'Edge'])
+@pytest.mark.parametrize('domain_type', ['web', 'research_paper'])
+def test_library_search_keeps_explicit_site_for_every_search_type(monkeypatch, browser, domain_type):
+    from thesis_research.tinyfish import OnlinePaperReader
+    bridge = BrowserBridge()
+    connected(bridge, browser, [(1, 'https://lib.hust.edu.cn/index.html#/resource', '华中科技大学图书馆')])
+    routes = BrowserRoutes(bridge, '通过华科图书馆找 translation and society')
+    reader = AutoOnlinePaperReader('key', routes, lambda: None, Tokenizer())
+    monkeypatch.setattr(OnlinePaperReader, 'search', lambda *a, **k: pytest.fail('specified library fell back to public search'))
+    calls = []
+    def request(action, **args):
+        calls.append((action, args))
+        return {'kind': 'results', 'candidates': [
+            {'title': 'Translation and society', 'url': 'https://lib.hust.edu.cn/asset/detail/0/123'}]}
+    monkeypatch.setattr(reader, '_request', request)
+    result = reader.search('translation and society', domain_type=domain_type)
+    assert calls == [('search', {'query': 'translation and society'})]
+    assert result['candidates'][0]['url'].startswith('https://lib.hust.edu.cn/')
+    with pytest.raises(ValueError, match='更换检索网站需要用户同意'):
+        reader.search('translation', ['webofscience.com'])
+    routes.close()
+
+
+def test_explicit_library_failure_and_disconnect_do_not_change_transport(monkeypatch):
+    from thesis_research.tinyfish import OnlinePaperReader
+    bridge = BrowserBridge()
+    question = '从 https://lib.hust.edu.cn/index.html#/resource 找文献'
+    monkeypatch.setattr(OnlinePaperReader, 'search', lambda *a, **k: pytest.fail('unexpected public search'))
+    reader = AutoOnlinePaperReader('key', BrowserRoutes(bridge, question), lambda: None, Tokenizer())
+    with pytest.raises(ValueError, match='尚未连接'):
+        reader.search('translation', domain_type='web')
+    connected(bridge, 'Chrome', [(1, 'https://lib.hust.edu.cn/index.html#/resource', 'Library')])
+    reader = AutoOnlinePaperReader('key', BrowserRoutes(bridge, question), lambda: None, Tokenizer())
+    def unavailable(*args, **kwargs):
+        raise ValueError('检索结果尚未载入完成')
+    monkeypatch.setattr(reader, '_request', unavailable)
+    with pytest.raises(ValueError, match='尚未载入'):
+        reader.search('translation')
+    reader.routes.close()

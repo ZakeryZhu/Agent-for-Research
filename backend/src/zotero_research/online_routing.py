@@ -24,9 +24,10 @@ def site_domain(url):
 
 def requested_domains(question):
     found = []
-    for pattern, domain in ((r'知网|\bCNKI\b', 'cnki.net'),
-                            (r'\bWoS\b|Web\s+of\s+Science', 'webofscience.com'),
+    for pattern, domain in ((r'知网|(?<![a-z])CNKI(?![a-z])', 'cnki.net'),
+                            (r'(?<![a-z])WoS(?![a-z])|Web\s+of\s+Science', 'webofscience.com'),
                             (r'(?<![a-z])(?:Taylor|Tylor)\s*(?:&|and)?\s*Francis(?![a-z])|(?<![a-z])tandfonline(?![a-z])', 'tandfonline.com'),
+                            (r'(?:华中科技大学|华科)图书馆', 'lib.hust.edu.cn'),
                             (r'维基百科|\bWikipedia\b', 'wikipedia.org')):
         for match in re.finditer(pattern, question, re.I):
             if re.search(r'(?:不要|不用|不在|无需)(?:在|去)?\s*$', question[max(0, match.start()-6):match.start()]):
@@ -174,14 +175,18 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                        **({'domain_type': domain_type} if domain_type else {})})
 
     def _use_browser(self, domain, domain_type='research_paper'):
-        return domain in SITES or (domain_type != 'web' and domain not in PUBLIC_SITES and
-            (bool(self.routes.matches(domain)) or domain in self.routes.requested and bool(self.routes.sessions)))
+        return domain in SITES or (domain not in PUBLIC_SITES and
+            (domain in self.routes.requested or
+             domain_type != 'web' and bool(self.routes.matches(domain))))
 
     def search(self, query, domains=(), page=1, domain_type=''):
         self.check()
         if domain_type not in ('', 'web', 'research_paper'):
             raise ValueError('domain_type 只能为 web 或 research_paper。')
         domains = list(dict.fromkeys(site_domain('https://' + d) for d in search_domains(domains))) or self.routes.requested
+        if self.routes.requested and any(d not in self.routes.requested for d in domains):
+            raise ValueError('本轮指定的检索网站为 '+ '、'.join(self.routes.requested) +
+                             '。请在指定网站检索；更换检索网站需要用户同意。')
         if len(domains) > 1 and any(self._use_browser(d, domain_type) for d in domains):
             raise ValueError('请对指定网站分别调用检索，每次 domains 传一个网站；各站返回独立的 next_page。')
         domain = domains[0] if len(domains) == 1 else None
@@ -215,6 +220,9 @@ class AutoOnlinePaperReader(BrowserPaperReader):
             # Publisher links reached from WoS must use the same browser/profile,
             # even when another connected browser also has that publisher open.
             self._browser(site_domain(paper['url']), paper['url'])
+            return BrowserPaperReader.open_source(self, url, source, location, link_page)
+        if domain in self.routes.requested and domain not in PUBLIC_SITES:
+            self._browser(domain, url)
             return BrowserPaperReader.open_source(self, url, source, location, link_page)
         if paper.get('source_kind') == 'webpage' or domain in PUBLIC_SITES:
             self._cloud([domain])
