@@ -91,13 +91,13 @@ def main():
         opener = build_opener(ProxyHandler({})); endpoint = None
         namespace = 'release-portable-check'
 
-        def call(path, method='GET', body=None, auth=True):
+        def call(path, method='GET', body=None, auth=True, timeout=10):
             headers = {'Content-Type': 'application/json'}
             if auth:
                 headers['Authorization'] = 'Bearer '+json.loads((data/'pairing.json').read_text(encoding='utf-8'))['token']
             request = Request('http://127.0.0.1:'+str(endpoint['port'])+path, headers=headers,
                 method=method, data=json.dumps(body).encode() if body is not None else None)
-            with opener.open(request, timeout=10) as response:
+            with opener.open(request, timeout=timeout) as response:
                 return json.load(response)
 
         def start():
@@ -150,12 +150,16 @@ def main():
             except HTTPError as error:
                 rejected = error.code == 401
             check('unauthenticated_requests_rejected', rejected)
-            settings = call('/v1/'+namespace+'/settings')
+            # Like the client, allow profile database/index initialization to
+            # outlive the short health-request deadline, with a bounded CI wait.
+            began = time.monotonic()
+            settings = call('/v1/'+namespace+'/settings', timeout=120)
+            print('cold_profile_initialization_seconds: '+str(round(time.monotonic()-began, 2)), flush=True)
             check('fresh_profile_has_no_model_credentials', all(not c['has_key'] for c in settings['connections']))
             cid = call('/v1/'+namespace+'/conversations', 'POST')['id']
             call('/v1/'+namespace+'/conversations/'+cid, 'PATCH', {'title': 'Release persistence · 中文'})
             stop(); start()
-            conversations = call('/v1/'+namespace+'/conversations')['conversations']
+            conversations = call('/v1/'+namespace+'/conversations', timeout=120)['conversations']
             check('conversation_persists_across_packaged_server_restart',
                   any(c['id'] == cid and c['title'] == 'Release persistence · 中文' for c in conversations))
             check('data_is_isolated_from_user_profile', (data/'profiles'/namespace/'research.sqlite3').is_file())
