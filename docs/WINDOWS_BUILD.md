@@ -1,6 +1,6 @@
 # Windows runtime
 
-Users install the XPI in Zotero. The plugin downloads the x64 archive, verifies it and extracts it with Windows' system `tar.exe`. It then starts the included launcher in the background. The default data directory is `%LOCALAPPDATA%\ZoteroResearchAgent`. The managed runtime is stored in its `runtimes\0.3.58` subdirectory. Chat data, indexing queues and credentials persist across plugin updates. [User installation guide](../README.md#install)
+Users install the XPI in Zotero. The plugin downloads the x64 archive, verifies it and extracts it with the system Windows PowerShell and .NET ZIP extractor. It then starts the included launcher in the background. The default data directory is `%LOCALAPPDATA%\ZoteroResearchAgent`. The managed runtime is stored in its `runtimes\0.3.59` subdirectory. Chat data, indexing queues and credentials persist across plugin updates. [User installation guide](../README.md#install)
 
 ## Building on Windows
 

@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "zotero-research-agent"
-version = "0.3.58"
+version = "0.3.59"
 description = "Zotero research agent with configurable model connections and local literature indexing"
 requires-python = ">=3.12,<3.13"
 dependencies = [

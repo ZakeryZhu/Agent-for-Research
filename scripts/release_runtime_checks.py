@@ -44,8 +44,16 @@ def main():
     report = root/'work/release-windows-validation.json'
     with tempfile.TemporaryDirectory(prefix='zra-release-') as directory:
         temp = Path(directory)
-        subprocess.run(['tar.exe', '-xf', str(archive), '-C', str(temp)], check=True)
-        stage = temp/pinned('payload')
+        extraction = temp/"用户's Agent for Research"/'runtimes'/'stage-0123456789abcdef'
+        extraction.mkdir(parents=True)
+        system_directory = Path(os.environ['SystemRoot'])/'System32'
+        plan = json.loads(subprocess.check_output(['node',
+            str(root/'scripts/managed_runtime_checks.cjs'), '--unpack-command',
+            str(archive), str(extraction), str(system_directory)], encoding='utf-8'))
+        check('production_windows_extractor_selected',
+              Path(plan['command']) == system_directory/'WindowsPowerShell/v1.0/powershell.exe')
+        subprocess.run([plan['command'], *plan['arguments']], check=True, timeout=180)
+        stage = extraction/pinned('payload')
         manifest_path = stage/'runtime-manifest.json'
         check('extracted_manifest_and_launcher_match_installer',
               digest(manifest_path) == pinned('manifestHash') and
@@ -69,6 +77,10 @@ def main():
             if not equal:
                 raise AssertionError('Archive does not contain current application source: '+name)
         check('packaged_application_and_extension_match_release_source', True)
+        installed = temp/'installed'/versions['backend']
+        installed.parent.mkdir()
+        stage.rename(installed)
+        stage = installed
         data = temp/'isolated-profile'; data.mkdir()
         env = dict(os.environ, ZRA_HOME=str(data), ZRA_PDF_DEVICE='cpu')
         probe = subprocess.run([str(stage/'.runtime/python.exe'), '-c',

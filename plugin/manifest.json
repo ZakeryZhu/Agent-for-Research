@@ -1,7 +1,7 @@
 {
   "manifest_version": 2,
   "name": "Agent for Research",
-  "version": "0.3.44",
+  "version": "0.3.45",
   "description": "Research inside Zotero with automatic local runtime setup for Apple Silicon and Windows x64.",
   "applications": {
     "zotero": {

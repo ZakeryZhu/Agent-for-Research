@@ -2,27 +2,27 @@ var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s
 /* Install only the platform archives pinned in this XPI. User data lives outside
  * the versioned runtime directory and is never unpacked into or replaced. */
 var ZRARuntime = {
-  version: '0.3.58',
+  version: '0.3.59',
   packages: {
     mac: {
-      asset: 'Agent-for-Research-0.3.58-macOS-arm64.zip',
-      size: 220383160,
-      sha256: '9941ca270cde53cd852fdb55e43860f14efaea3c47a48eb8b37e13b8d0c28085',
+      asset: 'Agent-for-Research-0.3.59-macOS-arm64.zip',
+      size: 220388011,
+      sha256: '3a1eb335a9e8e7d7fb2663ff662e5f0ac5463e933659a848e2846a2f44a97d09',
       payload: 'Agent for Research.app',
       launcher: ['Contents', 'MacOS', 'zra-launcher'],
       launcherHash: '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
       manifest: ['Contents', 'Resources', 'runtime-manifest.json'],
-      manifestHash: '157760b7a8bcbb60eaebcdcdfa687a3a825979d28ffb9339f77ea9066d428abe'
+      manifestHash: 'd53fd8a87f17be272d9135dcd4bd88bed2fafff67f5447fec213833eaf8b14ae'
     },
     win: {
-      asset: 'Agent-for-Research-0.3.58-Windows-x64.zip',
-      size: 217880407,
-      sha256: 'c0eb728e094391eb08eaf47e00b4ddb35d341e9331dfe4a14ff169ead6447dcb',
-      payload: 'Agent-for-Research-0.3.58-Windows-x64',
+      asset: 'Agent-for-Research-0.3.59-Windows-x64.zip',
+      size: 217882563,
+      sha256: '8ea6c1e3c38fa54fb502abd9f6a6930cbc84205bd63ad6877fdfd8d7ca86dec7',
+      payload: 'Agent-for-Research-0.3.59-Windows-x64',
       launcher: ['启动科研助手.exe'],
       launcherHash: '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
       manifest: ['runtime-manifest.json'],
-      manifestHash: '35a73ee1bf4c3ffec5afd44d8a27ed4bcd5ec839085ee0d2db3ad51203928ece'
+      manifestHash: '2d5b14500ae93b777a2195fe2c3177c45794f1f982990b023f2cec7a2c9f2b2b'
     }
   },
 
@@ -128,11 +128,31 @@ var ZRARuntime = {
     }
   },
 
+  unpackCommand(archive, stage) {
+    if (Zotero.isMac) return {command: '/usr/bin/ditto', arguments: ['-x', '-k', archive, stage]};
+    const command = PathUtils.join(Services.dirsvc.get('SysD', Components.interfaces.nsIFile).path,
+      'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    const win = Zotero.getMainWindow();
+    // Encode UTF-16 code units, including both halves of a surrogate pair.
+    // Only Base64 enters the PowerShell source; paths are never script syntax.
+    const encode = value => win.btoa(value.split('').map(c =>
+      String.fromCharCode(c.charCodeAt(0) & 255, c.charCodeAt(0) >>> 8)).join(''));
+    const decoded = value => "[System.Text.Encoding]::Unicode.GetString([System.Convert]::FromBase64String('" + encode(value) + "'))";
+    // Some Windows tar versions skip valid UTF-8 ZIP names outside the ANSI
+    // code page. The built-in .NET ZIP reader preserves those names.
+    const script = "$ErrorActionPreference = 'Stop'; try { " +
+      "[AppContext]::SetSwitch('Switch.System.IO.UseLegacyPathHandling', $false); " +
+      "[AppContext]::SetSwitch('Switch.System.IO.BlockLongPaths', $false); " +
+      "Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
+      "[System.IO.Compression.ZipFile]::ExtractToDirectory(" + decoded(archive) + ', ' + decoded(stage) +
+      ", [System.Text.Encoding]::UTF8); exit 0 " +
+      "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
+    return {command, arguments: ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encode(script)]};
+  },
+
   async unpack(archive, stage) {
     const {Subprocess} = ChromeUtils.importESModule('resource://gre/modules/Subprocess.sys.mjs');
-    const command = Zotero.isMac ? '/usr/bin/ditto' : PathUtils.join(Services.dirsvc.get('SysD', Components.interfaces.nsIFile).path, 'tar.exe');
-    const args = Zotero.isMac ? ['-x', '-k', archive, stage] : ['-xf', archive, '-C', stage];
-    const child = await Subprocess.call({command, arguments: args, stderr: 'stdout'});
+    const child = await Subprocess.call({...this.unpackCommand(archive, stage), stderr: 'stdout'});
     const [, result] = await Promise.all([child.stdout.readString(), child.wait()]);
     if (result.exitCode !== 0) throw Error(zraT('运行组件解压失败，请检查磁盘空间后重试。'));
   },

@@ -12,9 +12,10 @@ async function main() {
   const data = Buffer.alloc(2 * 1024 * 1024 + 17, 65);
   const digest = b => crypto.createHash('sha256').update(b).digest('hex');
   const exists = async p => fs.access(p).then(() => true, () => false);
-  const win = {AbortController, setTimeout, clearTimeout};
+  const win = {AbortController, setTimeout, clearTimeout, btoa: value => Buffer.from(value, 'latin1').toString('base64')};
   const Services = {
     appinfo: {XPCOMABI: 'aarch64-gcc3'}, sysinfo: {getProperty: () => '25.0'},
+    dirsvc: {get: () => ({path: 'C:\\Windows\\System32'})},
     uuid: {generateUUID: () => '{' + crypto.randomUUID() + '}'},
     storage: {openUnsharedDatabase: () => ({executeSimpleSQL() {}, close() {}})}
   };
@@ -29,7 +30,17 @@ async function main() {
     remove: (p, o) => fs.rm(p, {recursive: !!o?.recursive, force: !!o?.ignoreAbsent}),
     move: fs.rename, makeDirectory: p => fs.mkdir(p, {recursive: true})
   };
-  const ctx = vm.createContext({Zotero, Services, IOUtils, PathUtils: {...path, filename: path.basename}, Uint8Array});
+  let subprocessExit = 0, launched;
+  const Components = {interfaces: {nsIFile: {}}};
+  const ChromeUtils = {importESModule: name => {
+    assert.equal(name, 'resource://gre/modules/Subprocess.sys.mjs');
+    return {Subprocess: {call: async options => {
+      launched = options;
+      return {stdout: {readString: async () => ''}, wait: async () => ({exitCode: subprocessExit})};
+    }}};
+  }};
+  const ctx = vm.createContext({Zotero, Services, IOUtils, ChromeUtils, Components,
+    PathUtils: {...path, filename: path.basename}, Uint8Array});
   vm.runInContext(await fs.readFile(path.join(__dirname, '../plugin/runtime-installer.js'), 'utf8'), ctx);
   const installer = ctx.ZRARuntime;
   const pkg = {asset: 'fake.zip', size: data.length, sha256: digest(data), payload: 'fixture',
@@ -39,6 +50,33 @@ async function main() {
   const serve = (status, bytes, headers = {}) => new Response(bytes, {status, headers});
   try {
     assert.equal(installer.packageForHost(), installer.packages.mac);
+    const macPlan = installer.unpackCommand('/tmp/研究 archive.zip', '/tmp/stage space');
+    assert.equal(macPlan.command, '/usr/bin/ditto');
+    assert.deepEqual(Array.from(macPlan.arguments), ['-x', '-k', '/tmp/研究 archive.zip', '/tmp/stage space']);
+    Zotero.isMac = false; Zotero.isWin = true; ctx.PathUtils = path.win32;
+    const trickyArchive = "C:\\Users\\O'Brien ’ $value; Write-Host pwned\\文献 🧪\\file [1].zip";
+    const trickyStage = "C:\\Users\\`notes’\\stage 空格 😀";
+    const windowsPlan = installer.unpackCommand(trickyArchive, trickyStage);
+    assert.equal(windowsPlan.command, 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe');
+    assert.deepEqual(Array.from(windowsPlan.arguments).slice(0, -1), ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand']);
+    const script = Buffer.from(windowsPlan.arguments.at(-1), 'base64').toString('utf16le');
+    const paths = [...script.matchAll(/FromBase64String\('([A-Za-z0-9+/=]+)'\)/g)]
+      .map(match => Buffer.from(match[1], 'base64').toString('utf16le'));
+    assert.deepEqual(paths, [trickyArchive, trickyStage]);
+    assert.equal(script.includes(trickyArchive), false);
+    assert.match(script, /\[System\.IO\.Compression\.ZipFile\]::ExtractToDirectory/);
+    assert.match(script, /\$ErrorActionPreference = 'Stop'/);
+    assert.match(script, /SetSwitch\('Switch\.System\.IO\.UseLegacyPathHandling', \$false\)/);
+    assert.match(script, /SetSwitch\('Switch\.System\.IO\.BlockLongPaths', \$false\)/);
+    assert.match(script, /catch \{ .*exit 1/);
+    assert.doesNotMatch(script, /ExecutionPolicy|Set-ItemProperty/);
+    await installer.unpack(trickyArchive, trickyStage);
+    assert.equal(launched.command, windowsPlan.command);
+    assert.deepEqual(Array.from(launched.arguments), Array.from(windowsPlan.arguments));
+    subprocessExit = 17;
+    await assert.rejects(installer.unpack(trickyArchive, trickyStage), /解压失败/);
+    subprocessExit = 0;
+    Zotero.isMac = true; Zotero.isWin = false; ctx.PathUtils = {...path, filename: path.basename};
     Services.appinfo.XPCOMABI = 'x86_64-msvc'; Zotero.isWin = true; Zotero.isMac = false;
     assert.equal(installer.packageForHost(), installer.packages.win);
     Zotero.isWin = false; assert.throws(() => installer.packageForHost());
@@ -88,7 +126,23 @@ async function main() {
     assert.equal(await installer.install(app, pkg), path.join(bundle, 'launch'));
     assert.equal(await installer.install(app, pkg), path.join(bundle, 'launch'));
     assert.equal(unpacked, 1);
-    console.log('PASS platform selection, range resume, full response, invalid range, short transfer, hash rejection, failed extraction, staging cleanup, archive retry and offline reuse');
+    console.log('PASS macOS ditto and Windows Unicode-safe PowerShell extraction, failure propagation, platform selection, range resume, full response, invalid range, short transfer, hash rejection, failed extraction, staging cleanup, archive retry and offline reuse');
   } finally { await fs.rm(temp, {recursive:true, force:true}); }
 }
-main().catch(error => {console.error(error);process.exitCode = 1;});
+async function exportUnpackCommand() {
+  const [archive, stage, systemDirectory] = process.argv.slice(3);
+  if (!archive || !stage || !systemDirectory || process.argv.length !== 6) {
+    throw Error('Usage: --unpack-command <archive> <stage> <Windows system directory>');
+  }
+  const ctx = vm.createContext({
+    Zotero: {isMac: false, isWin: true, getMainWindow: () => ({
+      btoa: value => Buffer.from(value, 'latin1').toString('base64')
+    })},
+    Services: {dirsvc: {get: () => ({path: systemDirectory})}},
+    Components: {interfaces: {nsIFile: {}}}, PathUtils: path.win32
+  });
+  vm.runInContext(await fs.readFile(path.join(__dirname, '../plugin/runtime-installer.js'), 'utf8'), ctx);
+  console.log(JSON.stringify(ctx.ZRARuntime.unpackCommand(archive, stage)));
+}
+(process.argv[2] === '--unpack-command' ? exportUnpackCommand() : main())
+  .catch(error => {console.error(error);process.exitCode = 1;});
