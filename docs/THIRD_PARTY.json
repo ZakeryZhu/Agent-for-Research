@@ -121,6 +121,14 @@
     ]
   },
   {
+    "name": "cffi",
+    "version": "2.1.1",
+    "license": "MIT-0",
+    "license_files": [
+      "licenses/cffi-2.1.1/licenses/LICENSE"
+    ]
+  },
+  {
     "name": "charset-normalizer",
     "version": "3.5.2",
     "license": "MIT",
@@ -166,6 +174,16 @@
     "license": "MIT License",
     "license_files": [
       "licenses/colorlog-6.12.0/licenses/LICENSE"
+    ]
+  },
+  {
+    "name": "cryptography",
+    "version": "51.0.1",
+    "license": "Apache-2.0 OR BSD-3-Clause",
+    "license_files": [
+      "licenses/cryptography-51.0.1/licenses/LICENSE",
+      "licenses/cryptography-51.0.1/licenses/LICENSE.APACHE",
+      "licenses/cryptography-51.0.1/licenses/LICENSE.BSD"
     ]
   },
   {
@@ -1169,6 +1187,14 @@
     "license": "MIT",
     "license_files": [
       "licenses/pyclipper-1.4.0/licenses/LICENSE"
+    ]
+  },
+  {
+    "name": "pycparser",
+    "version": "3.12",
+    "license": "BSD-3-Clause",
+    "license_files": [
+      "licenses/pycparser-3.12/licenses/LICENSE"
     ]
   },
   {
