@@ -1,0 +1,157 @@
+"""Verify the final Windows release archive, then launch it with isolated data.
+
+Run on a disposable Windows runner. It uses the actual compiled launcher and
+portable Python, without a user's Zotero library, browser profile or model keys.
+"""
+import argparse
+import ctypes
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+from urllib.error import HTTPError, URLError
+from urllib.request import Request, build_opener, ProxyHandler
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--archive', required=True)
+    args = parser.parse_args()
+    if os.name != 'nt':
+        raise RuntimeError('Run this packaged-launcher check on Windows')
+    root = Path(__file__).resolve().parents[1]
+    archive = Path(args.archive).resolve()
+    versions = json.loads((root/'versions.json').read_text())
+    installer = (root/'plugin/runtime-installer.js').read_text()
+    pins = re.search(r'    win: \{(.*?)\n    \}', installer, re.S)[1]
+    pinned = lambda name: re.search(r'\b'+name+r": '([^']+)'", pins)[1]
+    digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
+    checks = []
+
+    def check(name, passed):
+        checks.append({'name': name, 'passed': bool(passed)})
+        print(name+(': PASS' if passed else ': FAIL'), flush=True)
+        if not passed:
+            raise AssertionError(name)
+
+    check('published_archive_matches_installer_pin',
+          archive.name == pinned('asset') and digest(archive) == pinned('sha256')
+          and archive.stat().st_size == int(re.search(r'\bsize: (\d+)', pins)[1]))
+    report = root/'work/release-windows-validation.json'
+    with tempfile.TemporaryDirectory(prefix='zra-release-') as directory:
+        temp = Path(directory)
+        subprocess.run(['tar.exe', '-xf', str(archive), '-C', str(temp)], check=True)
+        stage = temp/pinned('payload')
+        manifest_path = stage/'runtime-manifest.json'
+        check('extracted_manifest_and_launcher_match_installer',
+              digest(manifest_path) == pinned('manifestHash') and
+              digest(stage/'启动科研助手.exe') == pinned('launcherHash'))
+        for relative, expected in json.loads(manifest_path.read_text()).items():
+            path = (stage/relative).resolve()
+            if not path.is_relative_to(stage.resolve()) or digest(path) != expected:
+                raise AssertionError('Packaged file integrity: '+relative)
+        check('all_packaged_manifest_files_verified', True)
+        check('packaged_versions_match_checkout', json.loads((stage/'versions.json').read_text()) == versions)
+        for directory in ('backend/src', 'browser-extension'):
+            for path in (root/directory).rglob('*'):
+                if not path.is_file() or '__pycache__' in path.parts or path.suffix in {'.pyc', '.pyo'}:
+                    continue
+                relative = path.relative_to(root)
+                expected, actual = path.read_bytes(), (stage/relative).read_bytes()
+                try:
+                    equal = expected.decode('utf-8').replace('\r\n', '\n') == actual.decode('utf-8').replace('\r\n', '\n')
+                except UnicodeDecodeError:
+                    equal = expected == actual
+                if not equal:
+                    raise AssertionError('Archive does not contain current application source: '+str(relative))
+        check('packaged_application_and_extension_match_release_source', True)
+        data = temp/'isolated-profile'; data.mkdir()
+        env = dict(os.environ, ZRA_HOME=str(data), ZRA_PDF_DEVICE='cpu')
+        probe = subprocess.run([str(stage/'.runtime/python.exe'), '-c',
+            'import chromadb,pypdfium2,keyring; from zotero_research import VERSION; print(VERSION)'],
+            cwd=stage, env=env, capture_output=True, text=True, timeout=90)
+        check('packaged_python_and_base_dependencies_import',
+              probe.returncode == 0 and probe.stdout.strip() == versions['backend'])
+        opener = build_opener(ProxyHandler({})); endpoint = None
+        namespace = 'release-portable-check'
+
+        def call(path, method='GET', body=None, auth=True):
+            headers = {'Content-Type': 'application/json'}
+            if auth:
+                headers['Authorization'] = 'Bearer '+json.loads((data/'pairing.json').read_text())['token']
+            request = Request('http://127.0.0.1:'+str(endpoint['port'])+path, headers=headers,
+                method=method, data=json.dumps(body).encode() if body is not None else None)
+            with opener.open(request, timeout=10) as response:
+                return json.load(response)
+
+        def start():
+            nonlocal endpoint
+            subprocess.run([str(stage/'启动科研助手.exe')], cwd=stage, env=env, timeout=20,
+                           creationflags=subprocess.CREATE_NO_WINDOW, check=True)
+            for _ in range(120):
+                try:
+                    endpoint = json.loads((data/'endpoint.json').read_text())
+                    if call('/v1/health')['version'] == versions['backend']:
+                        return
+                except (OSError, ValueError, URLError):
+                    pass
+                time.sleep(.5)
+            raise TimeoutError('Final packaged server did not start')
+
+        def stop():
+            nonlocal endpoint
+            if endpoint is None:
+                return
+            kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+            kernel.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+            kernel.OpenProcess.restype = ctypes.c_void_p
+            kernel.QueryFullProcessImageNameW.argtypes = [ctypes.c_void_p, ctypes.c_ulong,
+                ctypes.c_wchar_p, ctypes.POINTER(ctypes.c_ulong)]
+            kernel.TerminateProcess.argtypes = [ctypes.c_void_p, ctypes.c_uint]
+            kernel.WaitForSingleObject.argtypes = [ctypes.c_void_p, ctypes.c_ulong]
+            kernel.CloseHandle.argtypes = [ctypes.c_void_p]
+            handle = kernel.OpenProcess(0x1000 | 0x0001 | 0x00100000, False, endpoint['pid'])
+            if not handle:
+                raise RuntimeError('Cannot identify the isolated server')
+            try:
+                length = ctypes.c_ulong(32768); executable = ctypes.create_unicode_buffer(length.value)
+                if not kernel.QueryFullProcessImageNameW(handle, 0, executable, ctypes.byref(length)):
+                    raise RuntimeError('Cannot verify isolated server path')
+                if Path(executable.value).resolve() != (stage/'.runtime/pythonw.exe').resolve():
+                    raise RuntimeError('Refusing to stop a server outside this test')
+                if not kernel.TerminateProcess(handle, 0):
+                    raise RuntimeError('Cannot stop isolated server')
+                kernel.WaitForSingleObject(handle, 10000)
+                endpoint = None
+            finally:
+                kernel.CloseHandle(handle)
+
+        try:
+            start(); check('compiled_launcher_starts_final_backend', True)
+            rejected = False
+            try:
+                call('/v1/health', auth=False)
+            except HTTPError as error:
+                rejected = error.code == 401
+            check('unauthenticated_requests_rejected', rejected)
+            settings = call('/v1/'+namespace+'/settings')
+            check('fresh_profile_has_no_model_credentials', all(not c['has_key'] for c in settings['connections']))
+            cid = call('/v1/'+namespace+'/conversations', 'POST')['id']
+            call('/v1/'+namespace+'/conversations/'+cid, 'PATCH', {'title': 'Release persistence · 中文'})
+            stop(); start()
+            conversations = call('/v1/'+namespace+'/conversations')['conversations']
+            check('conversation_persists_across_packaged_server_restart',
+                  any(c['id'] == cid and c['title'] == 'Release persistence · 中文' for c in conversations))
+            check('data_is_isolated_from_user_profile', (data/'profiles'/namespace/'research.sqlite3').is_file())
+        finally:
+            stop()
+    report.parent.mkdir(exist_ok=True)
+    report.write_text(json.dumps({'passed': True, 'checks': checks, 'cloud_model_requests': 0}, indent=2))
+
+
+if __name__ == '__main__':
+    main()

@@ -2,7 +2,7 @@
 
 Read and compare papers in Zotero, ask questions about selected passages and screenshots, and follow citations back to the PDF page. Agent for Research combines a Zotero sidebar with local PDF parsing, OCR, keyword search and optional vector search. It can also search the public web or use a browser connected to an institutional subscription.
 
-**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.57/zotero-research-agent-0.3.43.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.57)
+**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.58/zotero-research-agent-0.3.44.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.58)
 
 ## Install
 
@@ -15,9 +15,9 @@ Read and compare papers in Zotero, ask questions about selected passages and scr
 | macOS | Apple Silicon, macOS 15 or later, native arm64 Zotero 10.0.x |
 | Windows | x64 Windows, 64-bit Zotero 10.0.x and the Windows system archive tool (`tar.exe`) |
 
-The plugin reuses a compatible running service or an existing verified 0.3.57 installation. On a new computer it installs the runtime in the current user's data directory. Downloads survive quitting Zotero. If the server accepts range requests, the next launch continues at the saved byte. The plugin verifies the entire archive before installing it. The settings page offers **Retry connection** after a network or startup failure. If an older running service is reported as incompatible, finish its active tasks, stop that service and retry.
+The plugin reuses a compatible running service or an existing verified 0.3.58 installation. On a new computer it installs the runtime in the current user's data directory. Downloads survive quitting Zotero. If the server accepts range requests, the next launch continues at the saved byte. The plugin verifies the entire archive before installing it. The settings page offers **Retry connection** after a network or startup failure. If an older running service is reported as incompatible, finish its active tasks, stop that service and retry.
 
-Release 0.3.57 contains Zotero plugin **0.3.43**, runtime **0.3.57**, and optional browser extension **0.2.4**. To upgrade, install the new XPI over the existing plugin. The same data directory, provider credentials, conversations and indexes are used. On macOS the native runtime currently has no Apple Developer ID notarization. macOS may show its usual first-open prompt. [Apple's instructions](https://support.apple.com/en-us/102445)
+Release 0.3.58 contains Zotero plugin **0.3.44**, runtime **0.3.58**, and optional browser extension **0.2.6**. To upgrade, install the new XPI over the existing plugin. The same data directory, provider credentials, conversations and indexes are used. On macOS the native runtime currently has no Apple Developer ID notarization. macOS may show its usual first-open prompt. [Apple's instructions](https://support.apple.com/en-us/102445)
 
 ## Interface language
 
@@ -35,7 +35,7 @@ Text-layer extraction and Local RapidOCR run on the computer. Cloud OCR sends th
 
 ## Optional online search
 
-**Public web search** uses a TinyFish API key configured under online literature search. **Targeted browser search** uses an optional extension with Chrome or Edge and can use the browser's signed-in session for Web of Science or CNKI.
+**Public web search** uses a TinyFish API key configured under online literature search. **Targeted browser search** uses an optional extension with Chrome or Edge and can use the browser's signed-in session for a requested library or publisher website, including Web of Science, CNKI and the HUST library portal.
 
 1. In the plugin's browser-search settings, use the button that prepares and opens the extension folder. Its stable location is `~/Agent for Research/browser-extension` (inside your visible user folder on Windows or Mac). Keep that folder in place.
 2. In Chrome or Edge, open **Extensions → Manage extensions**, turn on **Developer mode**, then click **Load unpacked**. Select the **folder opened by the preparation button**, which directly contains `manifest.json`. The plugin also displays its full path.
@@ -43,7 +43,7 @@ Text-layer extraction and Local RapidOCR run on the computer. Cloud OCR sends th
 
 Access depends on your browser session, institutional subscription and the information each site exposes. A result may provide a bibliographic record or abstract only. The research log shows which sources were opened. [Browser search guide](docs/browser-search.md)
 
-The reader follows observed publisher HTML and PDF links, including links behind a PDF reader's download menu. Abstracts, subscription previews and verification pages do not count as full-text evidence. If a candidate is inaccessible, the Agent can continue to other results or later result pages. Complete any website login or verification in the browser when requested.
+The reader supports native search forms, JavaScript forms and labelled search controls without a form element. It follows observed library and publisher HTML/PDF links, DOI values displayed on identified article records, and links behind a PDF reader's download menu. DOI redirects directly to PDFs are read through the PDF transport and checked against the article title, including its original-language title when provided. Abstracts, subscription previews and verification pages do not count as full-text evidence. If a candidate is inaccessible, the Agent can continue to other results or later result pages. Complete any website login or verification in the browser when requested.
 
 ## Troubleshooting and development
 
