@@ -4400,8 +4400,8 @@
       "sha256": "5dc90121ef596eb30f948312e36b153522410a534e828df2e8694a16aae32807"
     },
     "scripts/release_runtime_checks.py": {
-      "bytes": 9405,
-      "sha256": "6720a14a9554ce1bb8dcfc1d4ebe26eee4ce3a64d6333800c9d1a5f6e08e0d3d"
+      "bytes": 10194,
+      "sha256": "672bca9489217131ed49ad2a6b9ccce34e0c0a856d7ce0860e5b83518f13ff75"
     },
     "scripts/review_ui_checks.js": {
       "bytes": 15422,

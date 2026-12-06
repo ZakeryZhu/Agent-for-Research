@@ -104,11 +104,14 @@ def main():
             nonlocal endpoint
             subprocess.run([str(stage/'启动科研助手.exe')], cwd=stage, env=env, timeout=20,
                            creationflags=subprocess.CREATE_NO_WINDOW, check=True)
-            for _ in range(120):
+            deadline = time.monotonic()+60
+            while time.monotonic() < deadline:
                 try:
                     endpoint = json.loads((data/'endpoint.json').read_text(encoding='utf-8'))
-                    if call('/v1/health')['version'] == versions['backend']:
-                        return
+                    if call('/v1/health', timeout=2)['version'] == versions['backend']:
+                        current = json.loads((data/'endpoint.json').read_text(encoding='utf-8'))
+                        if current == endpoint:
+                            return
                 except (OSError, ValueError, URLError):
                     pass
                 time.sleep(.5)
@@ -137,7 +140,13 @@ def main():
                     raise RuntimeError('Refusing to stop a server outside this test')
                 if not kernel.TerminateProcess(handle, 0):
                     raise RuntimeError('Cannot stop isolated server')
-                kernel.WaitForSingleObject(handle, 10000)
+                if kernel.WaitForSingleObject(handle, 10000) != 0:
+                    raise TimeoutError('Isolated server did not exit')
+                endpoint_file = data/'endpoint.json'
+                if endpoint_file.exists():
+                    current = json.loads(endpoint_file.read_text(encoding='utf-8'))
+                    if current['pid'] == endpoint['pid']:
+                        endpoint_file.unlink()
                 endpoint = None
             finally:
                 kernel.CloseHandle(handle)
@@ -158,13 +167,16 @@ def main():
             check('fresh_profile_has_no_model_credentials', all(not c['has_key'] for c in settings['connections']))
             cid = call('/v1/'+namespace+'/conversations', 'POST')['id']
             call('/v1/'+namespace+'/conversations/'+cid, 'PATCH', {'title': 'Release persistence · 中文'})
-            stop(); start()
+            stop()
+            check('stopped_process_endpoint_removed', not (data/'endpoint.json').exists())
+            start()
             conversations = call('/v1/'+namespace+'/conversations', timeout=120)['conversations']
             check('conversation_persists_across_packaged_server_restart',
                   any(c['id'] == cid and c['title'] == 'Release persistence · 中文' for c in conversations))
             check('data_is_isolated_from_user_profile', (data/'profiles'/namespace/'research.sqlite3').is_file())
         finally:
             stop()
+        check('isolated_server_stops_cleanly', endpoint is None and not (data/'endpoint.json').exists())
     report.parent.mkdir(exist_ok=True)
     report.write_text(json.dumps({'passed': True, 'checks': checks, 'cloud_model_requests': 0}, indent=2), encoding='utf-8')
 
