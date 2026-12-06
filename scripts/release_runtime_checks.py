@@ -25,8 +25,8 @@ def main():
         raise RuntimeError('Run this packaged-launcher check on Windows')
     root = Path(__file__).resolve().parents[1]
     archive = Path(args.archive).resolve()
-    versions = json.loads((root/'versions.json').read_text())
-    installer = (root/'plugin/runtime-installer.js').read_text()
+    versions = json.loads((root/'versions.json').read_text(encoding='utf-8'))
+    installer = (root/'plugin/runtime-installer.js').read_text(encoding='utf-8')
     pins = re.search(r'    win: \{(.*?)\n    \}', installer, re.S)[1]
     pinned = lambda name: re.search(r'\b'+name+r": '([^']+)'", pins)[1]
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
@@ -50,24 +50,24 @@ def main():
         check('extracted_manifest_and_launcher_match_installer',
               digest(manifest_path) == pinned('manifestHash') and
               digest(stage/'启动科研助手.exe') == pinned('launcherHash'))
-        for relative, expected in json.loads(manifest_path.read_text()).items():
+        for relative, expected in json.loads(manifest_path.read_text(encoding='utf-8')).items():
             path = (stage/relative).resolve()
             if not path.is_relative_to(stage.resolve()) or digest(path) != expected:
                 raise AssertionError('Packaged file integrity: '+relative)
         check('all_packaged_manifest_files_verified', True)
-        check('packaged_versions_match_checkout', json.loads((stage/'versions.json').read_text()) == versions)
-        for directory in ('backend/src', 'browser-extension'):
-            for path in (root/directory).rglob('*'):
-                if not path.is_file() or '__pycache__' in path.parts or path.suffix in {'.pyc', '.pyo'}:
-                    continue
-                relative = path.relative_to(root)
-                expected, actual = path.read_bytes(), (stage/relative).read_bytes()
-                try:
-                    equal = expected.decode('utf-8').replace('\r\n', '\n') == actual.decode('utf-8').replace('\r\n', '\n')
-                except UnicodeDecodeError:
-                    equal = expected == actual
-                if not equal:
-                    raise AssertionError('Archive does not contain current application source: '+str(relative))
+        check('packaged_versions_match_checkout', json.loads((stage/'versions.json').read_text(encoding='utf-8')) == versions)
+        tracked = subprocess.check_output(
+            ['git', 'ls-files', '-z', '--', 'backend/src', 'browser-extension'],
+            cwd=root).decode('utf-8').split('\0')
+        for name in filter(None, tracked):
+            relative = Path(name)
+            expected, actual = (root/relative).read_bytes(), (stage/relative).read_bytes()
+            try:
+                equal = expected.decode('utf-8').replace('\r\n', '\n') == actual.decode('utf-8').replace('\r\n', '\n')
+            except UnicodeDecodeError:
+                equal = expected == actual
+            if not equal:
+                raise AssertionError('Archive does not contain current application source: '+name)
         check('packaged_application_and_extension_match_release_source', True)
         data = temp/'isolated-profile'; data.mkdir()
         env = dict(os.environ, ZRA_HOME=str(data), ZRA_PDF_DEVICE='cpu')
@@ -82,7 +82,7 @@ def main():
         def call(path, method='GET', body=None, auth=True):
             headers = {'Content-Type': 'application/json'}
             if auth:
-                headers['Authorization'] = 'Bearer '+json.loads((data/'pairing.json').read_text())['token']
+                headers['Authorization'] = 'Bearer '+json.loads((data/'pairing.json').read_text(encoding='utf-8'))['token']
             request = Request('http://127.0.0.1:'+str(endpoint['port'])+path, headers=headers,
                 method=method, data=json.dumps(body).encode() if body is not None else None)
             with opener.open(request, timeout=10) as response:
@@ -94,7 +94,7 @@ def main():
                            creationflags=subprocess.CREATE_NO_WINDOW, check=True)
             for _ in range(120):
                 try:
-                    endpoint = json.loads((data/'endpoint.json').read_text())
+                    endpoint = json.loads((data/'endpoint.json').read_text(encoding='utf-8'))
                     if call('/v1/health')['version'] == versions['backend']:
                         return
                 except (OSError, ValueError, URLError):
@@ -150,7 +150,7 @@ def main():
         finally:
             stop()
     report.parent.mkdir(exist_ok=True)
-    report.write_text(json.dumps({'passed': True, 'checks': checks, 'cloud_model_requests': 0}, indent=2))
+    report.write_text(json.dumps({'passed': True, 'checks': checks, 'cloud_model_requests': 0}, indent=2), encoding='utf-8')
 
 
 if __name__ == '__main__':

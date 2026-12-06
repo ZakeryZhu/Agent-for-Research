@@ -4396,8 +4396,8 @@
       "sha256": "5dc90121ef596eb30f948312e36b153522410a534e828df2e8694a16aae32807"
     },
     "scripts/release_runtime_checks.py": {
-      "bytes": 8286,
-      "sha256": "ff4ee121e3494fd9f8432da48ec9297ed6673effbe7780759c2f1a602f16ac62"
+      "bytes": 8325,
+      "sha256": "b55ef6639af17aed6a8d3894fe2c875d278da8b92812cfc32c43c8122897ca8e"
     },
     "scripts/review_ui_checks.js": {
       "bytes": 15422,
