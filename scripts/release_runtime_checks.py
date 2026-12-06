@@ -84,7 +84,11 @@ def main():
         data = temp/'isolated-profile'; data.mkdir()
         env = dict(os.environ, ZRA_HOME=str(data), ZRA_PDF_DEVICE='cpu')
         probe = subprocess.run([str(stage/'.runtime/python.exe'), '-c',
-            'import chromadb,pypdfium2,keyring; from zotero_research import VERSION; print(VERSION)'],
+            'import chromadb,pypdfium2,keyring,cryptography; from zotero_research import VERSION; '
+            'from io import BytesIO; from pypdf import PdfWriter,PdfReader; '
+            'w=PdfWriter(); w.add_blank_page(100,100); w.encrypt("",algorithm="AES-256"); '
+            'b=BytesIO(); w.write(b); r=PdfReader(b); out=PdfWriter(); out.add_page(r.pages[0]); '
+            'out.write(BytesIO()); print(VERSION)'],
             cwd=stage, env=env, capture_output=True, text=True, timeout=90)
         check('packaged_python_and_base_dependencies_import',
               probe.returncode == 0 and probe.stdout.strip() == versions['backend'])

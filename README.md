@@ -2,7 +2,7 @@
 
 Read and compare papers in Zotero, ask questions about selected passages and screenshots, and follow citations back to the PDF page. Agent for Research combines a Zotero sidebar with local PDF parsing, OCR, keyword search and optional vector search. It can also search the public web or use a browser connected to an institutional subscription.
 
-**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.59/zotero-research-agent-0.3.45.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.59)
+**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.60/zotero-research-agent-0.3.46.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.60)
 
 ## Install
 
@@ -15,9 +15,9 @@ Read and compare papers in Zotero, ask questions about selected passages and scr
 | macOS | Apple Silicon, macOS 15 or later, native arm64 Zotero 10.0.x |
 | Windows | x64 Windows, 64-bit Zotero 10.0.x and the Windows PowerShell and .NET Framework 4.8 or later |
 
-The plugin reuses a compatible running service or an existing verified 0.3.59 installation. On a new computer it installs the runtime in the current user's data directory. Downloads survive quitting Zotero. If the server accepts range requests, the next launch continues at the saved byte. The plugin verifies the entire archive before installing it. The settings page offers **Retry connection** after a network or startup failure. If an older running service is reported as incompatible, finish its active tasks, stop that service and retry.
+The plugin reuses a compatible running service or an existing verified 0.3.60 installation. On a new computer it installs the runtime in the current user's data directory. Downloads survive quitting Zotero. If the server accepts range requests, the next launch continues at the saved byte. The plugin verifies the entire archive before installing it. The settings page offers **Retry connection** after a network or startup failure. If an older running service is reported as incompatible, finish its active tasks, stop that service and retry.
 
-Release 0.3.59 contains Zotero plugin **0.3.45**, runtime **0.3.59**, and optional browser extension **0.2.6**. To upgrade, install the new XPI over the existing plugin. The same data directory, provider credentials, conversations and indexes are used. On macOS the native runtime currently has no Apple Developer ID notarization. macOS may show its usual first-open prompt. [Apple's instructions](https://support.apple.com/en-us/102445)
+Release 0.3.60 contains Zotero plugin **0.3.46**, runtime **0.3.60**, and optional browser extension **0.2.7**. To upgrade, install the new XPI over the existing plugin. The same data directory, provider credentials, conversations and indexes are used. On macOS the native runtime currently has no Apple Developer ID notarization. macOS may show its usual first-open prompt. [Apple's instructions](https://support.apple.com/en-us/102445)
 
 ## Interface language
 

@@ -750,7 +750,7 @@ var ZRAChatView = (() => {
     }
     indexInfo() {
       const rows=(this.app.sourceRows||[]).filter(r=>r.active),q=this.app.queues || {};
-      const failed=rows.filter(r=>r.status?.endsWith('failed') || r.ocr_status==='failed' || ['unavailable','waiting_config'].includes(r.status));
+      const failed=rows.filter(r=>r.status?.endsWith('failed') || ['failed','partial'].includes(r.ocr_status) || ['unavailable','waiting_config'].includes(r.status));
       const failedIds=new Set(failed.map(r=>r.source_id));
       const pending=rows.filter(r=>(!r.text_ready || !r.lexical_ready || !r.vector_ready) && !failedIds.has(r.source_id));
       const working=rows.some(r=>['indexing','lexing','vectorizing'].includes(r.status)||r.ocr_status==='running');
@@ -800,7 +800,7 @@ var ZRAChatView = (() => {
         const row=this.el('div',undefined,'zra-index-row'),p=progress.get(r.source_id);
         row.append(this.el('strong',r.title),this.el('span',zraT(r.reason||r.ocr_reason) || ({indexing:zraT('正在提取文字层'),lexing:zraT('正在建立关键词索引'),vectorizing:zraT('正在向量化'),awaiting_ocr:zraT('等待 OCR，其他文献继续处理')}[r.status] || (r.ocr_status==='running'?zraT('正在补充 OCR 或表格'):r.status))));
         if(p?.ocr_candidates)row.append(this.el('span',zraT("OCR {0}/{1} 页", p.ocr_completed, p.ocr_candidates)));
-        if(r.status.endsWith('failed')||r.ocr_status==='failed'||r.status==='waiting_config')row.append(this.button(zraT('重试'),async()=>{
+        if(r.status.endsWith('failed')||['failed','partial'].includes(r.ocr_status)||r.status==='waiting_config')row.append(this.button(zraT('重试'),async()=>{
           await this.app.api(this.app.path('/sources/retry'),'POST',{source_id:r.source_id});await this.openIndex();
         },'zra-text-action'));
         this.indexPanel.append(row);

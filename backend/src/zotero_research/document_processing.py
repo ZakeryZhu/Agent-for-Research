@@ -116,43 +116,65 @@ def save_native(directory, digest, page_data, pending):
 def assemble(path, digest, page_data, pending, enhanced=None):
     enhanced = enhanced or {}
     elements, tables, images = [], [], []
-    readable, structured = [], []
+    readable, structured, completed, issues = [], [], [], []
+    def physical_pages(item, number):
+        values = item.get('pages', [number])
+        if (not isinstance(values, list) or number not in values or
+                any(type(n) is not int or str(n) not in page_data for n in values)):
+            return [number]
+        return sorted(set(values))
     for key in sorted(page_data, key=int):
         number = int(key)
         page = enhanced.get(key) or page_data[key]
         original = page_data[key].get('elements', [])
         original_size = sum(sum(c.isalpha() for c in e['text']) for e in original)
         enhanced_size = sum(sum(c.isalpha() for c in e.get('text', '')) for e in page.get('elements', []))
-        if key in enhanced and original_size >= 16 and enhanced_size < original_size * .7:
+        if key in enhanced and original_size >= 16 and (page.get('warnings') or enhanced_size < original_size * .7):
             # A parser may return only a caption or table. Preserve the native
             # prose and attach only distinct structural supplements in that case.
-            supplements = [e for e in page.get('elements', []) if e.get('family') in ('table', 'picture')]
+            supplements = [e for e in page.get('elements', []) if e.get('family') in ('table', 'picture') or
+                           (page.get('warnings') and e.get('text', '').strip() not in {x['text'].strip() for x in original})]
             page = dict(page, elements=original + supplements)
-        if page.get('elements'):
+        covered = any(str(c.get('page')) in enhanced and any(
+            t.get('docling_ref') == c.get('ref') and number in t.get('pages', [])
+            for t in enhanced[str(c['page'])].get('tables', []))
+            for c in page.get('covered_by_tables', []))
+        if page.get('elements') or covered:
             readable.append(number)
+        issues.extend(dict(w, page=number) for w in page.get('warnings', []))
         if key in enhanced:
-            structured.append(number)
+            if not page.get('warnings'):
+                completed.append(number)
+            if not page.get('warnings') or page.get('tables') or covered or any(
+                    image.get('status') == 'saved' for image in page.get('images', [])):
+                structured.append(number)
         for i, item in enumerate(page.get('elements', [])):
             text = item.get('text', '')
             if not isinstance(text, str) or not text.strip():
                 continue
             ref = f'#/page/{number}/' + str(item.get('docling_ref') or i).lstrip('#/')
+            pages = physical_pages(item, number)
             elements.append(ParsedElement(f'p{number}_e{i}', len(elements), item.get('element_type', 'text'),
-                item.get('family', 'body'), text, raw_text=text, pages=[number], page_start=number,
-                page_end=number, bboxes=[dict(b, page_no=number) for b in item.get('bboxes', [])],
+                item.get('family', 'body'), text, raw_text=text, pages=pages, page_start=pages[0],
+                page_end=pages[-1], bboxes=[dict(b, page_no=number) for b in item.get('bboxes', [])],
                 heading_path=item.get('heading_path', []), docling_ref=ref))
         for kind, out in (('tables', tables), ('images', images)):
             for item in page.get(kind, []):
-                out.append(dict(item, pages=[number],
+                out.append(dict(item, pages=physical_pages(item, number),
                     bboxes=[dict(b, page_no=number) for b in item.get('bboxes', [])],
                     docling_ref=f'#/page/{number}/' + str(item.get('docling_ref', '')).lstrip('#/')))
     info = {'quick_pages': readable, 'page_count': len(page_data), 'partial_pages': [],
             'processing_revision': REVISION, 'structured_pages': structured,
-            'pending_pages': sorted(set(pending) - set(structured)),
-            'structural_parse': bool(structured) and set(pending) <= set(structured)}
+            'pending_pages': sorted(set(pending) - set(completed)),
+            'structural_parse': bool(structured) and set(pending) <= set(completed)}
+    if issues:
+        info['enhancement_issues'] = issues
     if not elements:
         return [], None, info, [], []
     signature = json.dumps([e.to_dict() for e in elements], ensure_ascii=False, sort_keys=True)
+    if enhanced:
+        signature += json.dumps({'structured_pages': structured, 'issues': issues,
+                                'tables': tables}, ensure_ascii=False, sort_keys=True)
     doc = stable_document_id(hashlib.sha256((REVISION + digest + signature).encode()).hexdigest())
     normalized = SafeTextNormalizer(NativePdfTextIndex({}, {}, [])).normalize_elements(elements)
     chunks = [c.to_dict() for c in ParagraphFirstChunker().chunk(normalized, document_id=doc,
@@ -163,5 +185,5 @@ def assemble(path, digest, page_data, pending, enhanced=None):
             match = next((c for c in chunks if any(f['docling_ref'] == item['docling_ref'] for f in c['source_fragments'])), None)
             item['chunk_id'] = match['chunk_id'] if match else None
             if name == 'table':
-                item['markdown'] = match['normalized_text'] if match else item.get('markdown', '')
+                item['markdown'] = item.get('markdown') or (match['normalized_text'] if match else '')
     return chunks, doc, info, tables, images

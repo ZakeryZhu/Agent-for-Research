@@ -60,6 +60,8 @@ var ZRAI18n = (() => {
   "授权全部收藏夹的文献读取，并在本机启动 RapidOCR 和表格解析？可随时暂停，已完成正文和索引会保留。": "Allow reading documents across all collections and start RapidOCR and table parsing on this computer? You can pause at any time. Completed text and indexes are retained.",
   "OCR 已暂停，文字层提取和索引继续运行。": "OCR is paused. Text-layer extraction and indexing continue.",
   "本机可用内存不足，已暂停本地 OCR；正文读取和向量化继续运行。": "Not enough available memory. Local OCR has paused; text reading and embeddings continue.",
+  "第 {0} 页部分表格未完成识别；正文和其他表格已保留，关键词索引和向量化继续，可单独重试。": "Some tables on pages {0} could not be recognized. Text and other tables are preserved; keyword indexing and embeddings continue. These pages can be retried separately.",
+  "PDF 页面拆分缺少 AES 加密支持组件（cryptography）；请更新本地运行组件。": "PDF page extraction requires the AES support package (cryptography). Please update the local runtime.",
   "本地解析资源暂不可用，已暂停 OCR；正文读取和向量化继续运行。": "Local parsing resources are unavailable. OCR has paused; text reading and embeddings continue.",
   "操作失败": "Action failed",
   "就此提问": "Ask about this",

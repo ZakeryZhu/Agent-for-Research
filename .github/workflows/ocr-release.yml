@@ -1,0 +1,48 @@
+name: Build and verify OCR release on Windows and Mac
+on:
+  push:
+    branches: [release/ocr-0.3.60]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  runtime:
+    permissions:
+      contents: write
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            platform: win
+            label: Windows-x64
+          - os: macos-15
+            platform: mac
+            label: macOS-arm64
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Rebuild and test the exact platform archive
+        run: python scripts/rebuild_release_runtime.py --platform ${{ matrix.platform }}
+      - name: Upload verified platform packages to the draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release upload v0.3.60 "dist/Agent-for-Research-0.3.60-${{ matrix.label }}.zip" "dist/Agent-for-Research-OCR-0.3.60-${{ matrix.label }}.zip" --repo "${{ github.repository }}" --clobber
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: release-checks-${{ matrix.platform }}
+          path: |
+            dist/pins-${{ matrix.platform }}.json
+            work/release-${{ matrix.platform }}/pytest.xml
+            work/release-${{ matrix.platform }}/archive-validation.json
+            work/release-${{ matrix.platform }}/portable-smoke/**/portable-smoke.json
+            work/release-windows-validation.json
+          if-no-files-found: error

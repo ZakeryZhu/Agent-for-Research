@@ -182,7 +182,8 @@ class ScopedRAG(RAGService):
         for r in self.snapshot['sources']:
             if r.get('document_id')==doc and 'quick_pages' in r:
                 return {'physical_pages':r['quick_pages'],'total_pages':r['page_count'],'structural_parse':r.get('structural_parse',False),
-                        'partial_pages':r.get('partial_pages',[]),'structured_pages':r.get('structured_pages',[]),'pending_pages':r.get('pending_pages',[])}
+                        'partial_pages':r.get('partial_pages',[]),'structured_pages':r.get('structured_pages',[]),'pending_pages':r.get('pending_pages',[]),
+                        'enhancement_issues':r.get('enhancement_issues',[])}
         return None
 
     def document_read_note(self,key):

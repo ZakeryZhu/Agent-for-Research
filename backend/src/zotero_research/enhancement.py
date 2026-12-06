@@ -92,7 +92,7 @@ class EnhancementRegistry:
 
     def retry_enhancement(self, sid=None):
         with self.connect() as db:
-            db.execute("UPDATE enhancement_jobs SET status='queued',attempts=0,retry_at=0,reason=NULL WHERE status='failed' AND (? IS NULL OR source_id=?)", (sid, sid))
+            db.execute("UPDATE enhancement_jobs SET status='queued',attempts=0,retry_at=0,reason=NULL WHERE status IN ('failed','partial') AND (? IS NULL OR source_id=?)", (sid, sid))
         self.wake.set()
 
 
@@ -196,12 +196,13 @@ class EnhancementWorker:
                 cached = root / mode / str(number) / 'result.json'
                 if cached.is_file():
                     value = json.loads(cached.read_text('utf-8'))
-                    if value.get('elements') or native['pages'][str(number)].get('native_usable'):
+                    if value.get('elements') or value.get('warnings') or value.get('covered_by_tables') or native['pages'][str(number)].get('native_usable'):
                         enhanced[str(number)] = value
             # A process can exit after writing a checkpoint and before publishing.
             # Recover that edition even when every page was already completed.
             if enhanced:self.publish_pages(row, native, enhanced)
-            remaining = [n for n in numbers if str(n) not in enhanced]
+            retry_pages = {int(n) for n, p in enhanced.items() if p.get('warnings')}
+            remaining = [n for n in numbers if str(n) not in enhanced or n in retry_pages]
             if mode == 'cloud':
                 from .mineru import MinerUClient
                 key = self.settings.mineru_key()
@@ -218,19 +219,23 @@ class EnhancementWorker:
                     result = {str(batch[0]): json.loads((dest / 'result.json').read_text('utf-8'))}
                 else:
                     dest = root / mode / ('batch-' + '-'.join(map(str, batch)))
-                    result = client.parse(row['path'], batch, dest)
+                    result = client.parse(row['path'], batch, dest, **({'refresh': True} if retry_pages.intersection(batch) else {}))
                     for number, value in result.items():
                         target = root / mode / number; target.mkdir(parents=True, exist_ok=True)
                         atomic_json(target / 'result.json', value)
                 # Empty OCR is a completed check, but must never erase native text.
                 for number, page in result.items():
-                    if page.get('elements') or native['pages'][number].get('native_usable'): enhanced[number] = page
+                    if page.get('elements') or page.get('warnings') or page.get('covered_by_tables') or native['pages'][number].get('native_usable'): enhanced[number] = page
                 self.publish_pages(row, native, enhanced)
-                if any(not p.get('elements') and not native['pages'][n].get('elements') for n,p in result.items()):
-                    if mode == 'cloud':(dest / 'cloud-task.json').unlink(missing_ok=True)
+                if any(not p.get('elements') and not p.get('warnings') and not p.get('covered_by_tables') and not native['pages'][n].get('elements') for n,p in result.items()):
+                    if mode == 'cloud':
+                        (dest / 'cloud-task.json').unlink(missing_ok=True)
+                        (dest / 'result.zip').unlink(missing_ok=True)
                     raise ValueError('部分页面尚未取得可核查正文，已保留其他页面，可重试')
-            self.registry.finish_enhancement(row, 'done')
-            self.registry.event(row, 'ocr', started, 'complete', {'mode': mode, 'pages': numbers})
+            incomplete = sorted(int(n) for n, p in enhanced.items() if p.get('warnings'))
+            reason = ('第 ' + '、'.join(map(str, incomplete)) + ' 页部分表格未完成识别；正文和其他表格已保留，关键词索引和向量化继续，可单独重试。') if incomplete else None
+            self.registry.finish_enhancement(row, 'partial' if incomplete else 'done', reason)
+            self.registry.event(row, 'ocr', started, 'partial' if incomplete else 'complete', {'mode': mode, 'pages': numbers, 'incomplete_pages': incomplete})
         except PdfPaused:
             self.registry.finish_enhancement(row, 'queued')
             self.registry.event(row, 'ocr', started, 'paused')
