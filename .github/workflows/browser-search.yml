@@ -1,7 +1,7 @@
 name: Browser search on macOS and Windows
 on:
   push:
-    branches: [fix/search-entry-support]
+    branches: [main, fix/search-entry-support]
   pull_request:
     paths:
       - 'browser-extension/**'
@@ -53,3 +53,13 @@ jobs:
       - name: Build the Windows native host
         if: runner.os == 'Windows'
         run: python scripts/build_browser.py
+      - name: Verify the final Windows release archive
+        if: runner.os == 'Windows' && startsWith(github.event.head_commit.message, 'Release ') && hashFiles('scripts/release_runtime_checks.py') != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          $releaseVersion = (Get-Content versions.json | ConvertFrom-Json).backend
+          $releaseAsset = "Agent-for-Research-$releaseVersion-Windows-x64.zip"
+          gh release download "v$releaseVersion" --repo "$env:GITHUB_REPOSITORY" --pattern "$releaseAsset" --dir work/release-archive
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          python scripts/release_runtime_checks.py --archive "work/release-archive/$releaseAsset"
