@@ -1,15 +1,19 @@
 {
   "date": "2026-12-06",
-  "purpose": "Shared Windows and Apple Silicon Mac source 0.3.59",
+  "purpose": "Shared Windows and Apple Silicon Mac source 0.3.60",
   "versions": {
-    "backend": "0.3.59",
-    "zotero_plugin": "0.3.45",
-    "browser_extension": "0.2.6"
+    "backend": "0.3.60",
+    "zotero_plugin": "0.3.46",
+    "browser_extension": "0.2.7"
   },
   "files": {
     ".github/workflows/browser-search.yml": {
       "bytes": 2990,
       "sha256": "1e0f3904f0d4c4065b96382038c657acd99ae982183f21d47ae4b3e36dd372e8"
+    },
+    ".github/workflows/ocr-release.yml": {
+      "bytes": 2020,
+      "sha256": "5bcd8e748104a92085258fefc958bab9159cae9ae68fed6216f09c208406473b"
     },
     ".gitignore": {
       "bytes": 171,
@@ -21,7 +25,7 @@
     },
     "README.md": {
       "bytes": 8000,
-      "sha256": "2ca7ae6f5441af7af75a4e77d94b503aea82bc11cdf8bfbd864191957e00411b"
+      "sha256": "f5e97dd60e89ea98cff7ceef34e4ecfcd144e0101df1d36f5b31d40f34d091f7"
     },
     "assets/branding/README.md": {
       "bytes": 710,
@@ -44,20 +48,20 @@
       "sha256": "7f31f5b7e13d74e9072c76e6abeb78b5201af5b29eceaaf3644d60221186f164"
     },
     "backend/pyproject.toml": {
-      "bytes": 1372,
-      "sha256": "749e35e898bb0d9aa8125f3cf4cecb0bac00fb4d20cc45f5662f2abd4f70747d"
+      "bytes": 1407,
+      "sha256": "f4dbd52c65c141e5ccd37ca43b074797e059f56709c0d9c6a62b291dfeedd4af"
     },
     "backend/requirements-macos-arm64-lock.txt": {
-      "bytes": 4003,
-      "sha256": "ea698da5d1d978e13c475f58e8487cc6645c325d1f92dc35382d649b88b15fe7"
+      "bytes": 4060,
+      "sha256": "abc0b522a7c0063ccfe7532470da67b0c9a404160c438ebd26b7299d08388f90"
     },
     "backend/requirements-windows-lock.txt": {
-      "bytes": 4347,
-      "sha256": "b75ad1fc06e1cf1b8e728166b747d69453e3fa89086175e6aeab05c160a9d96d"
+      "bytes": 4390,
+      "sha256": "8b975d8362a4845f761220bfe5937b9ddd7dc151d4504b1629cd05c108da5df9"
     },
     "backend/requirements.txt": {
-      "bytes": 389,
-      "sha256": "4e08cbcfa391c48b06fbee52dd392122b3c388f32d21f4386b47ce377f65ddf8"
+      "bytes": 418,
+      "sha256": "e5bd423e6367e72d1fca52a21aaea667aa4855abf42e25499f90d5d861661e2d"
     },
     "backend/src/rag_chunking/__init__.py": {
       "bytes": 84,
@@ -160,8 +164,8 @@
       "sha256": "15a9070ee2081052f03d20ac6dff0ac43a70f66e5b60989359ddf319a995aac1"
     },
     "backend/src/thesis_research/chat_assets/i18n.js": {
-      "bytes": 63482,
-      "sha256": "dd6aab79487c16b7ed28c122440b237dec4a48a65aff231e43aa454c1e7c4913"
+      "bytes": 63996,
+      "sha256": "8e0d9f5e7314bb66dfbe7bcf3f8d67c66eaf9b2feb81d462dfad2d0d6f4cb592"
     },
     "backend/src/thesis_research/chat_model.py": {
       "bytes": 3665,
@@ -357,7 +361,7 @@
     },
     "backend/src/zotero_research/__init__.py": {
       "bytes": 155,
-      "sha256": "141276b6bde730cc4a7ce6bde79ed6f5133de4a5af8e641119a50e9767a6a7c9"
+      "sha256": "93b90ff6848ebf3e53e273b27f5f4f05a865e3c9989c9029224ba44ee6d9231a"
     },
     "backend/src/zotero_research/api.py": {
       "bytes": 13625,
@@ -400,12 +404,12 @@
       "sha256": "e3046eaaa2e9a472f86da94b257a482610a5718ae1e36e8ed9605a8455e94776"
     },
     "backend/src/zotero_research/document_processing.py": {
-      "bytes": 8939,
-      "sha256": "b3c50b183db1d8ef6d797d891f62915a38512bf6f4feab180471fb90146b370c"
+      "bytes": 10348,
+      "sha256": "452db57e0c2a081183a86a0189f5b6eec6d247f8b0e210890c6877c316ccb5a6"
     },
     "backend/src/zotero_research/enhancement.py": {
-      "bytes": 15143,
-      "sha256": "7ca98220bdd27bd862a1bffb9b7fe15ebdbfdc1adfe21df0f44e0f1b1cdc5948"
+      "bytes": 16004,
+      "sha256": "45e3de81fc5d060e23c58c59dd0282af12fa155ed780d53bd26d86277cc2752a"
     },
     "backend/src/zotero_research/fulltext_links.py": {
       "bytes": 1134,
@@ -428,8 +432,8 @@
       "sha256": "04f690d8c698bc2bdf7d6f936b75f699addbb50ef4f17a71ca32e2983fdd696b"
     },
     "backend/src/zotero_research/mineru.py": {
-      "bytes": 12049,
-      "sha256": "8461c8601594e683299b30cb5dabf6b39478d3c5985a83abc73d55085fa9c67c"
+      "bytes": 20671,
+      "sha256": "9e6b09e407678c80fdd3a003eee145a8c97c997584041aec367268032441ca14"
     },
     "backend/src/zotero_research/model_capacity_catalog.json": {
       "bytes": 29317,
@@ -468,8 +472,8 @@
       "sha256": "3b07a2ccac3bb1978ffa25858ae726f92e5f0fdc92cce8b6b24f59045ed71088"
     },
     "backend/src/zotero_research/scopes.py": {
-      "bytes": 18572,
-      "sha256": "23ac232f5fcada9e68a2cabb90eafea853b42494b7e44d9984fabdca397ff0c5"
+      "bytes": 18649,
+      "sha256": "d810f45ba6c43a06399cda6c0f4bc547840ae0415eb30d230bc06f10589aa9d0"
     },
     "backend/src/zotero_research/settings.py": {
       "bytes": 40630,
@@ -500,8 +504,8 @@
       "sha256": "e7e02aa58fa21a81c05ff853bbec6a6cc324d124026a3d72b2c81e8f671fcd2a"
     },
     "browser-extension/i18n.js": {
-      "bytes": 63482,
-      "sha256": "dd6aab79487c16b7ed28c122440b237dec4a48a65aff231e43aa454c1e7c4913"
+      "bytes": 63996,
+      "sha256": "8e0d9f5e7314bb66dfbe7bcf3f8d67c66eaf9b2feb81d462dfad2d0d6f4cb592"
     },
     "browser-extension/icons/agent-128.png": {
       "bytes": 21364,
@@ -521,7 +525,7 @@
     },
     "browser-extension/manifest.json": {
       "bytes": 1228,
-      "sha256": "7a40ef338beaafbe04ff3689b04f59ea045413a5e818100765c4d4df88829ff4"
+      "sha256": "51ddd17c86e608d7b57f895e5d4b320f59932aadf6fa367d9eeb92a79b2a076b"
     },
     "browser-extension/popup.css": {
       "bytes": 444,
@@ -553,11 +557,11 @@
     },
     "docs/GITHUB_RELEASE.md": {
       "bytes": 1710,
-      "sha256": "3df8ac90cb06906b4fe693ff4a64bd142b764b1b556e954ac7459b7e4bb028d0"
+      "sha256": "2f1d1eaa5809bee7af100652fcd45586bd3acaf0c92e2bea432c1850bfc93f21"
     },
     "docs/MACOS.md": {
       "bytes": 2013,
-      "sha256": "85b4dc0634124bd5966ca3e9f1b42887035f81fbacd5698bae62f0c2cf3d462a"
+      "sha256": "882c443d20bedf31c43ca4aaba6fcecbc5274edc2cb053cde3c350ac96113717"
     },
     "docs/MODEL_CAPACITY_CATALOG.md": {
       "bytes": 9578,
@@ -599,6 +603,10 @@
       "bytes": 3816,
       "sha256": "ce8c97e099663925ec29f9efcd202c76a17441127da01b7e77c4d039f219002b"
     },
+    "docs/RELEASE-0.3.60.md": {
+      "bytes": 2999,
+      "sha256": "35e20c70c06204cc624c06bf799c5af1255b1878cee19704355de9a0aeb89803"
+    },
     "docs/RELEASE_NOTES_0.3.51.md": {
       "bytes": 1829,
       "sha256": "1540b1626ba4184a6bde5264231c0dc47a87aa972d2a87ee91fcfcb699d9666f"
@@ -616,16 +624,16 @@
       "sha256": "3c7467fda24d2cba85f5e016bd58f3773cf7b7a2c29573366e2c06a930229d1f"
     },
     "docs/THIRD_PARTY.json": {
-      "bytes": 59145,
-      "sha256": "324fea877704844b395f31468266f3d4eef80e610053ecba842849ab9e8f33c1"
+      "bytes": 59772,
+      "sha256": "6de28f93ab714427c05673f6154f44a331909697125229b75c1b27a5ab19c9ad"
     },
     "docs/THIRD_PARTY_MACOS.json": {
-      "bytes": 49902,
-      "sha256": "613823fc2fb74bcfd9489fcbc26db9de1daef94e4e9aecfce519401b550b73b2"
+      "bytes": 50559,
+      "sha256": "2d957783edbde5649a87d8f8e8c1dd3505d0c10b628c1fbc8cd2537003cf4218"
     },
     "docs/WINDOWS_BUILD.md": {
       "bytes": 1927,
-      "sha256": "f6d5618fe46ccdac93c11f1a06b802355472b48674159258e1f6be1d8bd73f24"
+      "sha256": "ad7dbb9dcc91e8e4380b1c3a27077c11fbc62ce82671e9f4f988699f491f8008"
     },
     "docs/api-protocols-0.3.19.md": {
       "bytes": 2529,
@@ -735,6 +743,10 @@
       "bytes": 989,
       "sha256": "e93716da6b9c0d5a4a1df60fe695b370f0695603d21f6f83f053e42cfc10caf7"
     },
+    "docs/licenses-macos/cffi-2.1.1/licenses/LICENSE": {
+      "bytes": 1123,
+      "sha256": "5ba24ddc57067f9249add644c3afc41a5d6dc37e23433ef759d95df370b0af63"
+    },
     "docs/licenses-macos/charset-normalizer-3.5.3/licenses/LICENSE": {
       "bytes": 1071,
       "sha256": "6d0d41bfe170ac6c7dc248c9a63e254d0fb45a60d50a8257d0af92c6e249b887"
@@ -758,6 +770,18 @@
     "docs/licenses-macos/colorlog-6.12.0/licenses/LICENSE": {
       "bytes": 1107,
       "sha256": "b1d9082bc483623fd59fc7279b457f0e40d942a76426cde257239e04dfe4125a"
+    },
+    "docs/licenses-macos/cryptography-51.0.1/licenses/LICENSE": {
+      "bytes": 197,
+      "sha256": "3e0c7c091a948b82533ba98fd7cbb40432d6f1a9acbf85f5922d2f99a93ae6bb"
+    },
+    "docs/licenses-macos/cryptography-51.0.1/licenses/LICENSE.APACHE": {
+      "bytes": 11360,
+      "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe"
+    },
+    "docs/licenses-macos/cryptography-51.0.1/licenses/LICENSE.BSD": {
+      "bytes": 1532,
+      "sha256": "602c4c7482de6479dd2e9793cda275e5e63d773dacd1eca689232ab7008fb4fb"
     },
     "docs/licenses-macos/dataclasses-json-0.6.7/LICENSE": {
       "bytes": 1084,
@@ -1370,6 +1394,10 @@
     "docs/licenses-macos/pyclipper-1.4.0/licenses/LICENSE": {
       "bytes": 1110,
       "sha256": "32ee7398e3123736fd14e9f08287edc2d97ace102ab54d8dc4edc8d31c651fa8"
+    },
+    "docs/licenses-macos/pycparser-3.12/licenses/LICENSE": {
+      "bytes": 1543,
+      "sha256": "0a9e78156ae8b96caf1b4f11ac2df424b83de29736f9e757630548a6272fdf90"
     },
     "docs/licenses-macos/pydantic-2.14.4/licenses/LICENSE": {
       "bytes": 1129,
@@ -2247,6 +2275,10 @@
       "bytes": 989,
       "sha256": "e93716da6b9c0d5a4a1df60fe695b370f0695603d21f6f83f053e42cfc10caf7"
     },
+    "docs/licenses/cffi-2.1.1/licenses/LICENSE": {
+      "bytes": 1123,
+      "sha256": "5ba24ddc57067f9249add644c3afc41a5d6dc37e23433ef759d95df370b0af63"
+    },
     "docs/licenses/charset-normalizer-3.5.2/licenses/LICENSE": {
       "bytes": 1092,
       "sha256": "18577485d3704f1a479ded8e573c0976cfed315fd2fd17983fa988da4c2f70d1"
@@ -2270,6 +2302,18 @@
     "docs/licenses/colorlog-6.12.0/licenses/LICENSE": {
       "bytes": 1107,
       "sha256": "b1d9082bc483623fd59fc7279b457f0e40d942a76426cde257239e04dfe4125a"
+    },
+    "docs/licenses/cryptography-51.0.1/licenses/LICENSE": {
+      "bytes": 197,
+      "sha256": "3e0c7c091a948b82533ba98fd7cbb40432d6f1a9acbf85f5922d2f99a93ae6bb"
+    },
+    "docs/licenses/cryptography-51.0.1/licenses/LICENSE.APACHE": {
+      "bytes": 11360,
+      "sha256": "aac73b3148f6d1d7111dbca32099f68d26c644c6813ae1e4f05f6579aa2663fe"
+    },
+    "docs/licenses/cryptography-51.0.1/licenses/LICENSE.BSD": {
+      "bytes": 1532,
+      "sha256": "602c4c7482de6479dd2e9793cda275e5e63d773dacd1eca689232ab7008fb4fb"
     },
     "docs/licenses/dataclasses-json-0.6.7/LICENSE": {
       "bytes": 1084,
@@ -2962,6 +3006,10 @@
     "docs/licenses/pyclipper-1.4.0/licenses/LICENSE": {
       "bytes": 1131,
       "sha256": "73c25539e7fb486b834c33747d579e0bc56c0f984294c88f3cb2329420ba300f"
+    },
+    "docs/licenses/pycparser-3.12/licenses/LICENSE": {
+      "bytes": 1543,
+      "sha256": "0a9e78156ae8b96caf1b4f11ac2df424b83de29736f9e757630548a6272fdf90"
     },
     "docs/licenses/pydantic-2.14.3/licenses/LICENSE": {
       "bytes": 1129,
@@ -4112,8 +4160,8 @@
       "sha256": "049ce6a4f464ceea54340e370b7ca1d316054f4a0c598d94e9693a5ce8762b2d"
     },
     "plugin/chat-view.js": {
-      "bytes": 78233,
-      "sha256": "61eecc36b211a30f455ffafae8c9125f067b385ffe2e9a0249e2f3dfd8772353"
+      "bytes": 78273,
+      "sha256": "f4576c4c2071250a8d527d0b0767b03cb880dfb92a9cfbf68bc5c6b84fbee698"
     },
     "plugin/chat-window.xhtml": {
       "bytes": 424,
@@ -4128,8 +4176,8 @@
       "sha256": "734de3625d3b400602bdcc464e3ef722bb5e85b0d9b94bb79a9836562003fce7"
     },
     "plugin/i18n.js": {
-      "bytes": 63482,
-      "sha256": "dd6aab79487c16b7ed28c122440b237dec4a48a65aff231e43aa454c1e7c4913"
+      "bytes": 63996,
+      "sha256": "8e0d9f5e7314bb66dfbe7bcf3f8d67c66eaf9b2feb81d462dfad2d0d6f4cb592"
     },
     "plugin/icons/agent-128.png": {
       "bytes": 21364,
@@ -4149,7 +4197,7 @@
     },
     "plugin/manifest.json": {
       "bytes": 587,
-      "sha256": "db33442a7c9e7288d4e55c7669d3571cebbc506321a02df45907a1f3196827be"
+      "sha256": "5dba1115740e12506f46fae7a3cdc48b4e0af0bc7b962ba662d0e083772e9f52"
     },
     "plugin/preferences.xhtml": {
       "bytes": 243,
@@ -4157,7 +4205,7 @@
     },
     "plugin/runtime-installer.js": {
       "bytes": 13124,
-      "sha256": "4da70e7271f8dcb7d6025b5cde080afb3b4a309841ce5f96cd4b56bfb69fe7bc"
+      "sha256": "45dac3233237f998bd4a12216a29c42d5cbfc17550204ed032073d0afdf67661"
     },
     "plugin/screenshot.js": {
       "bytes": 9082,
@@ -4395,13 +4443,17 @@
       "bytes": 10326,
       "sha256": "4e1d0cf6932ffb25fdfb236b7b4b3a9ff58b074bd221cd0e2ab5c8345cfd5e7f"
     },
+    "scripts/rebuild_release_runtime.py": {
+      "bytes": 13078,
+      "sha256": "cab0af0d2909a68afc5def1df8152fee9dfb446de99f17ccc70ff531ce44ea60"
+    },
     "scripts/recovery_ui_checks.js": {
       "bytes": 1473,
       "sha256": "5dc90121ef596eb30f948312e36b153522410a534e828df2e8694a16aae32807"
     },
     "scripts/release_runtime_checks.py": {
-      "bytes": 10194,
-      "sha256": "672bca9489217131ed49ad2a6b9ccce34e0c0a856d7ce0860e5b83518f13ff75"
+      "bytes": 10513,
+      "sha256": "d3cc4e5a25ed5891e5f5637864495771446c4f84f69f9132fb82e81eab9b8129"
     },
     "scripts/review_ui_checks.js": {
       "bytes": 15422,
@@ -4767,6 +4819,10 @@
       "bytes": 7464,
       "sha256": "bc43e1b3ef7daf6b4d10871e9bb36625d33056b4e8ccfbc7d63215a271371dee"
     },
+    "tests/test_mineru_partial_tables.py": {
+      "bytes": 9526,
+      "sha256": "678b024f2ad1cde81621d6f23bfcbd0fade5c40c12a620a278f7d88ab8d58968"
+    },
     "tests/test_model_capability_settings.py": {
       "bytes": 5384,
       "sha256": "d889e5e257b57cb2cf5097d3f0fd71d82e8074bcbe6ba50724f2934a1c387510"
@@ -4860,12 +4916,12 @@
       "sha256": "469e94771184bb1f36723a9c66100f414735d4d99080f0958141ff6087397874"
     },
     "ui/strings.json": {
-      "bytes": 60509,
-      "sha256": "abc13235cbcb8189d9c49239112f5679099d0059cdb46eb0f3b0e21bb9e91e63"
+      "bytes": 61023,
+      "sha256": "b44580a182f46dd6f086e3f0bb79a40825ad0b3e00bcec22e21e72c58ed7d4b5"
     },
     "versions.json": {
       "bytes": 92,
-      "sha256": "62d1a0701409800bf9570b458694e0bd75776c09d37986943aa08aa3419a1fe7"
+      "sha256": "b894d24808a5b9d35574102badca53b7f643a6a6a0a3063e6901c6dcceb91c32"
     }
   }
 }

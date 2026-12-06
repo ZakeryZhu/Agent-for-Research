@@ -13,7 +13,9 @@ Components: Zotero plugin **0.3.46**, local runtime **0.3.60**, browser extensio
 
 ## Validation
 
-The release workflow builds and checks the Windows x64 and macOS arm64 packages separately. Checks cover AES PDF splitting, partial-table isolation, cross-page provenance, indexing and embedding independence, cancellation, retry behavior, and preservation of previous citation editions. Each final archive is extracted into an isolated directory, checked against its integrity manifest and current application source, and started with a fresh profile. Conversation persistence is checked across a server restart.
+The [native release validation](https://github.com/ZakeryZhu/Agent-for-Research/actions/runs/47649404624) passed on both Windows x64 and macOS 15 arm64. Windows passed 73 regression tests, with one POSIX-only test skipped; Mac passed all 74. Checks cover AES PDF splitting, partial-table isolation, cross-page provenance, indexing and embedding independence, cancellation, retry behavior, and preservation of previous citation editions.
+
+Both final archives were extracted into isolated directories, checked against their integrity manifests and current application source, and started with fresh profiles. Base-runtime AES PDF handling, optional OCR-library imports, rejected unauthenticated access, and conversation persistence across a server restart passed on both systems. These release checks used synthetic data and made no model API requests.
 
 The local regression also replayed 47 previously failing documents: 21 encrypted PDFs (2,036 selected pages) and 26 saved MinerU results containing 216 recovered tables. No private documents, chat history, keys or cloud result archives are included in this release.
 

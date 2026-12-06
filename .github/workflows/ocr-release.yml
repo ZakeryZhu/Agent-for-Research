@@ -31,6 +31,10 @@ jobs:
           node-version: '22'
       - name: Rebuild and test the exact platform archive
         run: python scripts/rebuild_release_runtime.py --platform ${{ matrix.platform }}
+      - name: Require an unpublished draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python -c "import json,subprocess; assert json.loads(subprocess.check_output(['gh','release','view','v0.3.60','--repo','${{ github.repository }}','--json','isDraft']))['isDraft'], 'Refusing to overwrite a published release'"
       - name: Upload verified platform packages to the draft release
         env:
           GH_TOKEN: ${{ github.token }}

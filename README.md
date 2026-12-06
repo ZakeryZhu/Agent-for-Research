@@ -7,7 +7,7 @@ Read and compare papers in Zotero, ask questions about selected passages and scr
 ## Install
 
 1. Download the XPI above. In Zotero, open **Tools → Plugins**, click the gear, choose **Install Plugin From File…**, and select the downloaded XPI. Enable the plugin if Zotero prompts.
-2. Leave Zotero open while the plugin downloads, verifies and starts the runtime for your computer. Open **Zotero Settings → Agent for Research** to see progress. The base download is about **208–211 MiB**. Once it starts, you can configure your model and chat while the optional local OCR libraries install in the background (about **238 MiB on Mac** or **243 MiB on Windows**). Allow about 2 GB for initial setup, plus space for OCR model resources and your index. Installing OCR components does not authorize document OCR.
+2. Leave Zotero open while the plugin downloads, verifies and starts the runtime for your computer. Open **Zotero Settings → Agent for Research** to see progress. The base download is about **212–222 MiB**. Once it starts, you can configure your model and chat while the optional local OCR libraries install in the background (about **238 MiB on Mac** or **243 MiB on Windows**). Allow about 2 GB for initial setup, plus space for OCR model resources and your index. Installing OCR components does not authorize document OCR.
 3. In the plugin settings, add a model provider and your API key. Under chat models, search by model name or fetch the provider's list, select a default, then save and test the connection. Open a PDF, click **Agent for Research**, and ask a question.
 
 | Platform | Requirements |

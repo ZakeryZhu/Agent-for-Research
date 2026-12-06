@@ -6,23 +6,23 @@ var ZRARuntime = {
   packages: {
     mac: {
       asset: 'Agent-for-Research-0.3.60-macOS-arm64.zip',
-      size: 220388011,
-      sha256: '3a1eb335a9e8e7d7fb2663ff662e5f0ac5463e933659a848e2846a2f44a97d09',
+      size: 232670402,
+      sha256: '56bfd5210a2f956d4b71fe1624a19ea6c73a336260ea8e9f8c39de57d9db3777',
       payload: 'Agent for Research.app',
       launcher: ['Contents', 'MacOS', 'zra-launcher'],
       launcherHash: '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
       manifest: ['Contents', 'Resources', 'runtime-manifest.json'],
-      manifestHash: 'd53fd8a87f17be272d9135dcd4bd88bed2fafff67f5447fec213833eaf8b14ae'
+      manifestHash: 'a80999333c3aa492fdf23378eef1818ea91b94607859c904fcc03abbd079418f'
     },
     win: {
       asset: 'Agent-for-Research-0.3.60-Windows-x64.zip',
-      size: 217882563,
-      sha256: '8ea6c1e3c38fa54fb502abd9f6a6930cbc84205bd63ad6877fdfd8d7ca86dec7',
+      size: 222092237,
+      sha256: 'd8568a27b23f80b918a496529622fa58e20db7930bf427f1fa585d48fb525252',
       payload: 'Agent-for-Research-0.3.60-Windows-x64',
       launcher: ['启动科研助手.exe'],
       launcherHash: '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
       manifest: ['runtime-manifest.json'],
-      manifestHash: '2d5b14500ae93b777a2195fe2c3177c45794f1f982990b023f2cec7a2c9f2b2b'
+      manifestHash: '48f80fb52bc6cb14e426386db22d22895fb049d178bdc6a72637e0d64437f940'
     }
   },
 
