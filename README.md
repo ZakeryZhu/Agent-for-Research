@@ -4,6 +4,10 @@ Read and compare papers in Zotero, ask questions about selected passages and scr
 
 **[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.60/zotero-research-agent-0.3.46.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.60)
 
+[![Agent for Research explaining Attention Is All You Need alongside the PDF in Zotero](assets/screenshots/paper-reading-en.png)](https://raw.githubusercontent.com/ZakeryZhu/Agent-for-Research/main/assets/screenshots/paper-reading-en.png)
+
+*Explaining Attention Is All You Need alongside the PDF in Zotero. Click the image to view it at full resolution.*
+
 ## Install
 
 1. Download the XPI above. In Zotero, open **Tools → Plugins**, click the gear, choose **Install Plugin From File…**, and select the downloaded XPI. Enable the plugin if Zotero prompts.
