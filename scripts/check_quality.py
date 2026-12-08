@@ -24,15 +24,13 @@ def main():
     if args.only != 'static':
         scratch = ROOT / 'work'
         scratch.mkdir(exist_ok=True)
-        # A fresh, short directory avoids shared temp ACLs and Windows MAX_PATH.
+        # A fresh system-temp directory avoids shared pytest ACLs and deep clones.
         # Pytest may clear --basetemp, so pass only this newly-created directory.
-        test_temp = Path(tempfile.mkdtemp(prefix='pt-', dir=scratch))
-        assert test_temp.resolve().is_relative_to(scratch.resolve())
+        temp_root = Path(tempfile.gettempdir()).resolve()
+        test_temp = Path(tempfile.mkdtemp(prefix='zra-', dir=temp_root))
+        assert test_temp.resolve().is_relative_to(temp_root)
+        # Keep ordinary paths: SQLite file URIs do not accept Win32 \\?\ prefixes.
         temp_path = str(test_temp.resolve())
-        if sys.platform == 'win32' and not temp_path.startswith('\\\\?\\'):
-            # A deep checkout can still exceed MAX_PATH in nested test fixtures.
-            temp_path = ('\\\\?\\UNC\\' + temp_path[2:] if temp_path.startswith('\\\\')
-                         else '\\\\?\\' + temp_path)
         commands.extend([
             ['node', 'scripts/run_js_tests.cjs'],
             [sys.executable, '-m', 'pytest', 'tests', '--import-mode=prepend',
