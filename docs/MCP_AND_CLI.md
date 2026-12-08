@@ -139,6 +139,10 @@ can use configured embedding APIs. They are not exposed as MCP tools.
 The normal engineering CI includes real local-index tests, HTTP authentication
 and scope tests, pagination tests, CLI compatibility checks and a subprocess
 stdio exchange driven by the official MCP SDK. These checks do not spend model
-credits. Native-client acceptance remains a separate check: connect each client,
+credits. The release builder installs the pinned SDK and its missing dependencies
+into both native runtimes, checks server imports, and runs the same MCP/CLI tests
+with the packaged Python interpreter before accepting an archive.
+
+Native-client acceptance remains a separate check: connect each client,
 list tools, search a fixture document and read a returned page before claiming
 that a particular installed client version has been tested end to end.
