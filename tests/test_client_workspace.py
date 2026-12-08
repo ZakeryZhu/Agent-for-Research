@@ -47,11 +47,12 @@ def ask(rt, cid, **kwargs):
 def finish(rt, tid):
     deadline = time.monotonic() + 10
     while time.monotonic() < deadline:
-        task = rt.store.get_task(tid)
         with rt.chat.lock:
             running = tid in rt.chat.jobs
         if not running:
-            return task
+            # The worker commits its final state before removing the job. Read
+            # afterwards so a concurrent finish cannot leave us with a stale row.
+            return rt.store.get_task(tid)
         time.sleep(0.01)
     pytest.fail("Client task did not terminate")
 

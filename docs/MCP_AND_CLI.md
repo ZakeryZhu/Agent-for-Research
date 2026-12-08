@@ -201,6 +201,8 @@ Windows, Linux and macOS without model credentials.
 Native-client acceptance remains a separate check. Codex CLI
 `0.171.0-alpha.13.2` was checked on Windows with a real signed-in account: a model
 read a synthetic chunk through MCP, returned a verified page citation, and recalled
-the prior turn after its session resumed. Claude Code `2.1.332` and Antigravity
+the prior turn after its session resumed. The installed Zotero interface also passed
+a two-turn Codex conversation, remembered the first turn's test word, and showed a
+successful connection check in Settings. Claude Code `2.1.332` and Antigravity
 `1.5.26` were installed and their command interfaces checked; live answer validation
 requires the user's sign-in. Native macOS client/UI acceptance remains to be run.
