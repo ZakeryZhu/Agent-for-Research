@@ -1,17 +1,15 @@
 """Model-specific capacity migration and task entry checks; no provider traffic."""
-import copy
 import json
 from types import SimpleNamespace
 
-import httpx
 import pytest
 from fastapi import HTTPException
 
-from zotero_research.settings import Settings, Vault, discovered_capabilities
+from zotero_research.settings import discovered_capabilities
 from zotero_research.runtime import research_config, PluginWorkspace
 from thesis_research.model_capacity import ModelCapacity
 from thesis_research.store import ResearchStore
-from test_model_connections import configured, MemoryVault, EmptyScope
+from test_model_connections import configured, EmptyScope
 
 
 def test_capabilities_follow_selected_connection_and_snapshot_is_immutable(tmp_path):

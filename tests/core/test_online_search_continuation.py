@@ -1,5 +1,4 @@
 """Replay an early 'site has no access' answer through the actual Agent loop."""
-import json
 
 from langchain_core.messages import AIMessage
 from test_prompt_cache_layout import CapturedModel, call, prepare, USAGE, assert_complete_tool_groups

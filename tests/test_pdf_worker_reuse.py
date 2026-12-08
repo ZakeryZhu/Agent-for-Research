@@ -4,7 +4,7 @@ from unittest.mock import Mock,patch
 
 import psutil
 from test_staged_index import runtime
-from zotero_research.pdf_job import PdfParsers,PdfProcess
+from zotero_research.pdf_job import PdfParsers
 
 
 def write_pid(path):

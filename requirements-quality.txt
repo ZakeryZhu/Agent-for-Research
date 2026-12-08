@@ -1,0 +1,2 @@
+# Development only; not bundled in the Zotero runtime.
+ruff==0.17.6

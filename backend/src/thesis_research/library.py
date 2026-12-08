@@ -1,12 +1,11 @@
 from __future__ import annotations
 import json
-import sqlite3
 import time
 import uuid
 from concurrent.futures import ThreadPoolExecutor
 from langchain_core.messages import HumanMessage, SystemMessage
 from .chat_model import ChatOpenAI
-from .retrieval import LocalLexicalSearch, RetrievalAdapter, query_terms, query_terms_full
+from .retrieval import LocalLexicalSearch, RetrievalAdapter
 from .safety import FinalizeRequired, SafetyStop
 from .rerank import RerankError, SiliconFlowReranker
 from .model_protocol import chat_options, config_options

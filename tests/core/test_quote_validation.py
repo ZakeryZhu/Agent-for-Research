@@ -1,6 +1,4 @@
 """Quote accuracy, independent summary acceptance, and the actual failed batch."""
-import json
-from pathlib import Path
 
 import pytest
 

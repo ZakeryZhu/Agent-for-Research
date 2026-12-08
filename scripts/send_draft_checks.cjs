@@ -39,7 +39,7 @@ function setup(){
  assert.equal(submitted.length,1);assert.deepEqual(Array.from(submitted[0].native_source_ids),[]);
  // Task POST cancellation is carried to its actual ID, not discarded.
  ({a,selection}=setup());const post=deferred();const stops=[];let posting=false;
- a.api=async(path,method,body)=>{if(path.endsWith('/authorization'))return {rules:[{library_id:1}]};if(path.endsWith('/stop')){stops.push(path);return {requested:true};}posting=true;return post.promise;};
+ a.api=async(path,_method,_body)=>{if(path.endsWith('/authorization'))return {rules:[{library_id:1}]};if(path.endsWith('/stop')){stops.push(path);return {requested:true};}posting=true;return post.promise;};
  sending=a.send(a.draft);selection.resolve({});while(!posting)await new Promise(r=>setImmediate(r));
  await a.stopCurrent();assert.equal(a.submission.cancelled,true);assert.equal(stops.length,0);
  post.resolve({task_id:'accepted-late'});await sending;

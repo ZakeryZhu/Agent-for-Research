@@ -1,7 +1,7 @@
 import json
 import httpx
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, ToolMessage, messages_to_dict, messages_from_dict
+from langchain_core.messages import HumanMessage, ToolMessage, messages_to_dict, messages_from_dict
 from thesis_research.chat_model import ChatOpenAI
 from thesis_research.model_protocol import chat_options
 from thesis_research.streaming import text_blocks

@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Focused native Zotero settings regression against the synthetic fixture only.
 // Do not block Zotero from starting the application plugin when add-on order differs.
 function startup(){void runChecks();}

@@ -1,7 +1,7 @@
 from dataclasses import replace
 from langchain_core.messages import AIMessage
 from test_research import config, FakeRAG
-from thesis_research.review_skill import load_review_skill, review_requested, online_requested
+from thesis_research.review_skill import load_review_skill, online_requested
 from thesis_research.agent import ResearchAgent
 from thesis_research.service import ResearchService
 from thesis_research.store import ResearchStore

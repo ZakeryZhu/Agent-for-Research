@@ -1,7 +1,10 @@
 from __future__ import annotations
 
 import onnxruntime as ort
-import torch
+import pytest
+
+torch = pytest.importorskip('torch', reason='GPU selection checks require the optional OCR dependencies')
+pytest.importorskip('docling', reason='GPU selection checks require the optional OCR dependencies')
 
 from rag_chunking.docling_parser import DoclingPdfParser
 

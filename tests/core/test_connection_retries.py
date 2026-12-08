@@ -1,14 +1,13 @@
 """Transport recovery through real SDK adapters, with no external API calls."""
 import json
 import threading
-from dataclasses import replace
 from types import SimpleNamespace
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessageChunk, HumanMessage
 from langchain_openai import ChatOpenAI
-from openai import APIConnectionError, AuthenticationError, BadRequestError, RateLimitError
+from openai import APIConnectionError, AuthenticationError, BadRequestError
 
 from test_model_capacity_budget import setup, ResponseModel
 from test_long_answers import response

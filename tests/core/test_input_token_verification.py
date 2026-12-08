@@ -1,6 +1,5 @@
 import json
 import httpx
-import pytest
 from langchain_core.messages import HumanMessage,SystemMessage
 from thesis_research.chat_model import ChatOpenAI
 from thesis_research.input_tokens import InputTokenCounter
@@ -39,7 +38,7 @@ def test_no_speculative_endpoint_calls_and_failure_is_bounded():
 
 def test_cold_byte_estimate_does_not_compact_when_provider_count_is_below_threshold(tmp_path):
     cfg=config(tmp_path);store=ResearchStore(cfg.sqlite_path);chat=store.create_conversation()
-    first=seed(store,chat,'历史问题'*200,'完整答案'*400);tid=task(store,chat)
+    seed(store,chat,'历史问题'*200,'完整答案'*400);tid=task(store,chat)
     ctx=session(cfg,store,chat,tid);original=ctx.turns[0]['messages_json']
     calls=[]
     def handler(r):calls.append(r);return httpx.Response(200,json={'input_tokens':2000,'object':'response.input_tokens'})

@@ -1,6 +1,5 @@
 """Build pinned optional OCR assets from the release's own tested libraries."""
 import hashlib
-import json
 from pathlib import Path
 import re
 import zipfile

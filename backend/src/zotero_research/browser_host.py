@@ -3,7 +3,6 @@ import json
 import struct
 import sys
 import threading
-import time
 import httpx
 from .paths import home
 

@@ -1,13 +1,11 @@
-import json
 from dataclasses import replace
 
 from langchain_core.messages import AIMessage
-import pytest
 
 from test_evidence_workflow import Corpus
 from test_execution_retrieval import setup
-from test_research import human_text, last_tool_content
-from thesis_research.agent import ResearchAgent, audit_agent_result
+from test_research import human_text
+from thesis_research.agent import ResearchAgent
 
 
 def test_repeated_reads_get_a_tool_free_answer_before_task_fails(tmp_path):

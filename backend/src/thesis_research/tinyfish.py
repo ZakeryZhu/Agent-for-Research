@@ -634,7 +634,6 @@ def _read_for_paper(paper, records, explicit_urls):
 
 def _fetch_diagnostics(paper, records, rows):
     diagnostics = []
-    title = _identity(paper['title'])
     for url in _source_urls(paper):
         record, row = records.get(url), rows.get(url, {})
         item = {'url': url, 'text_chars': len(record.get('text', '')) if record else 0}

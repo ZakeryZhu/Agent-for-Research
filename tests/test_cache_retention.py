@@ -1,5 +1,4 @@
 """Cache settings cannot leak across models, endpoints, or resumed tasks."""
-import copy
 import json
 from dataclasses import replace
 

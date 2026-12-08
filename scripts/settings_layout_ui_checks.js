@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Exercise the real preferences host using a disposable profile and local fixtures.
 function startup(){void runChecks();}
 async function runChecks(){

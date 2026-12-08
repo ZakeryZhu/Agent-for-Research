@@ -1,5 +1,4 @@
 """Online literature breadth, delivered evidence and resumable source identity."""
-import copy
 import json
 import sqlite3
 from contextlib import contextmanager

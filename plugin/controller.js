@@ -1,3 +1,4 @@
+/* exported ZRA */
 var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 /* Privileged Zotero adapter. No model text is interpreted as code or a path. */
 var ZRA={
@@ -182,7 +183,7 @@ var ZRA={
           try{await this.probeBackend();break;}
           catch(e){
             if(e.code==='unsupported_backend')throw e;
-            if(Date.now()>=deadline)throw Error(zraT('运行组件已安装，等待后台连接超时。请在设置中点击“重试连接”。'));
+            if(Date.now()>=deadline)throw Error(zraT('运行组件已安装，等待后台连接超时。请在设置中点击“重试连接”。'),{cause:e});
             await Zotero.Promise.delay(500);
           }
         }
@@ -394,7 +395,7 @@ var ZRA={
   },
   restoreChatModel(cid,messages=[]){
     const choices=this.chatModelChoices(),saved=this.savedChatModels()[this.namespace+':'+cid];
-    let choice=null,notice='';
+    let choice,notice='';
     if(saved){
       // Old preferences contain just the connection/model tuple. Never migrate
       // solely by model name: two connections can expose the same model ID.
@@ -1295,7 +1296,7 @@ var ZRA={
           this.api(this.path('/lifecycle'),'POST',{client_id:this.clientID,state:'closing'},controller.signal),
           new Promise(resolve=>{timer=lifecycleWin.setTimeout(resolve,1500);})
         ]);
-      }catch(e){}finally{lifecycleWin.clearTimeout(timer);controller.abort();}
+      }catch(e){/* Teardown must finish even if the backend has already stopped. */}finally{lifecycleWin.clearTimeout(timer);controller.abort();}
     })();
     return this.destroyPromise;
   }

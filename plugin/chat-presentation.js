@@ -1,3 +1,4 @@
+/* exported ZRAChatPresentation */
 var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 /* Two display-only receipts are absent from the 0.2.2 detail response. Read the
    current task's own saved projection, only after the conversation detail API

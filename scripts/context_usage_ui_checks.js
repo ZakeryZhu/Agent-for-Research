@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 function startup(){void runChecks();}
 async function runChecks(){
   const env=Components.classes['@mozilla.org/process/environment;1'].getService(Components.interfaces.nsIEnvironment),dir=env.get('ZRA_UI_TEST_DIR');if(!dir)return;

@@ -153,7 +153,7 @@ def test_quoted_followup_uses_older_selection_over_latest_topic(tmp_path, monkey
     service.store.finish_task(old_task,'completed','agent_finished',quote_text)
     recent_task = service.store.create_task('示现是什么意思', 'AGENT', 'test', service.config.agent_model, cid)
     service.store.add_conversation_message(cid,'user','示现是什么意思',task_id=recent_task)
-    recent_id = service.store.add_conversation_message(cid,'assistant','示现的定义。',task_id=recent_task)
+    service.store.add_conversation_message(cid,'assistant','示现的定义。',task_id=recent_task)
     service.store.finish_task(recent_task,'completed','agent_finished','示现的定义。')
     calls = []
     model_inputs = []

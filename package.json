@@ -1,0 +1,26 @@
+{
+  "name": "agent-for-research-dev",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Development checks for Agent for Research",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "check": "python scripts/check_quality.py",
+    "check:static": "python scripts/check_quality.py --only static",
+    "lint:js": "eslint plugin browser-extension ui scripts eslint.config.mjs --max-warnings=0",
+    "typecheck": "pyright",
+    "typecheck:all": "pyright --project pyright-all.json",
+    "test:js": "node scripts/run_js_tests.cjs",
+    "test": "python scripts/check_quality.py --only tests"
+  },
+  "devDependencies": {
+    "@eslint/js": "10.0.1",
+    "eslint": "10.16.0",
+    "globals": "17.15.0",
+    "linkedom": "0.18.12",
+    "pyright": "1.1.414"
+  }
+}

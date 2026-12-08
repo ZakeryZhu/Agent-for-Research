@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from dataclasses import replace
-import json
 import threading
 import time
 from types import SimpleNamespace

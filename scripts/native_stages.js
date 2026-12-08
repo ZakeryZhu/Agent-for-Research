@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 /* Isolated native acceptance harness; excluded from the shipped XPI. */
 async function startup(){
   await Zotero.initializationPromise;

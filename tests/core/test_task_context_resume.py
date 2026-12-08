@@ -5,7 +5,7 @@ import time
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage
 
-from test_research import config, FakeRAG, CHUNK_ID
+from test_research import config, FakeRAG
 from thesis_research.agent import ResearchAgent
 from thesis_research.conversation_context import ConversationContext
 from thesis_research.safety import TaskSafety

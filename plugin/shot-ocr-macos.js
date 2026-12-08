@@ -1,3 +1,4 @@
+/* exported run */
 // Apple Vision runs locally on the PDF crop passed through stdin. No screen capture.
 ObjC.import('Foundation');
 ObjC.import('Vision');

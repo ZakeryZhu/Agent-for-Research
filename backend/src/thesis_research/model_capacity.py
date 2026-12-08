@@ -95,7 +95,7 @@ class TokenEstimator:
             return False
         factor, observations = calibration.get('factor'), calibration.get('observations')
         return (calibration.get('identity') == self.identity and calibration.get('basis') == self.basis
-                and type(factor) in (int, float) and math.isfinite(factor)
+                and isinstance(factor, (int, float)) and type(factor) in (int, float) and math.isfinite(factor)
                 and (1. if self.encoder else .1) <= factor <= 8
                 and type(observations) is int and observations > 0)
 

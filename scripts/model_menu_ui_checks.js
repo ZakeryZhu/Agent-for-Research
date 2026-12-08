@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 /* Model-menu layout regression in a fresh, synthetic Zotero profile only. */
 function startup(){void runChecks();}
 async function runChecks(){
@@ -102,7 +103,7 @@ async function runChecks(){
     check('Layout and selection never create a research/model request',endingState.requests.filter(r=>r.method==='POST'&&r.path.endsWith('/tasks')).length===startingTasks&&!endingState.requests.some(r=>r.path.includes('/settings/test/')||r.path.endsWith('/settings/models')));
     check('Final conversation and draft unchanged',a.conversation===startingConversation&&a.draft===draft&&v.input.value===draft);
     report.phase='passed';
-  }catch(e){report.error=String(e)+'\n'+e.stack;if(v)try{await snapshot(v,'model-menu-failure.png');}catch{}}
+  }catch(e){report.error=String(e)+'\n'+e.stack;if(v)try{await snapshot(v,'model-menu-failure.png');}catch{/* Best-effort cleanup of the isolated test profile. */}}
   await IOUtils.writeUTF8(PathUtils.join(dir, 'report.json'),JSON.stringify(report,null,2));
   win.setTimeout(()=>Services.startup.quit(Components.interfaces.nsIAppStartup.eForceQuit),300);
 }

@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Real AddonManager upgrade/disable cycles, restricted to a disposable profile.
 function startup(){void runChecks();}
 async function runChecks(){

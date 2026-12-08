@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 /* Native interaction checks against synthetic data in a disposable profile. */
 // Do not block Zotero from starting the application plugin when add-on order differs.
 function startup(){void runChecks();}
@@ -71,7 +72,7 @@ async function runChecks(){
     await a.load('history-2');check('Switch chat clears old markers',v.navButtons.size===1 && !v.navButtons.has('1001'));
     await a.load('history-1');check('Reopen chat restores question and answer markers',v.navButtons.size===2 && v.navButtons.has('10') && v.navButtons.has('11'));
     report.phase='passed';
-  }catch(e){report.error=String(e)+'\n'+e.stack;await IOUtils.writeUTF8(PathUtils.join(dir,'report.json'),JSON.stringify(report,null,2));try{await snapshot(Zotero.ZRA.views.get(win),'failure.png');}catch{}}
+  }catch(e){report.error=String(e)+'\n'+e.stack;await IOUtils.writeUTF8(PathUtils.join(dir,'report.json'),JSON.stringify(report,null,2));try{await snapshot(Zotero.ZRA.views.get(win),'failure.png');}catch{/* Best-effort cleanup of the isolated test profile. */}}
   await IOUtils.writeUTF8(PathUtils.join(dir,'report.json'),JSON.stringify(report,null,2));
   win.setTimeout(()=>Services.startup.quit(Components.interfaces.nsIAppStartup.eForceQuit),300);
 }

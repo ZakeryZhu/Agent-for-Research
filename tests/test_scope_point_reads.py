@@ -1,5 +1,4 @@
 """Point reads keep live authorization without scanning every unrelated source."""
-from types import SimpleNamespace
 from zotero_research.scopes import ScopedRAG, ScopedMetadata
 
 

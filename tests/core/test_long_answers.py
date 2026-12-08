@@ -16,7 +16,7 @@ from test_chat_workspace import WorkspaceRAG
 from thesis_research.agent import ResearchAgent
 from thesis_research.completion import continuation_messages
 from thesis_research.config import ResearchConfig
-from thesis_research.safety import SafetyStop, TaskSafety
+from thesis_research.safety import SafetyStop
 from thesis_research.service import ResearchService
 from thesis_research.streaming import TurnCancelled, active_turn
 from thesis_research.ui import format_work_log

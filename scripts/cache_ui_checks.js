@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 /* Cache configuration acceptance against a synthetic loopback fixture only. */
 // Do not block Zotero from starting the application plugin when add-on order differs.
 function startup(){void runChecks();}
