@@ -874,7 +874,10 @@ var ZRA = {
     }
   },
   chatModelChoices() {
-    return this.settings?.chat_models || [];
+    const models = this.settings?.chat_models || [];
+    return this.settings?.external_clients
+      ? [...models, ...ZRAClientSettings.choices(this.settings)]
+      : models;
   },
   chatModels() {
     return [...new Set(this.chatModelChoices().map((choice) => choice.model))];
@@ -883,6 +886,9 @@ var ZRA = {
     const choices = this.chatModelChoices(),
       main = this.settings?.roles.main;
     return (
+      choices.find(
+        (c) => c.backend === this.settings?.external_clients?.default
+      ) ||
       choices.find((c) => c.id === this.settings?.default_model_choice) ||
       choices.find(
         (c) => c.connection === main?.connection && c.model === main?.model
@@ -915,6 +921,8 @@ var ZRA = {
   },
   chatModelTitle(choice) {
     if (!choice) return zraT('未配置聊天模型');
+    if (choice.backend)
+      return choice.name + ' · ' + (choice.model || zraT('客户端默认模型'));
     const connection = this.settings?.connections.find(
       (c) => c.id === choice.connection
     );
@@ -1667,9 +1675,10 @@ var ZRA = {
       choice = this.selectedModelChoice();
     if (!choice) throw new Error(zraT('请先在设置中添加聊天模型。'));
     const model = choice.model,
-      model_choice = choice.id,
-      model_connection = choice.connection,
+      model_choice = choice.backend ? null : choice.id,
+      model_connection = choice.backend ? null : choice.connection,
       reasoning_choice = this.selectedReasoning(choice);
+    if (choice.backend) online_search = false;
     let cid = this.conversation;
     const submission = {
       cid,
@@ -1757,6 +1766,7 @@ var ZRA = {
         'POST',
         {
           question: text,
+          agent_backend: choice.backend || 'api',
           request_id: Services.uuid.generateUUID().toString(),
           model,
           model_choice,
@@ -3878,6 +3888,8 @@ var ZRA = {
       warning.setAttribute('role', 'alert');
       root.append(warning);
     }
+    if (this.settings.external_clients)
+      ZRAClientSettings.render(this, win, root);
     const modelForm = await this.renderModelSettings(
       win,
       root,

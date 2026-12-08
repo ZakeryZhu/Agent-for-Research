@@ -63,6 +63,19 @@ function setup() {
   assert.equal(submitted[0].quote, quote);
   assert.equal(submitted[0].online_search, true);
   assert.equal(a.draft, '下一条问题');
+  ({ a, selection, submitted } = setup());
+  a.selectedModelChoice = () => ({
+    id: 'client:codex',
+    connection: 'client:codex',
+    model: '',
+    backend: 'codex'
+  });
+  sending = a.send('从 Zotero 使用 Codex', true);
+  selection.resolve({ mode: 'all' });
+  await sending;
+  assert.equal(submitted[0].agent_backend, 'codex');
+  assert.equal(submitted[0].model_choice, null);
+  assert.equal(submitted[0].online_search, false);
   ({ a, selection } = setup());
   sending = a.send(a.draft);
   selection.reject(Error('scope failure'));

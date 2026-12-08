@@ -28,6 +28,9 @@ dependencies = [
   "fastapi==0.162.0",
   "uvicorn==0.54.0",
   "httpx==0.28.1",
+  "mcp==2.3.0",
+  "mcp-types==2.3.0",
+  "psutil==7.2.2",
   "keyring==25.6.0",
   "markdown-it-py==4.2.0",
   "latex2mathml==3.81.1",
@@ -39,7 +42,8 @@ test = ["pytest==9.0.2", "psutil==7.2.2", "safetensors==0.8.0"]
 debug-ui = ["gradio==6.30.0"]
 
 [project.scripts]
-zotero-research-agent = "zotero_research.launcher:main"
+agent-for-research = "zotero_research.cli:main"
+zotero-research-agent = "zotero_research.cli:legacy_main"
 rag-chunk = "rag_chunking.cli:main"
 phd-rag = "thesis_rag.cli:main"
 phd-research = "thesis_research.cli:main"

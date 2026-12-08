@@ -203,6 +203,7 @@ def utc_timestamp(value):
 
 
 REASONS = {
+    "client_failed": "客户端任务未完成，请检查连接",
     "cancelled": "已停止",
     "interrupted": "回答未完成",
     "model_request_failed": "模型连接中断",
@@ -245,6 +246,10 @@ def status_text(task):
 def progress_text(event):
     details = event["details"]
     action = event["action"]
+    if action == "客户端状态":
+        return details.get("text", "正在连接客户端…")
+    if action == "客户端工具":
+        return "客户端正在检索和读取文献…"
     if action == "交稿前核验未通过":
         return "正在补读原文并核对引用…"
     if action == "交稿前引用核验通过":
@@ -1007,6 +1012,9 @@ class ChatWorkspace:
             )
         return dict(
             model=task["model"],
+            usage_source="client"
+            if (task.get("route_reason") or "").startswith("client:")
+            else "api",
             elapsed=task["safety"].get("elapsed_seconds"),
             status=status_text(task),
             end_reason=task["end_reason"],

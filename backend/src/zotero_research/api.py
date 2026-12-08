@@ -1,6 +1,6 @@
 import hmac
 import threading
-from typing import Annotated
+from typing import Annotated, Literal
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -24,6 +24,7 @@ class NativeMatch(BaseModel):
 
 
 class TaskInput(BaseModel):
+    agent_backend: Literal["api", "codex", "claude", "antigravity"] = "api"
     question: str = Field(min_length=1, max_length=30000)
     model: str | None = Field(default=None, max_length=180)
     model_choice: str | None = Field(default=None, max_length=180)
@@ -121,10 +122,56 @@ def create_app(token, runtime_factory=None, shutdown=None):
                 "model_discovery_v1",
                 "direct_reading_notes_v1",
                 "request_usage_v2",
+                "research_tools_v1",
+                "client_chat_v1",
             ]
             + (["runtime_upgrade_v1"] if shutdown else []),
             "upgrading": upgrade.draining,
         }
+
+    @app.get("/v1/{ns}/tools")
+    def research_tool_list(ns: str):
+        from .tool_contracts import TOOLS
+
+        from .paths import validate_namespace
+
+        validate_namespace(ns)
+        return {"tools": [tool.schema() for tool in TOOLS.values()]}
+
+    @app.post("/v1/{ns}/tools/{name}")
+    async def research_tool_call(
+        ns: str, name: str, request: Request, task_id: str | None = None
+    ):
+        from .research_tools import ResearchTools
+        from .tool_contracts import validate_arguments
+
+        body = await request.body()
+        if len(body) > 16384:
+            raise HTTPException(413, "tool_arguments_too_large")
+        try:
+            arguments = await request.json()
+        except (ValueError, UnicodeError):
+            raise ValueError("invalid_tool_arguments") from None
+        if not isinstance(arguments, dict):
+            raise ValueError("invalid_tool_arguments")
+        validate_arguments(name, arguments)
+        return await run_in_threadpool(
+            ResearchTools(runtime(ns), task_id).call, name, arguments
+        )
+
+    @app.put("/v1/{ns}/settings/clients")
+    def client_settings(ns: str, payload: dict):
+        from .client_settings import save
+
+        rt = runtime(ns)
+        with rt.settings.lock:
+            return save(rt.directory, payload)
+
+    @app.post("/v1/{ns}/clients/{kind}/check")
+    def client_check(ns: str, kind: str):
+        from .client_workspace import check_client
+
+        return check_client(runtime(ns).directory, kind)
 
     def upgrade_busy():
         with lock:

@@ -24,6 +24,7 @@
       "ZRAChatPresentation": "plugin/chat-presentation.js",
       "ZRAChatView": "plugin/chat-view.js",
       "ZRARuntime": "plugin/runtime-installer.js",
+      "ZRAClientSettings": "plugin/client-settings.js",
       "ZRAShots": "plugin/screenshot.js"
     },
     "browser-extension": {

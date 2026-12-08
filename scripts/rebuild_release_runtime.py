@@ -1,7 +1,7 @@
 """Rebuild a verified platform runtime on its native OS, then test its final ZIP.
 
 The pinned base provides the existing Python/native libraries. Only shared
-application files and explicitly pinned lightweight crypto dependencies change.
+application files and explicitly pinned crypto/MCP dependencies change.
 No user installation, configuration, documents or credentials are read.
 """
 
@@ -36,6 +36,16 @@ BASE = {
     },
 }
 CRYPTO = ("cryptography==51.0.1", "cffi==2.1.1", "pycparser==3.12")
+# The remaining SDK dependencies already exist in both verified base archives.
+# Keep these additions explicit: resolving the whole environment again could
+# replace its native libraries or split the matching OpenTelemetry packages.
+MCP = (
+    "mcp==2.3.0",
+    "mcp-types==2.3.0",
+    "PyJWT==2.15.1",
+    "python-multipart==0.0.34",
+    "sse-starlette==3.7.1",
+)
 
 
 def digest(path):
@@ -92,11 +102,20 @@ def check_runtime(python, resources):
 sys.path.insert(0,sys.argv[1])
 import cryptography,cffi,pypdf,chromadb,pypdfium2,keyring
 from zotero_research import VERSION
+from zotero_research.mcp_server import create_server
+from zotero_research.tool_client import ToolClient
+from zotero_research.client_adapters import RUNNERS
+from importlib.metadata import version
+from pathlib import Path
 from pypdf import PdfWriter,PdfReader
+assert version('mcp') == version('mcp-types') == '2.3.0'
+create_server(ToolClient(root=Path(sys.argv[1])))
+assert set(RUNNERS) == {'codex', 'claude', 'antigravity'}
 w=PdfWriter();w.add_blank_page(120,180);w.encrypt('',algorithm='AES-256')
 b=io.BytesIO();w.write(b);r=PdfReader(b);out=PdfWriter();out.add_page(r.pages[0]);out.write(io.BytesIO())
 assert VERSION==sys.argv[2]
 print('Packaged crypto roundtrip:',VERSION,platform.machine(),cryptography.__version__)
+print('Packaged MCP server:',version('mcp'))
 """
     subprocess.run(
         [
@@ -183,6 +202,7 @@ def build(which):
             "--target",
             str(site),
             *CRYPTO,
+            *MCP,
         ],
         check=True,
     )
@@ -336,6 +356,11 @@ raise SystemExit(pytest.main(sys.argv[5:]))
         "tests/test_runtime_upgrade.py",
         "tests/test_launcher_upgrade.py",
         "tests/test_update_manifest.py",
+        "tests/test_mcp_cli.py",
+        "tests/test_research_tools.py",
+        "tests/test_client_process.py",
+        "tests/test_client_adapters.py",
+        "tests/test_client_workspace.py",
     ]
     subprocess.run(
         [

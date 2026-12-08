@@ -17,6 +17,23 @@ forbidden_modules =
     thesis_research
     zotero_research
 
+[importlinter:contract:external_tool_clients]
+name = External tool transports do not load agents, storage or backend bootstrap
+type = forbidden
+source_modules =
+    zotero_research.tool_contracts
+    zotero_research.tool_client
+    zotero_research.mcp_server
+forbidden_modules =
+    rag_chunking
+    thesis_rag
+    thesis_research
+    zotero_research.sources
+    zotero_research.stages
+    zotero_research.runtime
+    zotero_research.launcher
+    zotero_research.api
+
 [importlinter:contract:chunking]
 name = Document parsing does not depend on retrieval or the application
 type = forbidden
