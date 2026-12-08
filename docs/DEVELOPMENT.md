@@ -10,7 +10,7 @@ Use Python 3.12 and Node.js 24. From the repository root, create and activate a
 Python virtual environment, then install the development dependencies:
 
 ```sh
-python -m pip install -e './backend[test]' -r requirements-quality.txt
+python -m pip install -e './backend[test,ocr]' -r requirements-quality.txt
 npm ci --ignore-scripts --no-audit --no-fund
 npm run check
 ```
@@ -21,9 +21,12 @@ Pyright gate, ESLint and the generated-translation consistency check.
 These tests use fixtures and temporary runtime homes, not model API credentials.
 Native Zotero UI/installation tests and real OCR model acceptance remain separate
 release checks; the VM/DOM tests do not replace native application testing.
-GPU-selection tests require the optional `ocr` dependencies, and the legacy
-Gradio UI tests require `debug-ui`. Their absence is reported as a skip rather
-than silently installing OCR or downloading model weights.
+The complete Python suite requires the `ocr` dependencies. CI installs them on
+all three systems, using CPU-only PyTorch wheels on Linux and Windows. GPU/MPS
+selection tests mock device availability; they do not require a GPU or model
+weights. The legacy Gradio UI tests require `debug-ui` and explicitly skip when
+that optional development interface is absent. Static checks alone only need
+the base `test` dependencies, without `ocr`.
 
 Ruff currently gates Python correctness rules (`E9`, `F`) across the backend,
 scripts and tests. A repository-wide formatting migration is not part of this
