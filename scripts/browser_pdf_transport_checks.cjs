@@ -7,10 +7,10 @@ const source = fs.readFileSync(
   require('path').join(__dirname, '../browser-extension/background.js'),
   'utf8'
 );
-const code = source.slice(
-  source.indexOf('const pdfFiles='),
-  source.indexOf('const ready=')
-);
+const start = source.search(/\bconst\s+pdfFiles\s*=/);
+const end = source.search(/\bconst\s+ready\s*=/);
+assert(start >= 0 && end > start, 'PDF transport section must be present');
+const code = source.slice(start, end);
 let backgroundRequests = 0,
   inlineRequests = 0,
   cancelled = false;
