@@ -48,8 +48,10 @@ class UpgradeInput(BaseModel):
 
 def create_app(token, runtime_factory=None, shutdown=None):
     from .browser_bridge import BrowserBridge
+    from .client_login import ClientLogins
 
     browsers = BrowserBridge()
+    logins = ClientLogins()
     runtimes = {}
     lock = threading.RLock()
     upgrade = UpgradeGate()
@@ -62,6 +64,7 @@ def create_app(token, runtime_factory=None, shutdown=None):
         try:
             yield
         finally:
+            logins.close()
             if installer:
                 installer.close()
             for runtime in runtimes.values():
@@ -124,6 +127,7 @@ def create_app(token, runtime_factory=None, shutdown=None):
                 "request_usage_v2",
                 "research_tools_v1",
                 "client_chat_v1",
+                "client_login_v1",
             ]
             + (["runtime_upgrade_v1"] if shutdown else []),
             "upgrading": upgrade.draining,
@@ -173,7 +177,21 @@ def create_app(token, runtime_factory=None, shutdown=None):
 
         return check_client(runtime(ns).directory, kind)
 
+    @app.post("/v1/{ns}/clients/{kind}/login")
+    def client_login(ns: str, kind: str):
+        return logins.start(runtime(ns).directory, ns, kind)
+
+    @app.get("/v1/{ns}/clients/{kind}/login/{login_id}")
+    def login_status(ns: str, kind: str, login_id: str):
+        return logins.status(ns, kind, login_id)
+
+    @app.delete("/v1/{ns}/clients/{kind}/login/{login_id}")
+    def cancel_login(ns: str, kind: str, login_id: str):
+        return logins.status(ns, kind, login_id, cancel=True)
+
     def upgrade_busy():
+        if logins.busy():
+            return True
         with lock:
             for rt in runtimes.values():
                 # All Zotero profiles must have released their leases. Workers

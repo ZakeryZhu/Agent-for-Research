@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import subprocess
 import sys
 import threading
 import time
@@ -12,7 +13,7 @@ from fastapi.testclient import TestClient
 import pytest
 
 from test_research_tools import literature as literature
-from zotero_research import client_settings, client_workspace
+from zotero_research import client_login, client_settings, client_workspace
 from zotero_research.api import TaskInput, create_app
 from zotero_research.client_process import ClientCancelled, ClientError
 from zotero_research.research_tools import ResearchTools
@@ -241,3 +242,89 @@ def test_settings_validation_and_authenticated_routes(client_runtime):
         )
         assert response.status_code == 200
         assert set(response.json()["clients"]) == {"codex", "claude", "antigravity"}
+
+
+@pytest.mark.parametrize(
+    "kind,args",
+    [
+        ("claude", ["auth", "login"]),
+        ("codex", ["login"]),
+        ("antigravity", ["acp", "--login"]),
+    ],
+)
+def test_client_browser_login(client_runtime, monkeypatch, kind, args):
+    rt, _ = client_runtime
+    processes = []
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "not-a-client-key")
+    monkeypatch.setattr(
+        client_login, "executable", lambda kind, override: "test program"
+    )
+
+    class Process:
+        code = None
+
+        def __init__(self, command, **kwargs):
+            assert command == ["test program", *args]
+            assert not kwargs.get("shell")
+            assert "ANTHROPIC_API_KEY" not in kwargs["env"]
+            assert kwargs["stdout"] == kwargs["stderr"] == subprocess.DEVNULL
+            processes.append(self)
+
+        def poll(self):
+            return self.code
+
+        def terminate(self):
+            self.code = -1
+
+        def wait(self, timeout=None):
+            assert self.code is not None
+            return self.code
+
+    monkeypatch.setattr(subprocess, "Popen", Process)
+    path = f"/v1/{rt.namespace}/clients/{kind}/login"
+    with TestClient(
+        create_app("local-test-token", runtime_factory=lambda directory, ns: rt)
+    ) as client:
+        assert client.post(path).status_code == 401
+        client.headers["Authorization"] = "Bearer local-test-token"
+        assert client.post(path.replace(f"/{kind}/", "/unknown/")).status_code == 422
+        initial = client.post(path, json={"command": "ignored"}).json()
+        assert set(initial) == {"id", "state"} and initial["state"] == "pending"
+        assert client.post(path).json() == initial and len(processes) == 1
+        url = path + "/" + initial["id"]
+        assert client.delete(url.replace(rt.namespace, "other")).status_code == 422
+        assert client.get(url).json() == initial
+        processes[0].code = 0
+        assert client.get(url).json()["state"] == "finished"
+        next_id = client.post(path).json()["id"]
+        assert client.delete(url).status_code == 422
+        assert client.delete(path + "/" + next_id).json()["state"] == "cancelled"
+        assert processes[1].code == -1
+        client.post(path)
+    assert processes[2].code == -1
+
+
+def test_login_expiry_and_missing_program(tmp_path, monkeypatch):
+    manager = client_login.ClientLogins()
+    monkeypatch.setattr(client_login, "executable", lambda kind, override: None)
+    with pytest.raises(ClientError, match="未找到客户端"):
+        manager.start(tmp_path, "profile", "claude")
+    monkeypatch.setattr(
+        client_login, "executable", lambda kind, override: sys.executable
+    )
+    popen = subprocess.Popen
+    monkeypatch.setattr(
+        subprocess,
+        "Popen",
+        lambda cmd, **kw: popen(
+            [sys.executable, "-c", "import time; time.sleep(15)"], **kw
+        ),
+    )
+    try:
+        job = manager.start(tmp_path, "profile", "claude")
+        assert manager.busy()
+        manager.expire("claude", job["id"])
+        assert manager.status("profile", "claude", job["id"])["state"] == "expired"
+        assert not manager.busy()
+    finally:
+        manager.close()

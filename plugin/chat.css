@@ -720,6 +720,14 @@
   display: grid;
   gap: 5px;
 }
+.zra-client-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.zra-client-card [data-ready='true'] {
+  color: #19734b;
+}
 .zra-client-card input[type='text'] {
   box-sizing: border-box;
   width: 100%;

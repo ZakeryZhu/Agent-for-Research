@@ -27,7 +27,7 @@ def check_client(directory: Path, kind: str) -> dict:
         return {
             "ready": False,
             "installed": False,
-            "message": "未找到客户端，请安装并登录，或填写可执行文件的完整路径。",
+            "message": "未找到客户端，请先安装或在高级设置中指定程序路径。",
         }
     cwd = directory / "client-workspaces/check"
     cwd.mkdir(parents=True, exist_ok=True)

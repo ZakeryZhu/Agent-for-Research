@@ -32,6 +32,7 @@ app.settings = {
           executable: '',
           model: '',
           detected: null,
+          login_supported: true,
           installed: false
         }
       ])
@@ -95,6 +96,73 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.ok(calls[1].url.endsWith('/clients/codex/check'));
   assert.equal(card.querySelector('[data-status]').textContent, 'Connected');
   assert.equal(card.querySelector('datalist option').value, 'native-model');
+  assert.equal(app.modelChoice, 'client:codex');
+  assert.equal(root.querySelectorAll('[data-action="login-client"]').length, 3);
+  const claude = root.querySelector('[data-client="claude"]');
+  assert.equal(claude.querySelector('details').hasAttribute('open'), false);
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+  let wake;
+  const fakeWin = {
+    document: window.document,
+    setTimeout: (fn) => {
+      wake = fn;
+    }
+  };
+  const history = [];
+  let connected = false,
+    cancelled = false;
+  app.api = async (url, method = 'GET') => {
+    history.push([url.split('/clients/')[1], method]);
+    if (url.endsWith('/check'))
+      return {
+        installed: true,
+        ready: connected,
+        message: connected ? 'Connected' : 'Offline'
+      };
+    if (url.endsWith('/login')) return { id: 'job1', state: 'pending' };
+    assert.ok(url.endsWith('/login/job1'));
+    if (method === 'DELETE') cancelled = true;
+    return { state: cancelled ? 'cancelled' : 'finished' };
+  };
+  // Re-render with a controllable clock and server capabilities.
+  for (const cfg of Object.values(app.settings.external_clients.clients))
+    cfg.login_supported = true;
+  const extra = window.document.body.appendChild(
+    window.document.createElement('div')
+  );
+  context.ZRAClientSettings.render(app, fakeWin, extra);
+  const active = extra.querySelector('[data-client="claude"]');
+  const signIn = active.querySelector('[data-action="login-client"]');
+  signIn.click();
+  await tick();
+  assert.equal(signIn.textContent, '取消登录');
+  connected = true;
+  wake();
+  await tick();
+  assert.deepEqual(history, [
+    ['claude/check', 'POST'],
+    ['claude/login', 'POST'],
+    ['claude/login/job1', 'GET'],
+    ['claude/check', 'POST']
+  ]);
+  assert.equal(active.querySelector('[data-status]').textContent, 'Connected');
+  signIn.click();
+  await tick();
+  assert.equal(history.length, 5);
+  assert.deepEqual(history.at(-1), ['claude/check', 'POST']);
+  connected = false;
+  signIn.click();
+  await tick();
+  signIn.click();
+  await tick();
+  wake();
+  await tick();
+  assert.ok(cancelled);
+  assert.equal(
+    active.querySelector('[data-status]').textContent,
+    '已取消登录。'
+  );
+  assert.equal(signIn.disabled, false);
   assert.equal(app.modelChoice, 'client:codex');
   console.log(
     'PASS: client settings save/probe, native paths, model choices and default selection'

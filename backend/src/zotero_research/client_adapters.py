@@ -115,7 +115,7 @@ def initialize_codex(process: JsonProcess) -> dict:
     process.notify("initialized", {})
     account = process.request("account/read", {"refreshToken": False}).get("account")
     if not account:
-        raise ClientError("Codex 尚未登录，请先打开 Codex 完成登录，再检查连接。")
+        raise ClientError("Codex 尚未登录，请在外部客户端设置中点击登录。")
     return account
 
 
@@ -455,10 +455,10 @@ def probe(kind: str, executable: str, cwd: Path) -> dict:
             status = json.loads(result.stdout)
         except ValueError:
             raise ClientError(
-                "无法读取 Claude Code 登录状态，请升级客户端并运行 claude auth login。"
+                "无法读取 Claude Code 登录状态，请升级客户端后重试。"
             ) from None
         if result.returncode or not status.get("loggedIn"):
-            raise ClientError("Claude Code 尚未登录，请先运行 claude auth login。")
+            raise ClientError("Claude Code 尚未登录，请点击“登录 Claude Code”。")
         return {"ready": True, "authentication": status.get("authMethod"), "models": []}
     with JsonProcess([executable, "acp"], cwd, cancelled) as process:
         initialize_acp(process)

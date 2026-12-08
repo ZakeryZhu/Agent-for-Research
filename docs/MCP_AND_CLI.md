@@ -14,17 +14,20 @@ Both directions are available:
 
 ## Ask a client from Zotero
 
-1. Install and sign in to the official [Codex CLI](https://developers.openai.com/codex/cli/),
+1. Install the official [Codex CLI](https://developers.openai.com/codex/cli/),
    [Claude Code](https://code.claude.com/docs/en/setup), or
    [Antigravity CLI](https://antigravity.google/docs/cli/). The CLI must be available
    on the same computer as the Zotero backend. A desktop app without its callable
    CLI is insufficient.
-2. Open plugin **Settings → External clients**. Leave the executable path blank
-   for automatic detection, or enter its absolute path. On Windows select the
+2. Open plugin **Settings → External clients** and click **Sign in** on the
+   client card. An existing CLI session is checked first. If needed, finish
+   authorization in your browser. The plugin rechecks the connection automatically.
+   You can cancel a pending sign-in. It expires after five minutes.
+3. If detection fails, open **Advanced settings**, enter the absolute path and
+   click **Save and check connection** before signing in. On Windows select the
    native `.exe`, without command-line arguments. On macOS GUI apps may not inherit
    your shell PATH; common user/Homebrew locations are also checked.
-3. Click **Save and check connection**. A detected executable alone does not mean
-   the client is signed in. This check does not send a model prompt.
+   Checking the connection does not send a model prompt.
 4. Leave the model blank to use the client's default, or select an available model.
    Choose a default answer provider if desired. Then select the client in the chat
    model menu and ask a question.

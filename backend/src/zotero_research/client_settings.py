@@ -101,7 +101,12 @@ def public(directory: Path) -> dict:
     data = read(directory)
     for kind, cfg in data["clients"].items():
         found = executable(kind, cfg["executable"])
-        cfg.update(name=CLIENTS[kind], detected=found, installed=bool(found))
+        cfg.update(
+            name=CLIENTS[kind],
+            detected=found,
+            installed=bool(found),
+            login_supported=True,
+        )
     return data
 
 
