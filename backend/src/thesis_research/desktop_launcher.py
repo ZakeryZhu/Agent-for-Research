@@ -29,7 +29,8 @@ def server_state() -> str:
 
 
 def alert(message: str) -> None:
-    ctypes.windll.user32.MessageBoxW(0, message, PAGE_TITLE, 0x10)
+    if sys.platform=='win32':ctypes.windll.user32.MessageBoxW(0, message, PAGE_TITLE, 0x10)
+    else:print(message,file=sys.stderr)
 
 
 def main() -> int:
@@ -42,7 +43,7 @@ def main() -> int:
             process = subprocess.Popen(
                 [sys.executable, "-m", "thesis_research.serve"],
                 cwd=PROJECT_ROOT,
-                creationflags=subprocess.CREATE_NO_WINDOW,
+                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform=='win32' else 0,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,

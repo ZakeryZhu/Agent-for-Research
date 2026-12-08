@@ -17,7 +17,8 @@ def main():
     if args.only != 'tests':
         commands.extend([
             [sys.executable, '-m', 'ruff', 'check', 'backend/src', 'tests', 'scripts'],
-            ['node', 'node_modules/pyright/index.js', '--pythonpath', sys.executable],
+            *[['node', 'node_modules/pyright/index.js', '--pythonpath', sys.executable,'--pythonplatform',platform]
+              for platform in ('Linux','Windows','Darwin')],
             ['node', 'node_modules/eslint/bin/eslint.js', 'plugin', 'browser-extension', 'ui', 'scripts', 'eslint.config.mjs', '--max-warnings=0'],
             [sys.executable, 'scripts/build_i18n.py', '--check'],
         ])

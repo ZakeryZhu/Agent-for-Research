@@ -27,6 +27,13 @@ not be published; rerun the workflow until every job succeeds.
 
 Review the completed draft and perform native Zotero upgrade acceptance before
 publishing it as the latest stable release. The workflow itself never publishes.
+`ZRA_UPDATE_UI_ONLY=1 python scripts/run_native_ui.py` exercises native Zotero
+update discovery, rejects a deliberately changed XPI, retries the correct file
+and checks chat retention in a disposable profile. Only that test profile allows
+the loopback HTTP feed; the shipped XPI retains the production HTTPS URL. For the
+one-time bridge, also run the lifecycle mode with `ZRA_LIFECYCLE_BASELINE` pointing
+to the verified previously published XPI; its first upgrade installs the exact new
+XPI before the subsequent lifecycle cycles.
 After publication, fetch the stable update URL anonymously, download its XPI and
 check its digest against `update_hash`. Keep old releases available: installed
 XPIs retain their own runtime pins. Copy the assembled installer pins back into

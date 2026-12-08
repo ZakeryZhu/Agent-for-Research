@@ -72,6 +72,8 @@ def run():
     if os.environ.get('ZRA_LIFECYCLE_UI_ONLY')=='1':
         with zipfile.ZipFile(xpi) as package:
             for i in range(1,4):
+                if i==1 and os.environ.get('ZRA_LIFECYCLE_BASELINE'):
+                    shutil.copy2(xpi,run_dir/'upgrade-1.xpi');continue
                 with zipfile.ZipFile(run_dir/f'upgrade-{i}.xpi','w',zipfile.ZIP_DEFLATED) as upgrade:
                     for name in package.namelist():
                         content=package.read(name)
@@ -82,7 +84,7 @@ def run():
               'applications':{'zotero':{'id':'ui-check@local.invalid','update_url':'https://updates.zra.invalid/test',
                                         'strict_min_version':'10.0','strict_max_version':'10.0.*'}}}
     with zipfile.ZipFile(extensions/'ui-check@local.invalid.xpi','w',zipfile.ZIP_DEFLATED) as z:
-        script=('context_usage_ui_checks.js' if os.environ.get('ZRA_CONTEXT_USAGE_UI_ONLY')=='1' else 'task_finish_ui_checks.js' if os.environ.get('ZRA_TASK_FINISH_UI_ONLY')=='1' else 'processing_ui_checks.js' if os.environ.get('ZRA_PROCESSING_UI_ONLY')=='1' else 'i18n_ui_checks.js' if os.environ.get('ZRA_I18N_UI_ONLY')=='1' else 'source_upgrade_ui_checks.js' if os.environ.get('ZRA_SOURCE_UPGRADE_UI_ONLY')=='1' else
+        script=('update_channel_ui_checks.js' if os.environ.get('ZRA_UPDATE_UI_ONLY')=='1' else 'context_usage_ui_checks.js' if os.environ.get('ZRA_CONTEXT_USAGE_UI_ONLY')=='1' else 'task_finish_ui_checks.js' if os.environ.get('ZRA_TASK_FINISH_UI_ONLY')=='1' else 'processing_ui_checks.js' if os.environ.get('ZRA_PROCESSING_UI_ONLY')=='1' else 'i18n_ui_checks.js' if os.environ.get('ZRA_I18N_UI_ONLY')=='1' else 'source_upgrade_ui_checks.js' if os.environ.get('ZRA_SOURCE_UPGRADE_UI_ONLY')=='1' else
                 'source_layout_ui_checks.js' if os.environ.get('ZRA_SOURCE_LAYOUT_UI_ONLY')=='1' else
                 'plugin_lifecycle_ui_checks.js' if os.environ.get('ZRA_LIFECYCLE_UI_ONLY')=='1' else
                 'settings_layout_ui_checks.js' if os.environ.get('ZRA_SETTINGS_LAYOUT_UI_ONLY')=='1' else
@@ -109,6 +111,7 @@ def run():
            'extensions.zoteroWinWordIntegration.skipInstallation':True,
            'extensions.zoteroMacWordIntegration.skipInstallation':True,
            'extensions.zra.launchConsent':False,'extensions.zra.uiLanguage':os.environ.get('ZRA_UI_LANGUAGE','auto'),'intl.locale.requested':'zh-CN','app.update.auto':False}
+    if os.environ.get('ZRA_UPDATE_UI_ONLY')=='1':prefs['extensions.checkUpdateSecurity']=False  # This disposable loopback fixture only.
     (profile/'user.js').write_text('\n'.join('user_pref('+json.dumps(k)+','+json.dumps(v)+');' for k,v in prefs.items()),'utf-8')
     fixture=start()
     if os.environ.get('ZRA_RECOVERY_UI_ONLY')=='1':
@@ -116,9 +119,23 @@ def run():
         recovery=backend/'lifecycle';recovery.mkdir();fixture.fixture.lifecycle_registry=StageRegistry(recovery)
         fixture.fixture.lifecycle_registry.pause('vector',True)
     port=fixture.server_port
+    if os.environ.get('ZRA_UPDATE_UI_ONLY')=='1':
+        from assemble_release import update_manifest
+        target_versions=json.loads((stage/'versions.json').read_text('utf8'))
+        feed=update_manifest(xpi,target_versions)
+        feed['addons']['research-agent@zra.local']['updates'][0]['update_link']=f'http://127.0.0.1:{port}/fixture/update.xpi'
+        fixture.fixture.update_feed=feed;fixture.fixture.update_xpi=xpi.read_bytes()
+        with zipfile.ZipFile(xpi) as package,zipfile.ZipFile(extensions/'research-agent@zra.local.xpi','w',zipfile.ZIP_DEFLATED) as bridge:
+            for name in package.namelist():
+                content=package.read(name)
+                if name=='manifest.json':
+                    metadata=json.loads(content);metadata['version']='0.3.46'
+                    metadata['applications']['zotero']['update_url']=f'http://127.0.0.1:{port}/fixture/updates.json'
+                    content=json.dumps(metadata).encode()
+                bridge.writestr(name,content)
     (backend/'endpoint.json').write_text(json.dumps({'service':'zotero-research-agent','protocol':1,'port':port}),'utf-8')
     (backend/'pairing.json').write_text(json.dumps({'protocol':1,'token':'ui-test'}),'utf-8')
-    env=dict(os.environ,ZRA_HOME=str(backend),ZRA_UI_TEST_DIR=str(run_dir),ZRA_UI_FIXTURE=f'http://127.0.0.1:{port}')
+    env=dict(os.environ,ZRA_HOME=str(backend),ZRA_UI_TEST_DIR=str(run_dir),ZRA_UI_FIXTURE=f'http://127.0.0.1:{port}',ZRA_UPDATE_TARGET_VERSION=version)
     shape=os.environ.get('ZRA_INTERACTION_SHAPE')
     if shape:
         shutil.copyfile(shape,run_dir/'shape.json')

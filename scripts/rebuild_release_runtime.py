@@ -175,7 +175,7 @@ raise SystemExit(pytest.main(sys.argv[5:]))
 '''
     tests=['tests/test_mineru_partial_tables.py','tests/test_native_first_processing.py','tests/test_staged_index.py',
            'tests/test_index_upgrade.py','tests/test_partial_pdf_text.py','tests/test_ocr_components.py',
-           'tests/test_release_packaging.py','tests/test_macos_platform.py','tests/test_runtime_upgrade.py','tests/test_update_manifest.py']
+           'tests/test_release_packaging.py','tests/test_macos_platform.py','tests/test_runtime_upgrade.py','tests/test_launcher_upgrade.py','tests/test_update_manifest.py']
     subprocess.run([str(python),'-I','-X','utf8','-c',code,str(resources/'backend/src'),str(ROOT/'tests'),str(ROOT/'tests/core'),str(ocr_site),
                     *tests,'-q','--tb=short','--maxfail=3','--basetemp='+str(work/('pytest-'+uuid.uuid4().hex)),
                     '--junitxml='+str(work/'pytest.xml')],cwd=ROOT,env=env,check=True,timeout=600)

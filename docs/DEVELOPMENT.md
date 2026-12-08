@@ -39,6 +39,8 @@ including OCR, browser adapters and the optional Gradio interface. New backend
 files enter the gate automatically. `npm run typecheck` and `npm run typecheck:all`
 now check the same complete scope. Use a Python 3.12 environment with all the
 development extras above; `npm run check` selects the active interpreter.
+The required static entry point runs Pyright for Linux, Windows and Darwin
+separately so platform-specific imports are checked on their supported paths.
 The gate requires zero errors. Keep API boundaries and optional values accurately
 typed; do not silence diagnostics or exclude modules to obtain a pass. `basic`
 coverage of every file does not imply that every dynamic JSON field has a strict
