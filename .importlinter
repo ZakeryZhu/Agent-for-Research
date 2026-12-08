@@ -1,0 +1,70 @@
+[importlinter]
+root_packages =
+    research_core
+    rag_chunking
+    thesis_rag
+    thesis_research
+    zotero_research
+exclude_type_checking_imports = True
+
+[importlinter:contract:core]
+name = Shared transport has no application dependencies
+type = forbidden
+source_modules = research_core
+forbidden_modules =
+    rag_chunking
+    thesis_rag
+    thesis_research
+    zotero_research
+
+[importlinter:contract:chunking]
+name = Document parsing does not depend on retrieval or the application
+type = forbidden
+source_modules = rag_chunking
+forbidden_modules =
+    thesis_rag
+    thesis_research
+    zotero_research
+
+[importlinter:contract:retrieval]
+name = Retrieval does not depend on research orchestration or Zotero
+type = forbidden
+source_modules = thesis_rag
+forbidden_modules =
+    thesis_research
+    zotero_research
+
+[importlinter:contract:storage]
+name = Persistent storage does not start applications or research agents
+type = forbidden
+source_modules =
+    thesis_rag.metadata
+    thesis_research.store
+    zotero_research.sources
+forbidden_modules =
+    thesis_research.agent
+    thesis_research.service
+    thesis_research.workspace
+    thesis_research.debug_ui
+    thesis_research.ui
+    thesis_research.serve
+    zotero_research.api
+    zotero_research.runtime
+    zotero_research.launcher
+
+[importlinter:contract:presentation]
+name = Shared presentation and model protocols do not depend on UI or bootstrap
+type = forbidden
+source_modules =
+    thesis_research.presentation
+    thesis_research.protocol_types
+    thesis_research.reasoning_capabilities
+    thesis_research.model_protocol
+forbidden_modules =
+    thesis_research.ui
+    thesis_research.debug_ui
+    thesis_research.workspace
+    thesis_research.serve
+    zotero_research.api
+    zotero_research.runtime
+    zotero_research.launcher

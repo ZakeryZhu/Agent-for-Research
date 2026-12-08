@@ -2,5 +2,8 @@ target-version = "py312"
 extend-exclude = ["work", "dist", "build", ".runtime", "node_modules"]
 
 [lint]
-# Start with correctness checks. Formatting is a separate, reviewable migration.
+# Correctness linting; Ruff formatting is enforced by the same quality entry point.
 select = ["E9", "F"]
+
+[format]
+line-ending = "lf"

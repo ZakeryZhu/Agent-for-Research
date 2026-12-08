@@ -1,0 +1,14 @@
+node_modules/
+work/
+outputs/
+dist/
+build/
+.runtime/
+.venv/
+.local/
+.git/
+.import_linter_cache/
+# Generated from ui/runtime.js and ui/strings.json; build_i18n.py verifies them.
+plugin/i18n.js
+browser-extension/i18n.js
+backend/src/thesis_research/chat_assets/i18n.js

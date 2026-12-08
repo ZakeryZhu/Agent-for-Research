@@ -1,5 +1,11 @@
 /* exported ZRARuntime */
-var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
+var zraT =
+  typeof ZRAI18n !== 'undefined'
+    ? (...args) => ZRAI18n.t(...args)
+    : (s, ...values) =>
+        s.replace(/\{(\d+)\}/g, (m, n) =>
+          values[n] == null ? m : String(values[n])
+        );
 /* Install only the platform archives pinned in this XPI. User data lives outside
  * the versioned runtime directory and is never unpacked into or replaced. */
 var ZRARuntime = {
@@ -8,22 +14,28 @@ var ZRARuntime = {
     mac: {
       asset: 'Agent-for-Research-0.3.61-macOS-arm64.zip',
       size: 232689728,
-      sha256: 'd360851669c5532a52a732a9b98b4b91e31619a81aca6d73cef6a9310924c501',
+      sha256:
+        'd360851669c5532a52a732a9b98b4b91e31619a81aca6d73cef6a9310924c501',
       payload: 'Agent for Research.app',
       launcher: ['Contents', 'MacOS', 'zra-launcher'],
-      launcherHash: '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
+      launcherHash:
+        '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
       manifest: ['Contents', 'Resources', 'runtime-manifest.json'],
-      manifestHash: '826cae2df2520aef3189a95830f074b23922eb108d6b3e8023da0f36748d7b46'
+      manifestHash:
+        '826cae2df2520aef3189a95830f074b23922eb108d6b3e8023da0f36748d7b46'
     },
     win: {
       asset: 'Agent-for-Research-0.3.61-Windows-x64.zip',
       size: 222100694,
-      sha256: 'c9689edf830f4cce6aefbab84a22df413d1927b41aafea02e0a9e1e3b2c00ad6',
+      sha256:
+        'c9689edf830f4cce6aefbab84a22df413d1927b41aafea02e0a9e1e3b2c00ad6',
       payload: 'Agent-for-Research-0.3.61-Windows-x64',
       launcher: ['启动科研助手.exe'],
-      launcherHash: '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
+      launcherHash:
+        '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
       manifest: ['runtime-manifest.json'],
-      manifestHash: '5dacf033caf7085a764190baff264a6211929c25f26fec925d93a7880c15a90d'
+      manifestHash:
+        '5dacf033caf7085a764190baff264a6211929c25f26fec925d93a7880c15a90d'
     }
   },
 
@@ -40,15 +52,25 @@ var ZRARuntime = {
   },
 
   async matches(path, expected) {
-    return await IOUtils.exists(path) && await IOUtils.computeHexDigest(path, 'sha256') === expected;
+    return (
+      (await IOUtils.exists(path)) &&
+      (await IOUtils.computeHexDigest(path, 'sha256')) === expected
+    );
   },
 
   async recordedLauncher(home, pkg) {
     try {
-      const record = await IOUtils.readJSON(PathUtils.join(home, 'installation.json'));
-      if (record.service !== 'zotero-research-agent' || record.protocol !== 1 ||
-          record.sha256 !== pkg.launcherHash || typeof record.launcher !== 'string' ||
-          !PathUtils.isAbsolute(record.launcher)) return null;
+      const record = await IOUtils.readJSON(
+        PathUtils.join(home, 'installation.json')
+      );
+      if (
+        record.service !== 'zotero-research-agent' ||
+        record.protocol !== 1 ||
+        record.sha256 !== pkg.launcherHash ||
+        typeof record.launcher !== 'string' ||
+        !PathUtils.isAbsolute(record.launcher)
+      )
+        return null;
       const file = Zotero.File.pathToFile(record.launcher);
       let parent = file;
       for (const name of [...pkg.launcher].reverse()) {
@@ -56,21 +78,47 @@ var ZRARuntime = {
         parent = parent.parent;
       }
       if (Zotero.isMac && !parent.leafName.endsWith('.app')) return null;
-      const metadata = PathUtils.join(parent.path, ...pkg.manifest.slice(0, -1), 'versions.json');
-      if ((await IOUtils.readJSON(metadata)).backend !== this.version) return null;
-      return await this.matches(file.path, pkg.launcherHash) ? file.path : null;
-    } catch { return null; }
+      const metadata = PathUtils.join(
+        parent.path,
+        ...pkg.manifest.slice(0, -1),
+        'versions.json'
+      );
+      if ((await IOUtils.readJSON(metadata)).backend !== this.version)
+        return null;
+      return (await this.matches(file.path, pkg.launcherHash))
+        ? file.path
+        : null;
+    } catch {
+      return null;
+    }
   },
 
   async verifiedPayload(path, pkg) {
-    return await this.matches(PathUtils.join(path, ...pkg.launcher), pkg.launcherHash) &&
-           await this.matches(PathUtils.join(path, ...pkg.manifest), pkg.manifestHash);
+    return (
+      (await this.matches(
+        PathUtils.join(path, ...pkg.launcher),
+        pkg.launcherHash
+      )) &&
+      (await this.matches(
+        PathUtils.join(path, ...pkg.manifest),
+        pkg.manifestHash
+      ))
+    );
   },
 
   async download(app, pkg, archive) {
-    const url = 'https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v' + this.version + '/' + pkg.asset;
-    let offset = await IOUtils.exists(archive) ? (await IOUtils.stat(archive)).size : 0;
-    if (offset > pkg.size) { await IOUtils.remove(archive); offset = 0; }
+    const url =
+      'https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v' +
+      this.version +
+      '/' +
+      pkg.asset;
+    let offset = (await IOUtils.exists(archive))
+      ? (await IOUtils.stat(archive)).size
+      : 0;
+    if (offset > pkg.size) {
+      await IOUtils.remove(archive);
+      offset = 0;
+    }
     if (offset === pkg.size) return;
     const win = Zotero.getMainWindow();
     const controller = new win.AbortController();
@@ -80,27 +128,43 @@ var ZRARuntime = {
       win.clearTimeout(timer);
       timer = win.setTimeout(() => controller.abort(), 90000);
     };
-    const progress = () => app.runtimeStatus(zraT('正在下载本地运行组件 · ') + Math.floor(100 * offset / pkg.size) + '%');
+    const progress = () =>
+      app.runtimeStatus(
+        zraT('正在下载本地运行组件 · ') +
+          Math.floor((100 * offset) / pkg.size) +
+          '%'
+      );
     progress();
     try {
       resetTimeout();
       const response = await win.fetch(url, {
-        credentials: 'omit', referrerPolicy: 'no-referrer', cache: 'no-store',
-        headers: offset ? {Range: 'bytes=' + offset + '-'} : {}, signal: controller.signal
+        credentials: 'omit',
+        referrerPolicy: 'no-referrer',
+        cache: 'no-store',
+        headers: offset ? { Range: 'bytes=' + offset + '-' } : {},
+        signal: controller.signal
       });
-      if (!response.ok || !response.body) throw Error(zraT('运行组件下载失败（HTTP ') + response.status + '）。');
+      if (!response.ok || !response.body)
+        throw Error(zraT('运行组件下载失败（HTTP ') + response.status + '）。');
       if (response.status === 206) {
-        const expected = 'bytes ' + offset + '-' + (pkg.size - 1) + '/' + pkg.size;
-        if (response.headers.get('Content-Range') !== expected) throw Error(zraT('下载服务器返回了不匹配的分段。'));
+        const expected =
+          'bytes ' + offset + '-' + (pkg.size - 1) + '/' + pkg.size;
+        if (response.headers.get('Content-Range') !== expected)
+          throw Error(zraT('下载服务器返回了不匹配的分段。'));
       } else if (response.status === 200) {
         offset = 0;
-      } else { throw Error(zraT('下载服务器返回了不支持的状态。')); }
+      } else {
+        throw Error(zraT('下载服务器返回了不支持的状态。'));
+      }
       if (!offset) await IOUtils.write(archive, new Uint8Array(0));
       const buffer = new Uint8Array(1024 * 1024);
       let used = 0;
       const flush = async () => {
-        if (offset + used > pkg.size) throw Error(zraT('运行组件大小超出发布记录。'));
-        await IOUtils.write(archive, buffer.subarray(0, used), {mode: 'append'});
+        if (offset + used > pkg.size)
+          throw Error(zraT('运行组件大小超出发布记录。'));
+        await IOUtils.write(archive, buffer.subarray(0, used), {
+          mode: 'append'
+        });
         offset += used;
         used = 0;
         progress();
@@ -108,7 +172,7 @@ var ZRARuntime = {
       const reader = response.body.getReader();
       try {
         for (;;) {
-          const {done, value} = await reader.read();
+          const { done, value } = await reader.read();
           if (done) break;
           resetTimeout();
           for (let i = 0; i < value.length;) {
@@ -120,8 +184,11 @@ var ZRARuntime = {
           }
         }
         if (used) await flush();
-      } finally { reader.releaseLock(); }
-      if (offset !== pkg.size) throw Error(zraT('下载中断，已保留收到的数据。'));
+      } finally {
+        reader.releaseLock();
+      }
+      if (offset !== pkg.size)
+        throw Error(zraT('下载中断，已保留收到的数据。'));
     } finally {
       win.clearTimeout(timer);
       controller.abort();
@@ -130,42 +197,87 @@ var ZRARuntime = {
   },
 
   unpackCommand(archive, stage) {
-    if (Zotero.isMac) return {command: '/usr/bin/ditto', arguments: ['-x', '-k', archive, stage]};
-    const command = PathUtils.join(Services.dirsvc.get('SysD', Components.interfaces.nsIFile).path,
-      'WindowsPowerShell', 'v1.0', 'powershell.exe');
+    if (Zotero.isMac)
+      return {
+        command: '/usr/bin/ditto',
+        arguments: ['-x', '-k', archive, stage]
+      };
+    const command = PathUtils.join(
+      Services.dirsvc.get('SysD', Components.interfaces.nsIFile).path,
+      'WindowsPowerShell',
+      'v1.0',
+      'powershell.exe'
+    );
     const win = Zotero.getMainWindow();
     // Encode UTF-16 code units, including both halves of a surrogate pair.
     // Only Base64 enters the PowerShell source; paths are never script syntax.
-    const encode = value => win.btoa(value.split('').map(c =>
-      String.fromCharCode(c.charCodeAt(0) & 255, c.charCodeAt(0) >>> 8)).join(''));
-    const decoded = value => "[System.Text.Encoding]::Unicode.GetString([System.Convert]::FromBase64String('" + encode(value) + "'))";
+    const encode = (value) =>
+      win.btoa(
+        value
+          .split('')
+          .map((c) =>
+            String.fromCharCode(c.charCodeAt(0) & 255, c.charCodeAt(0) >>> 8)
+          )
+          .join('')
+      );
+    const decoded = (value) =>
+      "[System.Text.Encoding]::Unicode.GetString([System.Convert]::FromBase64String('" +
+      encode(value) +
+      "'))";
     // Some Windows tar versions skip valid UTF-8 ZIP names outside the ANSI
     // code page. The built-in .NET ZIP reader preserves those names.
-    const script = "$ErrorActionPreference = 'Stop'; try { " +
+    const script =
+      "$ErrorActionPreference = 'Stop'; try { " +
       "[AppContext]::SetSwitch('Switch.System.IO.UseLegacyPathHandling', $false); " +
       "[AppContext]::SetSwitch('Switch.System.IO.BlockLongPaths', $false); " +
-      "Add-Type -AssemblyName System.IO.Compression.FileSystem; " +
-      "[System.IO.Compression.ZipFile]::ExtractToDirectory(" + decoded(archive) + ', ' + decoded(stage) +
-      ", [System.Text.Encoding]::UTF8); exit 0 " +
-      "} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }";
-    return {command, arguments: ['-NoLogo', '-NoProfile', '-NonInteractive', '-EncodedCommand', encode(script)]};
+      'Add-Type -AssemblyName System.IO.Compression.FileSystem; ' +
+      '[System.IO.Compression.ZipFile]::ExtractToDirectory(' +
+      decoded(archive) +
+      ', ' +
+      decoded(stage) +
+      ', [System.Text.Encoding]::UTF8); exit 0 ' +
+      '} catch { [Console]::Error.WriteLine($_.Exception.Message); exit 1 }';
+    return {
+      command,
+      arguments: [
+        '-NoLogo',
+        '-NoProfile',
+        '-NonInteractive',
+        '-EncodedCommand',
+        encode(script)
+      ]
+    };
   },
 
   async unpack(archive, stage) {
-    const {Subprocess} = ChromeUtils.importESModule('resource://gre/modules/Subprocess.sys.mjs');
-    const child = await Subprocess.call({...this.unpackCommand(archive, stage), stderr: 'stdout'});
-    const [, result] = await Promise.all([child.stdout.readString(), child.wait()]);
-    if (result.exitCode !== 0) throw Error(zraT('运行组件解压失败，请检查磁盘空间后重试。'));
+    const { Subprocess } = ChromeUtils.importESModule(
+      'resource://gre/modules/Subprocess.sys.mjs'
+    );
+    const child = await Subprocess.call({
+      ...this.unpackCommand(archive, stage),
+      stderr: 'stdout'
+    });
+    const [, result] = await Promise.all([
+      child.stdout.readString(),
+      child.wait()
+    ]);
+    if (result.exitCode !== 0)
+      throw Error(zraT('运行组件解压失败，请检查磁盘空间后重试。'));
   },
 
   async install(app, pkg) {
     const root = PathUtils.join(app.home, 'runtimes');
-    await IOUtils.makeDirectory(root, {permissions: 0o700});
-    const dest = PathUtils.join(root, this.version + (Zotero.isMac ? '.app' : ''));
+    await IOUtils.makeDirectory(root, { permissions: 0o700 });
+    const dest = PathUtils.join(
+      root,
+      this.version + (Zotero.isMac ? '.app' : '')
+    );
     const launcher = PathUtils.join(dest, ...pkg.launcher);
     // The OS releases this SQLite write lock on process death. Distinct profiles
     // sharing an OS account may start together and must never append to one file.
-    const file = Zotero.File.pathToFile(PathUtils.join(root, 'install-lock.sqlite'));
+    const file = Zotero.File.pathToFile(
+      PathUtils.join(root, 'install-lock.sqlite')
+    );
     const db = Services.storage.openUnsharedDatabase(file);
     const archive = PathUtils.join(root, pkg.asset + '.part');
     let stage;
@@ -173,10 +285,14 @@ var ZRARuntime = {
       db.executeSimpleSQL('PRAGMA busy_timeout=0');
       for (;;) {
         if (app.destroyed) throw Error(zraT('插件已关闭。'));
-        try { db.executeSimpleSQL('BEGIN IMMEDIATE'); break; }
-        catch (e) {
+        try {
+          db.executeSimpleSQL('BEGIN IMMEDIATE');
+          break;
+        } catch (e) {
           if (db.lastError !== 5 && db.lastError !== 6) throw e;
-          app.runtimeStatus(zraT('正在等待另一个 Zotero 窗口完成运行组件安装…'));
+          app.runtimeStatus(
+            zraT('正在等待另一个 Zotero 窗口完成运行组件安装…')
+          );
           await Zotero.Promise.delay(500);
         }
       }
@@ -184,11 +300,11 @@ var ZRARuntime = {
       // names and only remove directories created by this installer under lock.
       for (const entry of await IOUtils.getChildren(root)) {
         if (/^stage-[a-f0-9-]{36}$/i.test(PathUtils.filename(entry))) {
-          await IOUtils.remove(entry, {recursive: true, ignoreAbsent: true});
+          await IOUtils.remove(entry, { recursive: true, ignoreAbsent: true });
         }
       }
       if (await this.verifiedPayload(dest, pkg)) {
-        await IOUtils.remove(archive, {ignoreAbsent: true});
+        await IOUtils.remove(archive, { ignoreAbsent: true });
         return launcher;
       }
       for (let attempt = 0; ; attempt++) {
@@ -196,7 +312,7 @@ var ZRARuntime = {
         try {
           await this.download(app, pkg, archive);
           app.runtimeStatus(zraT('正在校验运行组件…'));
-          if (!await this.matches(archive, pkg.sha256)) {
+          if (!(await this.matches(archive, pkg.sha256))) {
             await IOUtils.remove(archive);
             throw Error(zraT('运行组件 SHA-256 校验失败。'));
           }
@@ -208,112 +324,181 @@ var ZRARuntime = {
         }
       }
       app.runtimeStatus(zraT('正在安装本地运行组件…'));
-      stage = PathUtils.join(root, 'stage-' + Services.uuid.generateUUID().toString().slice(1,-1));
-      await IOUtils.makeDirectory(stage, {permissions: 0o700});
+      stage = PathUtils.join(
+        root,
+        'stage-' + Services.uuid.generateUUID().toString().slice(1, -1)
+      );
+      await IOUtils.makeDirectory(stage, { permissions: 0o700 });
       await this.unpack(archive, stage);
       const payload = PathUtils.join(stage, pkg.payload);
-      if (!await this.verifiedPayload(payload, pkg)) throw Error(zraT('解压后的运行组件与发布清单不符。'));
+      if (!(await this.verifiedPayload(payload, pkg)))
+        throw Error(zraT('解压后的运行组件与发布清单不符。'));
       if (app.destroyed) throw Error(zraT('插件已关闭。'));
       let backup;
       if (await IOUtils.exists(dest)) {
         backup = PathUtils.join(stage, 'previous');
-        await IOUtils.move(dest, backup, {noOverwrite: true});
+        await IOUtils.move(dest, backup, { noOverwrite: true });
       }
-      try { await IOUtils.move(payload, dest, {noOverwrite: true}); }
-      catch (error) {
-        if (backup) await IOUtils.move(backup, dest, {noOverwrite: true});
+      try {
+        await IOUtils.move(payload, dest, { noOverwrite: true });
+      } catch (error) {
+        if (backup) await IOUtils.move(backup, dest, { noOverwrite: true });
         throw error;
       }
       await IOUtils.remove(archive);
       return launcher;
     } finally {
-      try { if (stage) await IOUtils.remove(stage, {recursive:true}); }
-      finally { db.close(); }
+      try {
+        if (stage) await IOUtils.remove(stage, { recursive: true });
+      } finally {
+        db.close();
+      }
     }
   },
 
-  compareVersions(a,b) {
-    const stable=/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
-    if(typeof a!=='string'||typeof b!=='string'||!stable.test(a)||!stable.test(b)){
-      const error=Error(zraT('本地运行组件版本无效，请更新运行组件。'));error.code='unsupported_backend';throw error;
+  compareVersions(a, b) {
+    const stable = /^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+    if (
+      typeof a !== 'string' ||
+      typeof b !== 'string' ||
+      !stable.test(a) ||
+      !stable.test(b)
+    ) {
+      const error = Error(zraT('本地运行组件版本无效，请更新运行组件。'));
+      error.code = 'unsupported_backend';
+      throw error;
     }
-    const left=a.split('.').map(Number),right=b.split('.').map(Number);
-    for(let i=0;i<3;i++){if(left[i]!==right[i])return left[i]<right[i]?-1:1;}
+    const left = a.split('.').map(Number),
+      right = b.split('.').map(Number);
+    for (let i = 0; i < 3; i++) {
+      if (left[i] !== right[i]) return left[i] < right[i] ? -1 : 1;
+    }
     return 0;
   },
 
   async prepare(app) {
     const pkg = this.packageForHost();
     const previous = await this.recordedLauncher(app.home, pkg);
-    return previous || await this.install(app, pkg);
+    return previous || (await this.install(app, pkg));
   },
 
   async upgrade(app) {
     // Download and verify first. A network/integrity failure must leave the old
     // service and all running research tasks untouched.
     app.runtimeStatus(zraT('正在准备更新本地运行组件…'));
-    const path=await this.prepare(app);
-    const deadline=Date.now()+120000;
-    let stopping=false;
-    while(!app.destroyed){
+    const path = await this.prepare(app);
+    const deadline = Date.now() + 120000;
+    let stopping = false;
+    while (!app.destroyed) {
       let connection;
-      try{connection=await app.readBackend();}
-      catch(error){
-        if(error.code==='unsupported_backend')throw error;
-        if(stopping)break;
+      try {
+        connection = await app.readBackend();
+      } catch (error) {
+        if (error.code === 'unsupported_backend') throw error;
+        if (stopping) break;
         // The old process may have exited independently while downloading.
-        return this.start(app,path);
+        return this.start(app, path);
       }
-      const {base,token,health}=connection;
-      if(health.version===this.version)return;
-      if(this.compareVersions(health.version,this.version)>0)throw Error(zraT('本地组件版本较新，请先更新 Zotero 插件。'));
-      if(!health.capabilities.includes('runtime_upgrade_v1')){
-        throw Error(zraT('新版运行组件已准备好。旧版后台不支持自动退出，请完成任务后重启电脑，再打开 Zotero。聊天和索引会保留。'));
+      const { base, token, health } = connection;
+      if (health.version === this.version) return;
+      if (this.compareVersions(health.version, this.version) > 0)
+        throw Error(zraT('本地组件版本较新，请先更新 Zotero 插件。'));
+      if (!health.capabilities.includes('runtime_upgrade_v1')) {
+        throw Error(
+          zraT(
+            '新版运行组件已准备好。旧版后台不支持自动退出，请完成任务后重启电脑，再打开 Zotero。聊天和索引会保留。'
+          )
+        );
       }
-      if(!stopping){
-        const win=Zotero.getMainWindow(),controller=new win.AbortController();
-        this.handover=controller;
-        const timer=win.setTimeout(()=>controller.abort(),5000);
-        try{
-          const response=await win.fetch(base+'/v1/update/prepare',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
-            body:JSON.stringify({expected_version:health.version,target_version:this.version}),signal:controller.signal});
-          const result=await response.json();
-          if(response.ok&&result.state==='stopping')stopping=true;
-          else if(response.status!==409||result.detail!=='runtime_busy')throw Error(zraT('运行组件升级协商失败，请重试连接。'));
-        }finally{win.clearTimeout(timer);this.handover=null;}
+      if (!stopping) {
+        const win = Zotero.getMainWindow(),
+          controller = new win.AbortController();
+        this.handover = controller;
+        const timer = win.setTimeout(() => controller.abort(), 5000);
+        try {
+          const response = await win.fetch(base + '/v1/update/prepare', {
+            method: 'POST',
+            headers: {
+              Authorization: 'Bearer ' + token,
+              'Content-Type': 'application/json'
+            },
+            body: JSON.stringify({
+              expected_version: health.version,
+              target_version: this.version
+            }),
+            signal: controller.signal
+          });
+          const result = await response.json();
+          if (response.ok && result.state === 'stopping') stopping = true;
+          else if (response.status !== 409 || result.detail !== 'runtime_busy')
+            throw Error(zraT('运行组件升级协商失败，请重试连接。'));
+        } finally {
+          win.clearTimeout(timer);
+          this.handover = null;
+        }
       }
-      if(Date.now()>=deadline)throw Error(zraT('后台仍在使用中。请等待任务完成并关闭其他 Zotero 窗口，然后在设置中重试连接。'));
+      if (Date.now() >= deadline)
+        throw Error(
+          zraT(
+            '后台仍在使用中。请等待任务完成并关闭其他 Zotero 窗口，然后在设置中重试连接。'
+          )
+        );
       app.runtimeStatus(zraT('正在等待后台空闲，聊天和索引数据会保留…'));
       await Zotero.Promise.delay(1000);
     }
-    if(!app.destroyed)await this.start(app,path);
+    if (!app.destroyed) await this.start(app, path);
   },
 
-  async start(app,preparedPath) {
-    const path = preparedPath || await this.prepare(app);
+  async start(app, preparedPath) {
+    const path = preparedPath || (await this.prepare(app));
     if (app.destroyed) return;
     app.runtimeStatus(zraT('正在启动本地运行组件…'));
-    const process = Components.classes['@mozilla.org/process/util;1'].createInstance(Components.interfaces.nsIProcess);
+    const process = Components.classes[
+      '@mozilla.org/process/util;1'
+    ].createInstance(Components.interfaces.nsIProcess);
     let file = Zotero.File.pathToFile(path);
     let args = [];
     if (Zotero.isMac) {
       // Ask Launch Services to open the actual bundle so normal system policies apply.
       const logs = PathUtils.join(app.home, 'logs');
-      await IOUtils.makeDirectory(logs, {permissions: 0o700});
-      args = ['-g', '-n', '--stderr', PathUtils.join(logs, 'runtime-start.log'), '--env', 'ZRA_HOME=' + app.home, file.parent.parent.parent.path];
+      await IOUtils.makeDirectory(logs, { permissions: 0o700 });
+      args = [
+        '-g',
+        '-n',
+        '--stderr',
+        PathUtils.join(logs, 'runtime-start.log'),
+        '--env',
+        'ZRA_HOME=' + app.home,
+        file.parent.parent.parent.path
+      ];
       // A second, isolated data home must not claim the user's browser hosts.
-      const standardHome = PathUtils.join(Services.dirsvc.get('Home', Components.interfaces.nsIFile).path, 'Library', 'Application Support', 'ZoteroResearchAgent');
-      if (app.home !== standardHome) args.push('--args', '--no-browser-register');
+      const standardHome = PathUtils.join(
+        Services.dirsvc.get('Home', Components.interfaces.nsIFile).path,
+        'Library',
+        'Application Support',
+        'ZoteroResearchAgent'
+      );
+      if (app.home !== standardHome)
+        args.push('--args', '--no-browser-register');
       file = Zotero.File.pathToFile('/usr/bin/open');
     }
     process.init(file);
-    await new Promise((resolve, reject) => process.runwAsync(args, args.length, {
-      observe(subject, topic) {
-        if (topic === 'process-finished' && subject.exitValue === 0) resolve();
-        else reject(Error(zraT('系统未能启动本地运行组件，请检查系统提示后重试。')));
-      }
-    }));
+    await new Promise((resolve, reject) =>
+      process.runwAsync(args, args.length, {
+        observe(subject, topic) {
+          if (topic === 'process-finished' && subject.exitValue === 0)
+            resolve();
+          else
+            reject(
+              Error(zraT('系统未能启动本地运行组件，请检查系统提示后重试。'))
+            );
+        }
+      })
+    );
   },
 
-  cancel() { this.transfer?.abort();this.handover?.abort(); }
+  cancel() {
+    this.transfer?.abort();
+    this.handover?.abort();
+  }
 };

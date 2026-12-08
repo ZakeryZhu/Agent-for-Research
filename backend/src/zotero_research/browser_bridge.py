@@ -3,6 +3,7 @@
 No cookies, passwords, arbitrary scripts or arbitrary filesystem paths cross this
 protocol. A task leases one tab; changing the UI selection cannot retarget it.
 """
+
 import copy
 import threading
 import time
@@ -15,16 +16,17 @@ COMMAND_TIMEOUT_SECONDS = 90
 
 def safe_url(value):
     if not isinstance(value, str) or len(value) > 8192:
-        raise ValueError('网页地址无效')
+        raise ValueError("网页地址无效")
     url = urlsplit(value)
-    if url.scheme != 'https' or not url.hostname or url.username or url.password:
-        raise ValueError('浏览器研究仅接受 HTTPS 文献网页')
+    if url.scheme != "https" or not url.hostname or url.username or url.password:
+        raise ValueError("浏览器研究仅接受 HTTPS 文献网页")
     from thesis_research.tinyfish import _public_link
+
     if not _public_link(value):
-        raise ValueError('不能打开本地或内部服务地址')
+        raise ValueError("不能打开本地或内部服务地址")
     # Browsers serialize a bare HTTPS origin with a trailing slash. Normalize
     # that equivalent spelling before validating a newly created tab.
-    return urlunsplit((url.scheme, url.netloc, url.path or '/', url.query, ''))
+    return urlunsplit((url.scheme, url.netloc, url.path or "/", url.query, ""))
 
 
 class BrowserBridge:
@@ -39,159 +41,226 @@ class BrowserBridge:
         self.controls = []
 
     def register(self, payload):
-        if payload.get('browser') not in {'Chrome', 'Edge'}:
-            raise ValueError('不支持的浏览器')
+        if payload.get("browser") not in {"Chrome", "Edge"}:
+            raise ValueError("不支持的浏览器")
         sid = uuid4().hex
         with self.lock:
-            self.sessions[sid] = {'id': sid, 'browser': payload['browser'],
-                'name': str(payload.get('name') or payload['browser'])[:80],
-                'tabs': [], 'seen': time.monotonic()}
+            self.sessions[sid] = {
+                "id": sid,
+                "browser": payload["browser"],
+                "name": str(payload.get("name") or payload["browser"])[:80],
+                "tabs": [],
+                "seen": time.monotonic(),
+            }
             self.update(sid, payload)
-        return {'session_id': sid}
+        return {"session_id": sid}
 
     def _session(self, sid):
         session = self.sessions.get(sid)
-        if not session or time.monotonic() - session['seen'] > 15:
-            raise ValueError('浏览器连接已断开，请重新连接原浏览器')
+        if not session or time.monotonic() - session["seen"] > 15:
+            raise ValueError("浏览器连接已断开，请重新连接原浏览器")
         return session
 
     def update(self, sid, payload):
-        tabs = payload.get('tabs', [])
+        tabs = payload.get("tabs", [])
         if not isinstance(tabs, list) or len(tabs) > 500:
-            raise ValueError('浏览器网页目录无效')
+            raise ValueError("浏览器网页目录无效")
         clean = []
         for tab in tabs:
-            if type(tab.get('id')) is not int or tab['id'] < 0:
-                raise ValueError('无效的网页编号')
+            if type(tab.get("id")) is not int or tab["id"] < 0:
+                raise ValueError("无效的网页编号")
             # An unrelated internal/private tab must not disconnect the browser.
-            try: url = safe_url(tab.get('url'))
-            except ValueError: continue
+            try:
+                url = safe_url(tab.get("url"))
+            except ValueError:
+                continue
             # Readiness hints come from the browser's tab inventory, not page
             # text. Ignore malformed/older-extension hints without losing the
             # browser connection. They do not establish website login status.
-            accessed = tab.get('last_accessed', 0)
-            accessed = int(accessed) if (type(accessed) in (int, float)
-                and 0 <= accessed <= time.time() * 1000 + 300_000) else 0
-            clean.append({'id': tab['id'], 'title': str(tab.get('title', ''))[:200], 'url': url,
-                          'active': tab.get('active') is True,
-                          'suspended': tab.get('suspended') is True,
-                          'last_accessed': accessed})
+            accessed = tab.get("last_accessed", 0)
+            accessed = (
+                int(accessed)
+                if (
+                    type(accessed) in (int, float)
+                    and 0 <= accessed <= time.time() * 1000 + 300_000
+                )
+                else 0
+            )
+            clean.append(
+                {
+                    "id": tab["id"],
+                    "title": str(tab.get("title", ""))[:200],
+                    "url": url,
+                    "active": tab.get("active") is True,
+                    "suspended": tab.get("suspended") is True,
+                    "last_accessed": accessed,
+                }
+            )
         with self.lock:
             session = self._session(sid)
             session.update(tabs=clean, seen=time.monotonic())
-        return {'ok': True}
+        return {"ok": True}
 
     def public(self):
         with self.lock:
-            return {'sessions': [{k: copy.deepcopy(s[k]) for k in ('id', 'name', 'browser', 'tabs')}
-                                 for s in self.sessions.values() if time.monotonic()-s['seen'] < 15]}
+            return {
+                "sessions": [
+                    {k: copy.deepcopy(s[k]) for k in ("id", "name", "browser", "tabs")}
+                    for s in self.sessions.values()
+                    if time.monotonic() - s["seen"] < 15
+                ]
+            }
 
     def bind(self, sid, tab_id):
         with self.lock:
             session = self._session(sid)
-            tab = next((t for t in session['tabs'] if t['id'] == tab_id), None)
+            tab = next((t for t in session["tabs"] if t["id"] == tab_id), None)
             if not tab:
-                raise ValueError('该网页已关闭或不可用，请重新打开目标网站')
+                raise ValueError("该网页已关闭或不可用，请重新打开目标网站")
             key = (sid, tab_id)
             if key in self.leases:
-                raise ValueError('此网页正在执行另一项研究，请等待结束或选择另一个网页')
+                raise ValueError("此网页正在执行另一项研究，请等待结束或选择另一个网页")
             lease = uuid4().hex
             self.leases[key] = lease
-            return BrowserBinding(self, sid, tab_id, lease, session['browser'], copy.deepcopy(tab))
+            return BrowserBinding(
+                self, sid, tab_id, lease, session["browser"], copy.deepcopy(tab)
+            )
 
     def poll(self, sid):
         with self.lock:
             session = self._session(sid)
-            session['seen'] = time.monotonic()
+            session["seen"] = time.monotonic()
             for index, item in enumerate(self.controls):
-                if item['session'] == sid:
-                    return {'command': self.controls.pop(index)['command']}
+                if item["session"] == sid:
+                    return {"command": self.controls.pop(index)["command"]}
             for item in self.pending.values():
-                if item['session'] == sid and not item['sent']:
-                    tab_id = item['command'].get('tab_id')
+                if item["session"] == sid and not item["sent"]:
+                    tab_id = item["command"].get("tab_id")
                     if tab_id is not None:
-                        if any(active == (sid, tab_id) for active in self.running.values()):
+                        if any(
+                            active == (sid, tab_id) for active in self.running.values()
+                        ):
                             continue
-                        self.running[item['command']['id']] = (sid, tab_id)
-                    item['sent'] = True
-                    return {'command': copy.deepcopy(item['command'])}
-        return {'command': None}
+                        self.running[item["command"]["id"]] = (sid, tab_id)
+                    item["sent"] = True
+                    return {"command": copy.deepcopy(item["command"])}
+        return {"command": None}
 
     def result(self, sid, payload):
         with self.lock:
-            self._session(sid)['seen'] = time.monotonic()
-            ident = payload.get('id')
+            self._session(sid)["seen"] = time.monotonic()
+            ident = payload.get("id")
             item = self.pending.get(ident)
             running = self.running.get(ident)
-            if not item or item['session'] != sid:
-                if running and running[0] == sid and isinstance(payload.get('result'), dict):
+            if not item or item["session"] != sid:
+                if (
+                    running
+                    and running[0] == sid
+                    and isinstance(payload.get("result"), dict)
+                ):
                     # A cancelled/timed-out caller cannot consume this reply,
                     # but the terminal acknowledgement releases its tab queue.
                     self.running.pop(ident, None)
-                    self.controls = [control for control in self.controls
-                                     if control['session'] != sid or control['command'].get('target') != ident]
-                return {'accepted': False}  # late results cannot enter a new task
-            if item['event'].is_set():
-                return {'accepted': False}
-            result = payload.get('result')
+                    self.controls = [
+                        control
+                        for control in self.controls
+                        if control["session"] != sid
+                        or control["command"].get("target") != ident
+                    ]
+                return {"accepted": False}  # late results cannot enter a new task
+            if item["event"].is_set():
+                return {"accepted": False}
+            result = payload.get("result")
             if not isinstance(result, dict):
-                raise ValueError('浏览器返回内容无效')
+                raise ValueError("浏览器返回内容无效")
             self.running.pop(ident, None)
-            item['result'] = copy.deepcopy(result)
-            item['event'].set()
-        return {'accepted': True}
+            item["result"] = copy.deepcopy(result)
+            item["event"].set()
+        return {"accepted": True}
 
     def disconnect(self, sid):
         with self.lock:
             self.sessions.pop(sid, None)
-            self.running = {ident: tab for ident, tab in self.running.items() if tab[0] != sid}
-            self.controls = [item for item in self.controls if item['session'] != sid]
-        return {'ok': True}
+            self.running = {
+                ident: tab for ident, tab in self.running.items() if tab[0] != sid
+            }
+            self.controls = [item for item in self.controls if item["session"] != sid]
+        return {"ok": True}
 
     def open_tab(self, sid, url, check):
         """Open a task-selected website without another per-page authorization."""
         url = safe_url(url)
-        result = self.request(sid, {'action': 'create_tab', 'url': url}, check)
-        if result.get('error'):
-            raise ValueError(result['error'])
-        tab = result.get('tab', {})
-        if type(tab.get('id')) is not int or tab['id'] < 0 or safe_url(tab.get('url')) != url:
-            raise ValueError('浏览器没有返回请求的网页')
+        result = self.request(sid, {"action": "create_tab", "url": url}, check)
+        if result.get("error"):
+            raise ValueError(result["error"])
+        tab = result.get("tab", {})
+        if (
+            type(tab.get("id")) is not int
+            or tab["id"] < 0
+            or safe_url(tab.get("url")) != url
+        ):
+            raise ValueError("浏览器没有返回请求的网页")
         with self.lock:
             session = self._session(sid)
-            session['tabs'] = [t for t in session['tabs'] if t['id'] != tab['id']]
-            session['tabs'].append({'id': tab['id'], 'url': url, 'title': str(tab.get('title', ''))[:200]})
-            return self.bind(sid, tab['id'])
+            session["tabs"] = [t for t in session["tabs"] if t["id"] != tab["id"]]
+            session["tabs"].append(
+                {"id": tab["id"], "url": url, "title": str(tab.get("title", ""))[:200]}
+            )
+            return self.bind(sid, tab["id"])
 
     def request(self, sid, command, check, *, timeout=COMMAND_TIMEOUT_SECONDS):
         check()
         ident = uuid4().hex
-        item = {'session': sid, 'event': threading.Event(), 'sent': False,
-                'command': {'id': ident, **command}}
+        item = {
+            "session": sid,
+            "event": threading.Event(),
+            "sent": False,
+            "command": {"id": ident, **command},
+        }
         with self.lock:
             self._session(sid)
             self.pending[ident] = item
         try:
             deadline = time.monotonic() + timeout
-            while not item['event'].wait(.2):
+            while not item["event"].wait(0.2):
                 check()
-                with self.lock: self._session(sid)
+                with self.lock:
+                    self._session(sid)
                 if time.monotonic() > deadline:
                     with self.lock:
-                        blocked = not item['sent'] and (sid, command.get('tab_id')) in self.running.values()
+                        blocked = (
+                            not item["sent"]
+                            and (sid, command.get("tab_id")) in self.running.values()
+                        )
                     if blocked:
-                        raise ValueError('浏览器操作超时；上一次操作尚未确认结束，请断开后重新连接原浏览器，任务可继续使用已取得的材料')
-                    raise ValueError('浏览器操作超时；请检查原网页，任务可继续使用已取得的材料')
+                        raise ValueError(
+                            "浏览器操作超时；上一次操作尚未确认结束，请断开后重新连接原浏览器，任务可继续使用已取得的材料"
+                        )
+                    raise ValueError(
+                        "浏览器操作超时；请检查原网页，任务可继续使用已取得的材料"
+                    )
             check()
-            with self.lock: self._session(sid)
-            return item['result']
+            with self.lock:
+                self._session(sid)
+            return item["result"]
         finally:
             with self.lock:
                 self.pending.pop(ident, None)
-                if item['sent'] and not item['event'].is_set() and sid in self.sessions:
-                    self.controls.append({'session': sid, 'command': {
-                        'action': 'cancel', 'target': ident,
-                        **({'tab_id': command['tab_id']} if 'tab_id' in command else {})}})
+                if item["sent"] and not item["event"].is_set() and sid in self.sessions:
+                    self.controls.append(
+                        {
+                            "session": sid,
+                            "command": {
+                                "action": "cancel",
+                                "target": ident,
+                                **(
+                                    {"tab_id": command["tab_id"]}
+                                    if "tab_id" in command
+                                    else {}
+                                ),
+                            },
+                        }
+                    )
 
 
 class BrowserBinding:
@@ -201,24 +270,46 @@ class BrowserBinding:
         self.closed = False
 
     def describe(self):
-        return {'browser': self.browser, 'tab_id': self.tab_id,
-                'title': self.tab['title'], 'site': urlsplit(self.tab['url']).hostname}
+        return {
+            "browser": self.browser,
+            "tab_id": self.tab_id,
+            "title": self.tab["title"],
+            "site": urlsplit(self.tab["url"]).hostname,
+        }
 
     def request(self, action, check, *, timeout=COMMAND_TIMEOUT_SECONDS, **args):
-        if action not in {'snapshot', 'search', 'next', 'open', 'read_pdf', 'pdf_chunk', 'pdf_release'}:
-            raise ValueError('不支持的浏览器操作')
-        if action in {'open', 'read_pdf'}:
-            args['url'] = safe_url(args.get('url'))
-            if args.get('from_url'):
-                args['from_url'] = safe_url(args['from_url'])
-        if action == 'search' and not 0 < len(str(args.get('query', ''))) <= 280:
-            raise ValueError('请输入简短的检索词')
+        if action not in {
+            "snapshot",
+            "search",
+            "next",
+            "open",
+            "read_pdf",
+            "pdf_chunk",
+            "pdf_release",
+        }:
+            raise ValueError("不支持的浏览器操作")
+        if action in {"open", "read_pdf"}:
+            args["url"] = safe_url(args.get("url"))
+            if args.get("from_url"):
+                args["from_url"] = safe_url(args["from_url"])
+        if action == "search" and not 0 < len(str(args.get("query", ""))) <= 280:
+            raise ValueError("请输入简短的检索词")
+
         def checked():
             check()
             with self.bridge.lock:
-                if self.closed or self.bridge.leases.get((self.sid, self.tab_id)) != self.lease:
-                    raise ValueError('浏览器研究连接已释放')
-        return self.bridge.request(self.sid, {'tab_id': self.tab_id, 'lease_id': self.lease, 'action': action, **args}, checked, timeout=timeout)
+                if (
+                    self.closed
+                    or self.bridge.leases.get((self.sid, self.tab_id)) != self.lease
+                ):
+                    raise ValueError("浏览器研究连接已释放")
+
+        return self.bridge.request(
+            self.sid,
+            {"tab_id": self.tab_id, "lease_id": self.lease, "action": action, **args},
+            checked,
+            timeout=timeout,
+        )
 
     def close(self, *, return_to_app=False):
         if self.closed:
@@ -226,9 +317,13 @@ class BrowserBinding:
         returned = False
         if return_to_app:
             try:
-                result = self.bridge.request(self.sid, {'action': 'finish_research', 'lease_id': self.lease},
-                                             lambda: None, timeout=.8)
-                returned = result.get('minimized', 0) > 0
+                result = self.bridge.request(
+                    self.sid,
+                    {"action": "finish_research", "lease_id": self.lease},
+                    lambda: None,
+                    timeout=0.8,
+                )
+                returned = result.get("minimized", 0) > 0
             except (ValueError, ConnectionError):
                 pass  # a disconnected/older extension must not delay task completion
         with self.bridge.lock:

@@ -1,2 +1,5 @@
 # Development only; not bundled in the Zotero runtime.
 ruff==0.17.6
+import-linter==2.17
+grimp==3.20
+vulture==2.16

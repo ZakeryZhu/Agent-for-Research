@@ -17,7 +17,9 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--max-tokens", type=int, default=500)
     parser.add_argument("--threads", type=int, default=8)
     parser.add_argument(
-        "--no-ocr", action="store_true", help="Disable OCR (not recommended for mixed corpora)"
+        "--no-ocr",
+        action="store_true",
+        help="Disable OCR (not recommended for mixed corpora)",
     )
     return parser
 
@@ -44,4 +46,3 @@ def main(argv: list[str] | None = None) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-

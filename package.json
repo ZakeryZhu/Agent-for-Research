@@ -10,17 +10,27 @@
   "scripts": {
     "check": "python scripts/check_quality.py",
     "check:static": "python scripts/check_quality.py --only static",
-    "lint:js": "eslint plugin browser-extension ui scripts eslint.config.mjs --max-warnings=0",
+    "lint:js": "eslint plugin browser-extension ui backend/src/thesis_research/chat_assets scripts eslint.config.mjs knip.config.mjs --max-warnings=0",
     "typecheck": "pyright",
     "typecheck:all": "pyright --project pyright-all.json",
     "test:js": "node scripts/run_js_tests.cjs",
-    "test": "python scripts/check_quality.py --only tests"
+    "test": "python scripts/check_quality.py --only tests",
+    "check:architecture": "python scripts/check_architecture.py && node scripts/check_js_architecture.mjs",
+    "check:unused": "python scripts/check_unused.py && knip --config knip.config.mjs --no-progress",
+    "format": "python scripts/check_format.py --write",
+    "format:check": "python scripts/check_format.py",
+    "format:web": "prettier --write \"**/*.{js,cjs,mjs,json,css,yml,yaml}\"",
+    "format:web:check": "prettier --check \"**/*.{js,cjs,mjs,json,css,yml,yaml}\""
   },
   "devDependencies": {
     "@eslint/js": "10.0.1",
     "eslint": "10.16.0",
+    "eslint-scope": "9.1.2",
+    "espree": "11.2.0",
     "globals": "17.15.0",
+    "knip": "6.53.0",
     "linkedom": "0.18.12",
+    "prettier": "3.10.2",
     "pyright": "1.1.414"
   }
 }

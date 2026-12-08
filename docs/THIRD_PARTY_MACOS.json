@@ -3,17 +3,13 @@
     "name": "accelerate",
     "version": "1.16.0",
     "license": "Apache",
-    "license_files": [
-      "licenses-macos/accelerate-1.16.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/accelerate-1.16.0/licenses/LICENSE"]
   },
   {
     "name": "aiohappyeyeballs",
     "version": "2.7.1",
     "license": "PSF-2.0",
-    "license_files": [
-      "licenses-macos/aiohappyeyeballs-2.7.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/aiohappyeyeballs-2.7.1/licenses/LICENSE"]
   },
   {
     "name": "aiohttp",
@@ -28,105 +24,79 @@
     "name": "aiohttp-retry",
     "version": "2.9.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/aiohttp-retry-2.9.1/LICENSE"
-    ]
+    "license_files": ["licenses-macos/aiohttp-retry-2.9.1/LICENSE"]
   },
   {
     "name": "aiosignal",
     "version": "1.4.0",
     "license": "Apache 2.0",
-    "license_files": [
-      "licenses-macos/aiosignal-1.4.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/aiosignal-1.4.0/licenses/LICENSE"]
   },
   {
     "name": "aiosqlite",
     "version": "0.22.1",
     "license": "",
-    "license_files": [
-      "licenses-macos/aiosqlite-0.22.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/aiosqlite-0.22.1/licenses/LICENSE"]
   },
   {
     "name": "annotated-doc",
     "version": "0.0.7",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/annotated-doc-0.0.7/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/annotated-doc-0.0.7/licenses/LICENSE"]
   },
   {
     "name": "annotated-types",
     "version": "0.8.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/annotated-types-0.8.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/annotated-types-0.8.0/licenses/LICENSE"]
   },
   {
     "name": "anyio",
     "version": "4.16.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/anyio-4.16.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/anyio-4.16.0/licenses/LICENSE"]
   },
   {
     "name": "attrs",
     "version": "26.1.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/attrs-26.1.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/attrs-26.1.0/licenses/LICENSE"]
   },
   {
     "name": "banks",
     "version": "2.5.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/banks-2.5.1/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/banks-2.5.1/licenses/LICENSE.txt"]
   },
   {
     "name": "bcrypt",
     "version": "5.0.0",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/bcrypt-5.0.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/bcrypt-5.0.0/LICENSE"]
   },
   {
     "name": "beautifulsoup4",
     "version": "4.15.0",
     "license": "MIT License",
-    "license_files": [
-      "licenses-macos/beautifulsoup4-4.15.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/beautifulsoup4-4.15.0/licenses/LICENSE"]
   },
   {
     "name": "build",
     "version": "1.6.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/build-1.6.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/build-1.6.1/licenses/LICENSE"]
   },
   {
     "name": "certifi",
     "version": "2026.11.20",
     "license": "MPL-2.0",
-    "license_files": [
-      "licenses-macos/certifi-2026.11.20/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/certifi-2026.11.20/licenses/LICENSE"]
   },
   {
     "name": "cffi",
     "version": "2.1.1",
     "license": "MIT-0",
-    "license_files": [
-      "licenses-macos/cffi-2.1.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/cffi-2.1.1/licenses/LICENSE"]
   },
   {
     "name": "charset-normalizer",
@@ -140,41 +110,31 @@
     "name": "chromadb",
     "version": "1.5.9",
     "license": "",
-    "license_files": [
-      "licenses-macos/chromadb-1.5.9/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/chromadb-1.5.9/licenses/LICENSE"]
   },
   {
     "name": "click",
     "version": "8.5.1",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/click-8.5.1/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/click-8.5.1/licenses/LICENSE.txt"]
   },
   {
     "name": "cloudpickle",
     "version": "3.1.3",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/cloudpickle-3.1.3/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/cloudpickle-3.1.3/licenses/LICENSE"]
   },
   {
     "name": "colorama",
     "version": "0.4.6",
     "license": "",
-    "license_files": [
-      "licenses-macos/colorama-0.4.6/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/colorama-0.4.6/licenses/LICENSE.txt"]
   },
   {
     "name": "colorlog",
     "version": "6.12.0",
     "license": "MIT License",
-    "license_files": [
-      "licenses-macos/colorlog-6.12.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/colorlog-6.12.0/licenses/LICENSE"]
   },
   {
     "name": "cryptography",
@@ -190,73 +150,55 @@
     "name": "dataclasses-json",
     "version": "0.6.7",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/dataclasses-json-0.6.7/LICENSE"
-    ]
+    "license_files": ["licenses-macos/dataclasses-json-0.6.7/LICENSE"]
   },
   {
     "name": "defusedxml",
     "version": "0.7.1",
     "license": "PSFL",
-    "license_files": [
-      "licenses-macos/defusedxml-0.7.1/LICENSE"
-    ]
+    "license_files": ["licenses-macos/defusedxml-0.7.1/LICENSE"]
   },
   {
     "name": "Deprecated",
     "version": "3.0.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/Deprecated-3.0.1/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/Deprecated-3.0.1/licenses/LICENSE.md"]
   },
   {
     "name": "dill",
     "version": "0.4.1",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/dill-0.4.1/LICENSE"
-    ]
+    "license_files": ["licenses-macos/dill-0.4.1/LICENSE"]
   },
   {
     "name": "dirtyjson",
     "version": "1.0.8",
     "license": "MIT License",
-    "license_files": [
-      "licenses-macos/dirtyjson-1.0.8/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/dirtyjson-1.0.8/LICENSE.txt"]
   },
   {
     "name": "distro",
     "version": "1.9.0",
     "license": "Apache License, Version 2.0",
-    "license_files": [
-      "licenses-macos/distro-1.9.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/distro-1.9.0/LICENSE"]
   },
   {
     "name": "doclang",
     "version": "0.10.1",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/doclang-0.10.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/doclang-0.10.1/licenses/LICENSE"]
   },
   {
     "name": "docling",
     "version": "2.142.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-upstream/docling-2.142.1/LICENSE"
-    ]
+    "license_files": ["licenses-upstream/docling-2.142.1/LICENSE"]
   },
   {
     "name": "docling-core",
     "version": "2.108.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/docling-core-2.108.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/docling-core-2.108.0/licenses/LICENSE"]
   },
   {
     "name": "docling-ibm-models",
@@ -270,25 +212,19 @@
     "name": "docling-parse",
     "version": "7.28.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/docling-parse-7.28.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/docling-parse-7.28.0/licenses/LICENSE"]
   },
   {
     "name": "docling-slim",
     "version": "2.142.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/docling-slim-2.142.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/docling-slim-2.142.1/licenses/LICENSE"]
   },
   {
     "name": "durationpy",
     "version": "0.12",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/durationpy-0.12/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/durationpy-0.12/licenses/LICENSE"]
   },
   {
     "name": "et_xmlfile",
@@ -303,57 +239,43 @@
     "name": "Faker",
     "version": "40.63.0",
     "license": "MIT License",
-    "license_files": [
-      "licenses-macos/Faker-40.63.0/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/Faker-40.63.0/licenses/LICENSE.txt"]
   },
   {
     "name": "fastapi",
     "version": "0.162.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/fastapi-0.162.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/fastapi-0.162.0/licenses/LICENSE"]
   },
   {
     "name": "filelock",
     "version": "4.3.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/filelock-4.3.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/filelock-4.3.1/licenses/LICENSE"]
   },
   {
     "name": "filetype",
     "version": "1.2.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/filetype-1.2.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/filetype-1.2.0/LICENSE"]
   },
   {
     "name": "flatbuffers",
     "version": "25.12.19",
     "license": "Apache 2.0",
-    "license_files": [
-      "licenses-upstream/flatbuffers-25.12.19/LICENSE"
-    ]
+    "license_files": ["licenses-upstream/flatbuffers-25.12.19/LICENSE"]
   },
   {
     "name": "frozenlist",
     "version": "1.8.0",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/frozenlist-1.8.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/frozenlist-1.8.0/licenses/LICENSE"]
   },
   {
     "name": "fsspec",
     "version": "2026.9.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/fsspec-2026.9.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/fsspec-2026.9.0/licenses/LICENSE"]
   },
   {
     "name": "googleapis-common-protos",
@@ -376,65 +298,49 @@
     "name": "griffe",
     "version": "2.4.1",
     "license": "ISC",
-    "license_files": [
-      "licenses-macos/griffe-2.4.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/griffe-2.4.1/licenses/LICENSE"]
   },
   {
     "name": "griffecli",
     "version": "2.4.1",
     "license": "ISC",
-    "license_files": [
-      "licenses-macos/griffecli-2.4.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/griffecli-2.4.1/licenses/LICENSE"]
   },
   {
     "name": "griffelib",
     "version": "2.4.1",
     "license": "ISC",
-    "license_files": [
-      "licenses-macos/griffelib-2.4.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/griffelib-2.4.1/licenses/LICENSE"]
   },
   {
     "name": "grpcio",
     "version": "1.85.4",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/grpcio-1.85.4/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/grpcio-1.85.4/licenses/LICENSE"]
   },
   {
     "name": "h11",
     "version": "0.16.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/h11-0.16.0/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/h11-0.16.0/licenses/LICENSE.txt"]
   },
   {
     "name": "hf-xet",
     "version": "1.8.0",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/hf-xet-1.8.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/hf-xet-1.8.0/licenses/LICENSE"]
   },
   {
     "name": "httpcore",
     "version": "1.0.9",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/httpcore-1.0.9/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/httpcore-1.0.9/licenses/LICENSE.md"]
   },
   {
     "name": "httpcore2",
     "version": "2.16.2",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/httpcore2-2.16.2/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/httpcore2-2.16.2/licenses/LICENSE.md"]
   },
   {
     "name": "httptools",
@@ -450,33 +356,25 @@
     "name": "httpx",
     "version": "0.28.1",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/httpx-0.28.1/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/httpx-0.28.1/licenses/LICENSE.md"]
   },
   {
     "name": "httpx2",
     "version": "2.16.2",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/httpx2-2.16.2/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/httpx2-2.16.2/licenses/LICENSE.md"]
   },
   {
     "name": "huggingface_hub",
     "version": "1.33.0",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/huggingface_hub-1.33.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/huggingface_hub-1.33.0/licenses/LICENSE"]
   },
   {
     "name": "idna",
     "version": "3.20",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/idna-3.20/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/idna-3.20/licenses/LICENSE.md"]
   },
   {
     "name": "importlib_resources",
@@ -490,89 +388,67 @@
     "name": "iniconfig",
     "version": "2.3.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/iniconfig-2.3.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/iniconfig-2.3.1/licenses/LICENSE"]
   },
   {
     "name": "jaraco.classes",
     "version": "3.4.0",
     "license": "",
-    "license_files": [
-      "licenses-macos/jaraco.classes-3.4.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/jaraco.classes-3.4.0/LICENSE"]
   },
   {
     "name": "jaraco.context",
     "version": "6.1.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/jaraco.context-6.1.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/jaraco.context-6.1.2/licenses/LICENSE"]
   },
   {
     "name": "jaraco.functools",
     "version": "4.6.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/jaraco.functools-4.6.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/jaraco.functools-4.6.0/licenses/LICENSE"]
   },
   {
     "name": "Jinja2",
     "version": "3.1.6",
     "license": "",
-    "license_files": [
-      "licenses-macos/Jinja2-3.1.6/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/Jinja2-3.1.6/licenses/LICENSE.txt"]
   },
   {
     "name": "jiter",
     "version": "0.19.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/jiter-0.19.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/jiter-0.19.0/licenses/LICENSE"]
   },
   {
     "name": "joblib",
     "version": "1.6.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/joblib-1.6.0/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/joblib-1.6.0/licenses/LICENSE.txt"]
   },
   {
     "name": "jsonpatch",
     "version": "1.48",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/jsonpatch-1.48/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/jsonpatch-1.48/licenses/LICENSE"]
   },
   {
     "name": "jsonpointer",
     "version": "3.12",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/jsonpointer-3.12/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/jsonpointer-3.12/licenses/LICENSE.txt"]
   },
   {
     "name": "jsonref",
     "version": "1.1.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/jsonref-1.1.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/jsonref-1.1.0/licenses/LICENSE"]
   },
   {
     "name": "jsonschema",
     "version": "4.26.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/jsonschema-4.26.0/licenses/COPYING"
-    ]
+    "license_files": ["licenses-macos/jsonschema-4.26.0/licenses/COPYING"]
   },
   {
     "name": "jsonschema-specifications",
@@ -586,41 +462,31 @@
     "name": "keyring",
     "version": "25.6.0",
     "license": "",
-    "license_files": [
-      "licenses-macos/keyring-25.6.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/keyring-25.6.0/LICENSE"]
   },
   {
     "name": "kubernetes",
     "version": "37.0.3",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/kubernetes-37.0.3/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/kubernetes-37.0.3/licenses/LICENSE"]
   },
   {
     "name": "langchain",
     "version": "1.4.7",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/langchain-1.4.7/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/langchain-1.4.7/licenses/LICENSE"]
   },
   {
     "name": "langchain-core",
     "version": "1.8.4",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/langchain-core-1.8.4/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/langchain-core-1.8.4/licenses/LICENSE"]
   },
   {
     "name": "langchain-openai",
     "version": "1.7.3",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/langchain-openai-1.7.3/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/langchain-openai-1.7.3/licenses/LICENSE"]
   },
   {
     "name": "langchain-protocol",
@@ -634,17 +500,13 @@
     "name": "langcodes",
     "version": "3.5.1",
     "license": "",
-    "license_files": [
-      "licenses-macos/langcodes-3.5.1/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/langcodes-3.5.1/licenses/LICENSE.txt"]
   },
   {
     "name": "langgraph",
     "version": "1.2.18",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/langgraph-1.2.18/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/langgraph-1.2.18/licenses/LICENSE"]
   },
   {
     "name": "langgraph-checkpoint",
@@ -674,25 +536,19 @@
     "name": "langgraph-sdk",
     "version": "0.4.14",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/langgraph-sdk-0.4.14/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/langgraph-sdk-0.4.14/licenses/LICENSE"]
   },
   {
     "name": "langsmith",
     "version": "0.16.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/langsmith-0.16.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/langsmith-0.16.2/licenses/LICENSE"]
   },
   {
     "name": "latex2mathml",
     "version": "3.81.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-upstream/latex2mathml-3.81.1/LICENSE"
-    ]
+    "license_files": ["licenses-upstream/latex2mathml-3.81.1/LICENSE"]
   },
   {
     "name": "llama-index-core",
@@ -722,9 +578,7 @@
     "name": "llama-index-workflows",
     "version": "2.26.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-upstream/llama-index-workflows-2.26.1/LICENSE"
-    ]
+    "license_files": ["licenses-upstream/llama-index-workflows-2.26.1/LICENSE"]
   },
   {
     "name": "lxml",
@@ -757,113 +611,85 @@
     "name": "marko",
     "version": "2.2.5",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/marko-2.2.5/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/marko-2.2.5/licenses/LICENSE"]
   },
   {
     "name": "MarkupSafe",
     "version": "3.0.4",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/MarkupSafe-3.0.4/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/MarkupSafe-3.0.4/licenses/LICENSE.txt"]
   },
   {
     "name": "marshmallow",
     "version": "3.26.2",
     "license": "",
-    "license_files": [
-      "licenses-macos/marshmallow-3.26.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/marshmallow-3.26.2/licenses/LICENSE"]
   },
   {
     "name": "mdurl",
     "version": "0.1.2",
     "license": "",
-    "license_files": [
-      "licenses-macos/mdurl-0.1.2/LICENSE"
-    ]
+    "license_files": ["licenses-macos/mdurl-0.1.2/LICENSE"]
   },
   {
     "name": "mmh3",
     "version": "5.3.1",
     "license": "MIT License\n\nCopyright (c) 2011-2026 Hajime Senuma\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation files",
-    "license_files": [
-      "licenses-macos/mmh3-5.3.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/mmh3-5.3.1/licenses/LICENSE"]
   },
   {
     "name": "more-itertools",
     "version": "11.2.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/more-itertools-11.2.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/more-itertools-11.2.1/licenses/LICENSE"]
   },
   {
     "name": "mpire",
     "version": "2.10.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/mpire-2.10.2/LICENSE"
-    ]
+    "license_files": ["licenses-macos/mpire-2.10.2/LICENSE"]
   },
   {
     "name": "mpmath",
     "version": "1.3.0",
     "license": "BSD",
-    "license_files": [
-      "licenses-macos/mpmath-1.3.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/mpmath-1.3.0/LICENSE"]
   },
   {
     "name": "multidict",
     "version": "7.2.1",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/multidict-7.2.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/multidict-7.2.1/licenses/LICENSE"]
   },
   {
     "name": "multiprocess",
     "version": "0.70.19",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/multiprocess-0.70.19/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/multiprocess-0.70.19/licenses/LICENSE"]
   },
   {
     "name": "mypy_extensions",
     "version": "1.2.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/mypy_extensions-1.2.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/mypy_extensions-1.2.0/licenses/LICENSE"]
   },
   {
     "name": "nest-asyncio",
     "version": "1.6.0",
     "license": "BSD",
-    "license_files": [
-      "licenses-macos/nest-asyncio-1.6.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/nest-asyncio-1.6.0/LICENSE"]
   },
   {
     "name": "networkx",
     "version": "3.7",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/networkx-3.7/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/networkx-3.7/licenses/LICENSE.txt"]
   },
   {
     "name": "nltk",
     "version": "3.10.4",
     "license": "Apache License, Version 2.0",
-    "license_files": [
-      "licenses-macos/nltk-3.10.4/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/nltk-3.10.4/licenses/LICENSE.txt"]
   },
   {
     "name": "numpy",
@@ -892,17 +718,13 @@
     "name": "oauthlib",
     "version": "4.0.1",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/oauthlib-4.0.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/oauthlib-4.0.1/licenses/LICENSE"]
   },
   {
     "name": "olefile",
     "version": "0.47",
     "license": "BSD",
-    "license_files": [
-      "licenses-macos/olefile-0.47/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/olefile-0.47/LICENSE.txt"]
   },
   {
     "name": "omegaconf",
@@ -926,9 +748,7 @@
     "name": "openai",
     "version": "3.59.0",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/openai-3.59.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/openai-3.59.0/licenses/LICENSE"]
   },
   {
     "name": "opencv-python-headless",
@@ -943,9 +763,7 @@
     "name": "openpyxl",
     "version": "3.1.5",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/openpyxl-3.1.5/LICENCE.rst"
-    ]
+    "license_files": ["licenses-macos/openpyxl-3.1.5/LICENCE.rst"]
   },
   {
     "name": "opentelemetry-api",
@@ -1026,9 +844,7 @@
     "name": "overrides",
     "version": "7.7.0",
     "license": "Apache License, Version 2.0",
-    "license_files": [
-      "licenses-macos/overrides-7.7.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/overrides-7.7.0/LICENSE"]
   },
   {
     "name": "packaging",
@@ -1068,41 +884,31 @@
     "name": "pillow",
     "version": "13.0.0",
     "license": "MIT-CMU",
-    "license_files": [
-      "licenses-macos/pillow-13.0.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pillow-13.0.0/licenses/LICENSE"]
   },
   {
     "name": "pip",
     "version": "25.0.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pip-25.0.1/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/pip-25.0.1/LICENSE.txt"]
   },
   {
     "name": "platformdirs",
     "version": "4.14.8",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/platformdirs-4.14.8/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/platformdirs-4.14.8/licenses/LICENSE"]
   },
   {
     "name": "pluggy",
     "version": "1.7.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pluggy-1.7.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pluggy-1.7.0/licenses/LICENSE"]
   },
   {
     "name": "polyfactory",
     "version": "3.5.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/polyfactory-3.5.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/polyfactory-3.5.0/licenses/LICENSE"]
   },
   {
     "name": "propcache",
@@ -1117,17 +923,13 @@
     "name": "protobuf",
     "version": "7.36.2",
     "license": "3-Clause BSD License",
-    "license_files": [
-      "licenses-macos/protobuf-7.36.2/LICENSE"
-    ]
+    "license_files": ["licenses-macos/protobuf-7.36.2/LICENSE"]
   },
   {
     "name": "psutil",
     "version": "7.2.2",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/psutil-7.2.2/LICENSE"
-    ]
+    "license_files": ["licenses-macos/psutil-7.2.2/LICENSE"]
   },
   {
     "name": "pybase64",
@@ -1142,25 +944,19 @@
     "name": "pyclipper",
     "version": "1.4.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pyclipper-1.4.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pyclipper-1.4.0/licenses/LICENSE"]
   },
   {
     "name": "pycparser",
     "version": "3.12",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/pycparser-3.12/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pycparser-3.12/licenses/LICENSE"]
   },
   {
     "name": "pydantic",
     "version": "2.14.4",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pydantic-2.14.4/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pydantic-2.14.4/licenses/LICENSE"]
   },
   {
     "name": "pydantic-settings",
@@ -1174,33 +970,25 @@
     "name": "pydantic_core",
     "version": "2.50.5",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pydantic_core-2.50.5/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pydantic_core-2.50.5/licenses/LICENSE"]
   },
   {
     "name": "Pygments",
     "version": "2.21.0",
     "license": "BSD-2-Clause",
-    "license_files": [
-      "licenses-macos/Pygments-2.21.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/Pygments-2.21.0/licenses/LICENSE"]
   },
   {
     "name": "pylatexenc",
     "version": "2.11",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pylatexenc-2.11/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/pylatexenc-2.11/licenses/LICENSE.txt"]
   },
   {
     "name": "pypdf",
     "version": "6.10.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/pypdf-6.10.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pypdf-6.10.0/licenses/LICENSE"]
   },
   {
     "name": "pypdfium2",
@@ -1250,81 +1038,61 @@
     "name": "PyPika",
     "version": "0.51.1",
     "license": "Apache License Version 2.0",
-    "license_files": [
-      "licenses-macos/PyPika-0.51.1/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/PyPika-0.51.1/licenses/LICENSE.txt"]
   },
   {
     "name": "pyproject_hooks",
     "version": "1.3.3",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pyproject_hooks-1.3.3/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pyproject_hooks-1.3.3/licenses/LICENSE"]
   },
   {
     "name": "pysbd",
     "version": "0.3.4",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pysbd-0.3.4/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pysbd-0.3.4/LICENSE"]
   },
   {
     "name": "pytest",
     "version": "9.0.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/pytest-9.0.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/pytest-9.0.2/licenses/LICENSE"]
   },
   {
     "name": "python-dateutil",
     "version": "4.0.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/python-dateutil-4.0.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/python-dateutil-4.0.0/licenses/LICENSE"]
   },
   {
     "name": "python-docx",
     "version": "1.2.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/python-docx-1.2.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/python-docx-1.2.0/licenses/LICENSE"]
   },
   {
     "name": "python-dotenv",
     "version": "1.2.4",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/python-dotenv-1.2.4/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/python-dotenv-1.2.4/licenses/LICENSE"]
   },
   {
     "name": "python-oxmsg",
     "version": "0.0.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/python-oxmsg-0.0.2/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/python-oxmsg-0.0.2/LICENSE.txt"]
   },
   {
     "name": "python-pptx",
     "version": "1.0.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/python-pptx-1.0.2/LICENSE"
-    ]
+    "license_files": ["licenses-macos/python-pptx-1.0.2/LICENSE"]
   },
   {
     "name": "PyYAML",
     "version": "6.0.4",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/PyYAML-6.0.4/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/PyYAML-6.0.4/licenses/LICENSE"]
   },
   {
     "name": "rapidocr",
@@ -1339,17 +1107,13 @@
     "name": "referencing",
     "version": "0.37.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/referencing-0.37.0/licenses/COPYING"
-    ]
+    "license_files": ["licenses-macos/referencing-0.37.0/licenses/COPYING"]
   },
   {
     "name": "regex",
     "version": "2026.11.24",
     "license": "Apache-2.0 AND CNRI-Python",
-    "license_files": [
-      "licenses-macos/regex-2026.11.24/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/regex-2026.11.24/licenses/LICENSE.txt"]
   },
   {
     "name": "requests",
@@ -1364,65 +1128,49 @@
     "name": "requests-oauthlib",
     "version": "2.0.0",
     "license": "ISC",
-    "license_files": [
-      "licenses-macos/requests-oauthlib-2.0.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/requests-oauthlib-2.0.0/LICENSE"]
   },
   {
     "name": "requests-toolbelt",
     "version": "1.0.0",
     "license": "Apache 2.0",
-    "license_files": [
-      "licenses-macos/requests-toolbelt-1.0.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/requests-toolbelt-1.0.0/LICENSE"]
   },
   {
     "name": "rich",
     "version": "15.0.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/rich-15.0.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/rich-15.0.0/licenses/LICENSE"]
   },
   {
     "name": "rpds-py",
     "version": "2026.9.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/rpds-py-2026.9.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/rpds-py-2026.9.1/licenses/LICENSE"]
   },
   {
     "name": "rtree",
     "version": "1.4.1",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/rtree-1.4.1/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/rtree-1.4.1/licenses/LICENSE.txt"]
   },
   {
     "name": "safetensors",
     "version": "0.8.0",
     "license": "",
-    "license_files": [
-      "licenses-macos/safetensors-0.8.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/safetensors-0.8.0/licenses/LICENSE"]
   },
   {
     "name": "scipy",
     "version": "1.18.1",
     "license": "Copyright (c) 2001-2002 Enthought, Inc. 2003, SciPy Developers.\n All rights reserved.\n\n Redistribution and use in source and binary forms, with or without\n modification, are permit",
-    "license_files": [
-      "licenses-macos/scipy-1.18.1/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/scipy-1.18.1/LICENSE.txt"]
   },
   {
     "name": "semchunk",
     "version": "3.2.5",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/semchunk-3.2.5/licenses/LICENCE"
-    ]
+    "license_files": ["licenses-macos/semchunk-3.2.5/licenses/LICENCE"]
   },
   {
     "name": "setuptools",
@@ -1459,17 +1207,13 @@
     "name": "shellingham",
     "version": "1.5.4",
     "license": "ISC License",
-    "license_files": [
-      "licenses-macos/shellingham-1.5.4/LICENSE"
-    ]
+    "license_files": ["licenses-macos/shellingham-1.5.4/LICENSE"]
   },
   {
     "name": "six",
     "version": "1.17.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/six-1.17.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/six-1.17.0/LICENSE"]
   },
   {
     "name": "sniffio",
@@ -1485,17 +1229,13 @@
     "name": "soupsieve",
     "version": "4.1.3",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/soupsieve-4.1.3/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/soupsieve-4.1.3/licenses/LICENSE.md"]
   },
   {
     "name": "SQLAlchemy",
     "version": "2.1.9",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/SQLAlchemy-2.1.9/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/SQLAlchemy-2.1.9/licenses/LICENSE"]
   },
   {
     "name": "sqlite-vec",
@@ -1510,57 +1250,43 @@
     "name": "starlette",
     "version": "1.10.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/starlette-1.10.0/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/starlette-1.10.0/licenses/LICENSE.md"]
   },
   {
     "name": "sympy",
     "version": "1.14.0",
     "license": "BSD",
-    "license_files": [
-      "licenses-macos/sympy-1.14.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/sympy-1.14.0/licenses/LICENSE"]
   },
   {
     "name": "tabulate",
     "version": "0.10.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/tabulate-0.10.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/tabulate-0.10.0/licenses/LICENSE"]
   },
   {
     "name": "tenacity",
     "version": "9.2.1",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/tenacity-9.2.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/tenacity-9.2.1/licenses/LICENSE"]
   },
   {
     "name": "tiktoken",
     "version": "0.12.0",
     "license": "MIT License\n\nCopyright (c) 2022 OpenAI, Shantanu Jain\n\nPermission is hereby granted, free of charge, to any person obtaining a copy\nof this software and associated documentation fi",
-    "license_files": [
-      "licenses-macos/tiktoken-0.12.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/tiktoken-0.12.0/licenses/LICENSE"]
   },
   {
     "name": "tinytag",
     "version": "2.3.2",
     "license": "",
-    "license_files": [
-      "licenses-macos/tinytag-2.3.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/tinytag-2.3.2/licenses/LICENSE"]
   },
   {
     "name": "tokenizers",
     "version": "0.23.3",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-upstream/tokenizers-0.23.3/LICENSE"
-    ]
+    "license_files": ["licenses-upstream/tokenizers-0.23.3/LICENSE"]
   },
   {
     "name": "torch",
@@ -1634,41 +1360,31 @@
     "name": "torchvision",
     "version": "0.29.2",
     "license": "BSD",
-    "license_files": [
-      "licenses-macos/torchvision-0.29.2/LICENSE"
-    ]
+    "license_files": ["licenses-macos/torchvision-0.29.2/LICENSE"]
   },
   {
     "name": "tqdm",
     "version": "4.70.1",
     "license": "MPL-2.0 AND MIT",
-    "license_files": [
-      "licenses-macos/tqdm-4.70.1/licenses/LICENCE"
-    ]
+    "license_files": ["licenses-macos/tqdm-4.70.1/licenses/LICENCE"]
   },
   {
     "name": "transformers",
     "version": "5.24.1",
     "license": "Apache 2.0 License",
-    "license_files": [
-      "licenses-macos/transformers-5.24.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/transformers-5.24.1/licenses/LICENSE"]
   },
   {
     "name": "tree-sitter",
     "version": "0.26.1",
     "license": "",
-    "license_files": [
-      "licenses-macos/tree-sitter-0.26.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/tree-sitter-0.26.1/licenses/LICENSE"]
   },
   {
     "name": "tree-sitter-c",
     "version": "0.24.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/tree-sitter-c-0.24.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/tree-sitter-c-0.24.2/licenses/LICENSE"]
   },
   {
     "name": "tree-sitter-javascript",
@@ -1690,41 +1406,31 @@
     "name": "tree-sitter-typescript",
     "version": "0.23.2",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/tree-sitter-typescript-0.23.2/LICENSE"
-    ]
+    "license_files": ["licenses-macos/tree-sitter-typescript-0.23.2/LICENSE"]
   },
   {
     "name": "truststore",
     "version": "0.10.5",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/truststore-0.10.5/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/truststore-0.10.5/licenses/LICENSE"]
   },
   {
     "name": "typer",
     "version": "0.26.8",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/typer-0.26.8/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/typer-0.26.8/licenses/LICENSE"]
   },
   {
     "name": "typing-inspect",
     "version": "0.9.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/typing-inspect-0.9.0/LICENSE"
-    ]
+    "license_files": ["licenses-macos/typing-inspect-0.9.0/LICENSE"]
   },
   {
     "name": "typing-inspection",
     "version": "0.4.5",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/typing-inspection-0.4.5/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/typing-inspection-0.4.5/licenses/LICENSE"]
   },
   {
     "name": "typing_extensions",
@@ -1747,25 +1453,19 @@
     "name": "urllib3",
     "version": "2.8.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/urllib3-2.8.0/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/urllib3-2.8.0/licenses/LICENSE.txt"]
   },
   {
     "name": "uuid_utils",
     "version": "0.19.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/uuid_utils-0.19.0/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/uuid_utils-0.19.0/licenses/LICENSE.md"]
   },
   {
     "name": "uvicorn",
     "version": "0.54.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/uvicorn-0.54.0/licenses/LICENSE.md"
-    ]
+    "license_files": ["licenses-macos/uvicorn-0.54.0/licenses/LICENSE.md"]
   },
   {
     "name": "uvloop",
@@ -1780,49 +1480,37 @@
     "name": "watchfiles",
     "version": "1.3.0",
     "license": "MIT",
-    "license_files": [
-      "licenses-macos/watchfiles-1.3.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/watchfiles-1.3.0/licenses/LICENSE"]
   },
   {
     "name": "websocket-client",
     "version": "1.9.2",
     "license": "Apache-2.0",
-    "license_files": [
-      "licenses-macos/websocket-client-1.9.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/websocket-client-1.9.2/licenses/LICENSE"]
   },
   {
     "name": "websockets",
     "version": "16.1.1",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/websockets-16.1.1/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/websockets-16.1.1/licenses/LICENSE"]
   },
   {
     "name": "wrapt",
     "version": "2.5.2",
     "license": "BSD-2-Clause",
-    "license_files": [
-      "licenses-macos/wrapt-2.5.2/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/wrapt-2.5.2/licenses/LICENSE"]
   },
   {
     "name": "xlsxwriter",
     "version": "3.3.4",
     "license": "BSD-2-Clause",
-    "license_files": [
-      "licenses-macos/xlsxwriter-3.3.4/licenses/LICENSE.txt"
-    ]
+    "license_files": ["licenses-macos/xlsxwriter-3.3.4/licenses/LICENSE.txt"]
   },
   {
     "name": "xxhash",
     "version": "4.1.0",
     "license": "BSD-2-Clause",
-    "license_files": [
-      "licenses-macos/xxhash-4.1.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/xxhash-4.1.0/licenses/LICENSE"]
   },
   {
     "name": "yarl",
@@ -1837,8 +1525,6 @@
     "name": "zstandard",
     "version": "0.25.0",
     "license": "BSD-3-Clause",
-    "license_files": [
-      "licenses-macos/zstandard-0.25.0/licenses/LICENSE"
-    ]
+    "license_files": ["licenses-macos/zstandard-0.25.0/licenses/LICENSE"]
   }
 ]

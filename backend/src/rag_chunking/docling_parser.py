@@ -166,23 +166,38 @@ def _has_layout_continuation_evidence(
 
 
 class DoclingPdfParser:
-    def __init__(self, *, num_threads: int = 8, enable_ocr: bool = True, pipeline_cls=None, ocr_files=None,
-                 artifacts_path: Path | None = None, device: str | None = None, low_memory: bool = False,
-                 force_full_page_ocr: bool = False) -> None:
+    def __init__(
+        self,
+        *,
+        num_threads: int = 8,
+        enable_ocr: bool = True,
+        pipeline_cls=None,
+        ocr_files=None,
+        artifacts_path: Path | None = None,
+        device: str | None = None,
+        low_memory: bool = False,
+        force_full_page_ocr: bool = False,
+    ) -> None:
         from docling.datamodel.accelerator_options import (
             AcceleratorDevice,
             AcceleratorOptions,
         )
         from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import OcrMode, PdfPipelineOptions, RapidOcrOptions
+        from docling.datamodel.pipeline_options import (
+            OcrMode,
+            PdfPipelineOptions,
+            RapidOcrOptions,
+        )
         from docling.document_converter import DocumentConverter, PdfFormatOption
 
         from .accelerator import parser_device
-        selected_device=parser_device(device)
-        use_cuda=selected_device=='cuda'
+
+        selected_device = parser_device(device)
+        use_cuda = selected_device == "cuda"
 
         options = PdfPipelineOptions()
-        if artifacts_path is not None:options.artifacts_path=artifacts_path
+        if artifacts_path is not None:
+            options.artifacts_path = artifacts_path
         options.do_ocr = enable_ocr
         options.do_table_structure = True
         options.generate_page_images = False
@@ -195,13 +210,16 @@ class DoclingPdfParser:
             num_threads=num_threads,
             device=AcceleratorDevice(selected_device),
         )
-        self.accelerator_device = AcceleratorDevice(options.accelerator_options.device).value
+        self.accelerator_device = AcceleratorDevice(
+            options.accelerator_options.device
+        ).value
         self.ocr_backend = None
         if enable_ocr:
             backend = "onnxruntime"
             if use_cuda:
                 try:
                     import onnxruntime as ort
+
                     if "CUDAExecutionProvider" not in ort.get_available_providers():
                         backend = "torch"
                 except (ImportError, OSError, RuntimeError):
@@ -209,17 +227,24 @@ class DoclingPdfParser:
             backend = "onnxruntime" if ocr_files else backend
             params = {}
             if low_memory:
-                params['Rec.rec_batch_num'] = 1
+                params["Rec.rec_batch_num"] = 1
             if use_cuda and backend == "onnxruntime":
                 # The CUDA recognizer uses dynamic-width crops. Mixed batches can
                 # fail in cuDNN's ReduceMean kernel; a single crop still runs on GPU.
                 params["Rec.rec_batch_num"] = 1
-            options.ocr_options = RapidOcrOptions(backend=backend, rapidocr_params=params,
-                                                 mode=OcrMode.FULL_PAGE if force_full_page_ocr else OcrMode.DEFAULT, **(ocr_files or {}))
+            options.ocr_options = RapidOcrOptions(
+                backend=backend,
+                rapidocr_params=params,
+                mode=OcrMode.FULL_PAGE if force_full_page_ocr else OcrMode.DEFAULT,
+                **(ocr_files or {}),
+            )
             self.ocr_backend = options.ocr_options.backend
         self.converter = DocumentConverter(
             format_options={
-                InputFormat.PDF: PdfFormatOption(pipeline_options=options, **({"pipeline_cls":pipeline_cls} if pipeline_cls else {}))
+                InputFormat.PDF: PdfFormatOption(
+                    pipeline_options=options,
+                    **({"pipeline_cls": pipeline_cls} if pipeline_cls else {}),
+                )
             }
         )
 
@@ -277,7 +302,9 @@ class DoclingPdfParser:
                 bbox = getattr(prov, "bbox", None)
                 if bbox is None:
                     continue
-                data = bbox.model_dump(mode="json") if hasattr(bbox, "model_dump") else {}
+                data = (
+                    bbox.model_dump(mode="json") if hasattr(bbox, "model_dump") else {}
+                )
                 data["page_no"] = getattr(prov, "page_no", None)
                 bboxes.append(data)
             ref = getattr(item, "self_ref", None)
@@ -334,4 +361,3 @@ class DoclingPdfParser:
             except Exception:
                 return ""
         return ""
-

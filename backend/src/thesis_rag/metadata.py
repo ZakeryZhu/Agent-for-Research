@@ -108,15 +108,21 @@ class MetadataStore:
 
     def get_document(self, document_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM documents WHERE document_id=?", (document_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM documents WHERE document_id=?", (document_id,)
+            ).fetchone()
         return dict(row) if row else None
 
     def list_documents(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM documents ORDER BY created_at, document_id").fetchall()
+            rows = conn.execute(
+                "SELECT * FROM documents ORDER BY created_at, document_id"
+            ).fetchall()
         return [dict(row) for row in rows]
 
-    def begin_job(self, job_id: str, document_id: str, fingerprint: str, status: str = "staging") -> None:
+    def begin_job(
+        self, job_id: str, document_id: str, fingerprint: str, status: str = "staging"
+    ) -> None:
         with self.connect() as conn:
             conn.execute(
                 "INSERT OR REPLACE INTO ingestion_jobs(job_id,document_id,ingestion_fingerprint,status,updated_at) VALUES(?,?,?,?,CURRENT_TIMESTAMP)",
@@ -132,23 +138,38 @@ class MetadataStore:
 
     def incomplete_jobs(self) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM ingestion_jobs WHERE status IN ('staging','deleting')").fetchall()
+            rows = conn.execute(
+                "SELECT * FROM ingestion_jobs WHERE status IN ('staging','deleting')"
+            ).fetchall()
         return [dict(row) for row in rows]
 
-    def replace_document(self, document: dict[str, Any], chunks: list[dict[str, Any]],
-                         tables: list[dict[str, Any]] | None = None,
-                         images: list[dict[str, Any]] | None = None) -> None:
+    def replace_document(
+        self,
+        document: dict[str, Any],
+        chunks: list[dict[str, Any]],
+        tables: list[dict[str, Any]] | None = None,
+        images: list[dict[str, Any]] | None = None,
+    ) -> None:
         with self.connect() as conn:
-            conn.execute("DELETE FROM documents WHERE document_id=?", (document["document_id"],))
+            conn.execute(
+                "DELETE FROM documents WHERE document_id=?", (document["document_id"],)
+            )
             conn.execute(
                 """INSERT INTO documents(
                 document_id,document_name,source_path,source_sha256,chunking_version,
                 normalization_version,embedding_model,ingestion_fingerprint,status,chunk_count,error_message
                 ) VALUES(?,?,?,?,?,?,?,?,?,?,NULL)""",
                 (
-                    document["document_id"], document["document_name"], document["source_path"],
-                    document["source_sha256"], document["chunking_version"], document["normalization_version"],
-                    document["embedding_model"], document["ingestion_fingerprint"], "ready", len(chunks),
+                    document["document_id"],
+                    document["document_name"],
+                    document["source_path"],
+                    document["source_sha256"],
+                    document["chunking_version"],
+                    document["normalization_version"],
+                    document["embedding_model"],
+                    document["ingestion_fingerprint"],
+                    "ready",
+                    len(chunks),
                 ),
             )
             conn.executemany(
@@ -158,36 +179,78 @@ class MetadataStore:
                 chunking_version,embedding_model,embedding_text) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
                 [
                     (
-                        chunk["chunk_id"], chunk["document_id"], chunk["chunk_index"], chunk["raw_text"],
-                        chunk["normalized_text"], chunk["token_count"], chunk.get("page_start"), chunk.get("page_end"),
+                        chunk["chunk_id"],
+                        chunk["document_id"],
+                        chunk["chunk_index"],
+                        chunk["raw_text"],
+                        chunk["normalized_text"],
+                        chunk["token_count"],
+                        chunk.get("page_start"),
+                        chunk.get("page_end"),
                         json.dumps(chunk.get("pages", []), ensure_ascii=False),
                         json.dumps(chunk.get("bboxes", []), ensure_ascii=False),
-                        chunk.get("prev_chunk_id"), chunk.get("next_chunk_id"),
+                        chunk.get("prev_chunk_id"),
+                        chunk.get("next_chunk_id"),
                         json.dumps(chunk.get("element_ids", []), ensure_ascii=False),
-                        json.dumps(chunk.get("source_fragments", []), ensure_ascii=False),
-                        chunk["chunking_version"], document["embedding_model"], chunk.get("embedding_text"),
-                    ) for chunk in chunks
+                        json.dumps(
+                            chunk.get("source_fragments", []), ensure_ascii=False
+                        ),
+                        chunk["chunking_version"],
+                        document["embedding_model"],
+                        chunk.get("embedding_text"),
+                    )
+                    for chunk in chunks
                 ],
             )
-            conn.executemany("INSERT INTO document_tables(table_id,document_id,chunk_id,caption,pages_json,markdown,structure_json,docling_ref,raw_docling_json) VALUES(?,?,?,?,?,?,?,?,?)",
-                             [(t["table_id"], t["document_id"], t.get("chunk_id"), t.get("caption", ""),
-                               json.dumps(t.get("pages", []), ensure_ascii=False), t.get("markdown", ""),
-                               json.dumps(t.get("structure", {}), ensure_ascii=False), t.get("docling_ref"),
-                               json.dumps(t.get("raw_docling", {}), ensure_ascii=False)) for t in tables or []])
-            conn.executemany("INSERT INTO document_images(image_id,document_id,chunk_id,caption,pages_json,bboxes_json,file_path,docling_ref,status) VALUES(?,?,?,?,?,?,?,?,?)",
-                             [(i["image_id"], i["document_id"], i.get("chunk_id"), i.get("caption", ""),
-                               json.dumps(i.get("pages", []), ensure_ascii=False),
-                               json.dumps(i.get("bboxes", []), ensure_ascii=False), i.get("file_path"),
-                               i.get("docling_ref"), i.get("status", "image_unavailable")) for i in images or []])
+            conn.executemany(
+                "INSERT INTO document_tables(table_id,document_id,chunk_id,caption,pages_json,markdown,structure_json,docling_ref,raw_docling_json) VALUES(?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        t["table_id"],
+                        t["document_id"],
+                        t.get("chunk_id"),
+                        t.get("caption", ""),
+                        json.dumps(t.get("pages", []), ensure_ascii=False),
+                        t.get("markdown", ""),
+                        json.dumps(t.get("structure", {}), ensure_ascii=False),
+                        t.get("docling_ref"),
+                        json.dumps(t.get("raw_docling", {}), ensure_ascii=False),
+                    )
+                    for t in tables or []
+                ],
+            )
+            conn.executemany(
+                "INSERT INTO document_images(image_id,document_id,chunk_id,caption,pages_json,bboxes_json,file_path,docling_ref,status) VALUES(?,?,?,?,?,?,?,?,?)",
+                [
+                    (
+                        i["image_id"],
+                        i["document_id"],
+                        i.get("chunk_id"),
+                        i.get("caption", ""),
+                        json.dumps(i.get("pages", []), ensure_ascii=False),
+                        json.dumps(i.get("bboxes", []), ensure_ascii=False),
+                        i.get("file_path"),
+                        i.get("docling_ref"),
+                        i.get("status", "image_unavailable"),
+                    )
+                    for i in images or []
+                ],
+            )
 
     def list_tables(self, document_id: str) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT t.* FROM document_tables t JOIN documents d USING(document_id) WHERE t.document_id=? AND d.status='ready' ORDER BY t.table_id", (document_id,)).fetchall()
+            rows = conn.execute(
+                "SELECT t.* FROM document_tables t JOIN documents d USING(document_id) WHERE t.document_id=? AND d.status='ready' ORDER BY t.table_id",
+                (document_id,),
+            ).fetchall()
         return [self._decode_table(row) for row in rows]
 
     def get_table(self, table_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT t.*,d.document_name,d.source_path FROM document_tables t JOIN documents d USING(document_id) WHERE t.table_id=? AND d.status='ready'", (table_id,)).fetchone()
+            row = conn.execute(
+                "SELECT t.*,d.document_name,d.source_path FROM document_tables t JOIN documents d USING(document_id) WHERE t.table_id=? AND d.status='ready'",
+                (table_id,),
+            ).fetchone()
         return self._decode_table(row) if row else None
 
     @staticmethod
@@ -199,12 +262,18 @@ class MetadataStore:
 
     def list_images(self, document_id: str) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT i.* FROM document_images i JOIN documents d USING(document_id) WHERE i.document_id=? AND d.status='ready' ORDER BY i.image_id", (document_id,)).fetchall()
+            rows = conn.execute(
+                "SELECT i.* FROM document_images i JOIN documents d USING(document_id) WHERE i.document_id=? AND d.status='ready' ORDER BY i.image_id",
+                (document_id,),
+            ).fetchall()
         return [self._decode_image(row) for row in rows]
 
     def get_image(self, image_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT i.*,d.document_name,d.source_path FROM document_images i JOIN documents d USING(document_id) WHERE i.image_id=? AND d.status='ready'", (image_id,)).fetchone()
+            row = conn.execute(
+                "SELECT i.*,d.document_name,d.source_path FROM document_images i JOIN documents d USING(document_id) WHERE i.image_id=? AND d.status='ready'",
+                (image_id,),
+            ).fetchone()
         return self._decode_image(row) if row else None
 
     @staticmethod
@@ -230,7 +299,12 @@ class MetadataStore:
         if row is None:
             return None
         item = dict(row)
-        for field in ("pages_json", "bboxes_json", "element_ids_json", "source_fragments_json"):
+        for field in (
+            "pages_json",
+            "bboxes_json",
+            "element_ids_json",
+            "source_fragments_json",
+        ):
             item[field.removesuffix("_json")] = json.loads(item.pop(field))
         return item
 
@@ -263,6 +337,10 @@ class MetadataStore:
                 FROM chunks c JOIN documents d USING(document_id)
                 WHERE c.document_id=? AND c.chunk_index BETWEEN ? AND ? AND d.status='ready'
                 ORDER BY c.chunk_index""",
-                (current["document_id"], max(0, current["chunk_index"] - before), current["chunk_index"] + after),
+                (
+                    current["document_id"],
+                    max(0, current["chunk_index"] - before),
+                    current["chunk_index"] + after,
+                ),
             ).fetchall()
         return [self._decode_chunk(row) for row in rows if row is not None]  # type: ignore[misc]

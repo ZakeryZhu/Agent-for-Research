@@ -21,7 +21,9 @@ def server_state() -> str:
     try:
         with urllib.request.urlopen(URL, timeout=2) as response:
             page = response.read(120_000).decode("utf-8", errors="replace")
-            return "ours" if response.status == 200 and PAGE_TITLE in page else "occupied"
+            return (
+                "ours" if response.status == 200 and PAGE_TITLE in page else "occupied"
+            )
     except urllib.error.HTTPError:
         return "occupied"
     except (urllib.error.URLError, TimeoutError, ConnectionError):
@@ -29,8 +31,10 @@ def server_state() -> str:
 
 
 def alert(message: str) -> None:
-    if sys.platform=='win32':ctypes.windll.user32.MessageBoxW(0, message, PAGE_TITLE, 0x10)
-    else:print(message,file=sys.stderr)
+    if sys.platform == "win32":
+        ctypes.windll.user32.MessageBoxW(0, message, PAGE_TITLE, 0x10)
+    else:
+        print(message, file=sys.stderr)
 
 
 def main() -> int:
@@ -43,14 +47,18 @@ def main() -> int:
             process = subprocess.Popen(
                 [sys.executable, "-m", "thesis_research.serve"],
                 cwd=PROJECT_ROOT,
-                creationflags=subprocess.CREATE_NO_WINDOW if sys.platform=='win32' else 0,
+                creationflags=subprocess.CREATE_NO_WINDOW
+                if sys.platform == "win32"
+                else 0,
                 stdin=subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
                 close_fds=True,
             )
         except OSError:
-            alert("无法启动研究系统。请检查 Python 虚拟环境是否仍在 D:\\RAGDev\\docling-py312。")
+            alert(
+                "无法启动研究系统。请检查 Python 虚拟环境是否仍在 D:\\RAGDev\\docling-py312。"
+            )
             return 1
         deadline = time.monotonic() + 60
         while time.monotonic() < deadline:
@@ -58,7 +66,9 @@ def main() -> int:
             if state == "ours":
                 break
             if state == "occupied" or process.poll() is not None:
-                alert("研究系统启动失败，或 7860 端口已被占用。请查看项目 README 中的命令行启动方法。")
+                alert(
+                    "研究系统启动失败，或 7860 端口已被占用。请查看项目 README 中的命令行启动方法。"
+                )
                 return 1
             time.sleep(0.5)
         else:
