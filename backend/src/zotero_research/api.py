@@ -121,10 +121,37 @@ def create_app(token, runtime_factory=None, shutdown=None):
                 "model_discovery_v1",
                 "direct_reading_notes_v1",
                 "request_usage_v2",
+                "research_tools_v1",
             ]
             + (["runtime_upgrade_v1"] if shutdown else []),
             "upgrading": upgrade.draining,
         }
+
+    @app.get("/v1/{ns}/tools")
+    def research_tool_list(ns: str):
+        from .tool_contracts import TOOLS
+
+        from .paths import validate_namespace
+
+        validate_namespace(ns)
+        return {"tools": [tool.schema() for tool in TOOLS.values()]}
+
+    @app.post("/v1/{ns}/tools/{name}")
+    async def research_tool_call(ns: str, name: str, request: Request):
+        from .research_tools import ResearchTools
+        from .tool_contracts import validate_arguments
+
+        body = await request.body()
+        if len(body) > 16384:
+            raise HTTPException(413, "tool_arguments_too_large")
+        try:
+            arguments = await request.json()
+        except (ValueError, UnicodeError):
+            raise ValueError("invalid_tool_arguments") from None
+        if not isinstance(arguments, dict):
+            raise ValueError("invalid_tool_arguments")
+        validate_arguments(name, arguments)
+        return await run_in_threadpool(ResearchTools(runtime(ns)).call, name, arguments)
 
     def upgrade_busy():
         with lock:

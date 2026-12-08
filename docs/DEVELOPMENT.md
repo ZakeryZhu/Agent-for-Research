@@ -43,7 +43,7 @@ are checked through `scripts/build_i18n.py --check` instead.
 | `npm run format:check` | Check Ruff formatting for Python and Prettier formatting for JS, JSON, CSS and YAML; verify generated dictionaries. |
 | `npm run format` | Apply those formatters and regenerate all three dictionaries locally. |
 
-`.importlinter` enforces five Python boundaries, including indirect and lazy
+`.importlinter` enforces Python boundaries, including indirect and lazy
 imports. Shared `research_core` transport cannot depend on application packages;
 chunking cannot depend on retrieval or orchestration; retrieval cannot depend on
 the research/Zotero application. Storage and shared presentation/model protocols
@@ -53,6 +53,11 @@ Every backend package must be declared in this file. `check_architecture.py`
 discovers all backend modules and rejects runtime import cycles. Imports guarded
 by `TYPE_CHECKING` do not execute and are excluded from this runtime graph; Pyright
 still checks their types.
+
+The external MCP transport, tool client and schemas cannot import the backend
+bootstrap, document stores or research agent packages. The backend owns the
+authorized data; the CLI and MCP server share its authenticated tool API.
+See [MCP and CLI](MCP_AND_CLI.md) for client setup, scope and billing boundaries.
 
 `architecture-js.json` describes the actual Zotero, browser and web-chat hosts.
 `scripts/quality/js_graph.mjs` parses standard imports, `importScripts`, Zotero's
