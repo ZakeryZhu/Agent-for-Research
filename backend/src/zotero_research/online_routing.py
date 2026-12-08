@@ -141,7 +141,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         self.binding = None
         self.search_query, self.search_page = None, 0
         self.site_pages = {}
-        names = [SITES.get(site, site) + '（' + site + '）' for site in routes.sites if site in SITES or site in routes.requested]
+        names = [(SITES.get(site) or site) + '（' + site + '）' for site in routes.sites if site in SITES or site in routes.requested]
         self.mode_note = (
             '联网入口由程序按网站自动匹配。当前已连接网站：' + ('、'.join(names) or '无') + '。'
             '用户指定网站时，search_online_papers 的 domains 必须填写该网站域名；多个网站分别调用。'
@@ -277,6 +277,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         title = normal(paper['title'])
         if len(title) < 8:
             return
+        if self.binding is None:return
         for tab in self.routes.tabs:
             if tab['session'] != self.binding.sid or tab['id'] == self.binding.tab_id:
                 continue

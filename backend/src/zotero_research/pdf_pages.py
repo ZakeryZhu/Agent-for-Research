@@ -76,7 +76,7 @@ def pages(registry,path,digest):
                             try:text=textpage.get_text_bounded() or ''
                             finally:textpage.close()
                             try:
-                                types={obj.type for obj in page.get_objects()}
+                                types={getattr(obj,'type') for obj in page.get_objects()}
                                 kind=classify(text,pdfium.raw.FPDF_PAGEOBJ_IMAGE in types,bool(types))
                             except pdfium.PdfiumError:
                                 kind=classify(text,True,True)
@@ -187,7 +187,7 @@ def _retry_page(reader,number):
         try:text=tp.get_text_bounded() or ''
         finally:tp.close()
         if text.strip():return text,True
-        try:types={obj.type for obj in page.get_objects()}
+        try:types={getattr(obj,'type') for obj in page.get_objects()}
         except pdfium.PdfiumError:return text,True
         has_glyphs=bool(types & {pdfium.raw.FPDF_PAGEOBJ_TEXT,pdfium.raw.FPDF_PAGEOBJ_FORM})
         return text,has_glyphs

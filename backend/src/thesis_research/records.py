@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import uuid
+from typing import Any,TypedDict
 
 from .safety import RETRIEVAL_TOOLS
 
@@ -66,6 +67,13 @@ def _match_quote(text, ranges, quote):
     return matches[0], 'format_normalized'
 
 
+class ResearchSnapshot(TypedDict):
+    version:int
+    findings:dict[str,Any]
+    issues:dict[str,Any]
+    coverage:dict[str,Any]
+
+
 class ResearchRecords:
     def __init__(self, safety, rag):
         self.safety, self.rag = safety, rag
@@ -99,11 +107,14 @@ class ResearchRecords:
                     PRIMARY KEY(task_id,call_id));
             """)
 
-    def snapshot(self):
+    def snapshot(self) -> ResearchSnapshot:
         with self.store.connect() as conn:
             row = conn.execute("SELECT version,payload FROM task_research_records WHERE task_id=?",
                                (self.task,)).fetchone()
-        return dict(version=row[0], **json.loads(row[1])) if row else dict(version=0, findings={}, issues={}, coverage={})
+        if row:
+            payload=json.loads(row[1])
+            return {'version':row[0], 'findings':payload['findings'], 'issues':payload['issues'], 'coverage':payload['coverage']}
+        return {'version':0, 'findings':{}, 'issues':{}, 'coverage':{}}
 
     def know(self, ids):
         with self.store.connect() as conn:
@@ -306,7 +317,7 @@ class ResearchRecords:
         return row, [[cid,a,b] for a,b in merged]
 
     def submit(self, findings=(), chunk_reviews=(), issues=()):
-        result = dict(accepted=[],duplicates=[],rejected=[],quote_results=[])
+        result:dict[str,Any] = dict(accepted=[],duplicates=[],rejected=[],quote_results=[])
         for group,items in (('findings',findings),('chunk_reviews',chunk_reviews),('issues',issues)):
             for index,item in enumerate(items):
                 location = dict(group=group,index=index)
@@ -399,8 +410,9 @@ class ResearchRecords:
         allowed = {'finding', 'supplement', 'irrelevant', 'insufficient', 'reread'}
         if set(reviews) - set(pending) or set(reviews.values()) - allowed:
             raise ValueError('reviews 须使用待处理 call_id 和合法处理结果。')
-        snapshot = self.snapshot()
-        version = snapshot.pop('version')
+        saved = self.snapshot()
+        version = saved['version']
+        snapshot:dict[str,Any] = {key:value for key,value in saved.items() if key!='version'}
         credited = set()
         evidence_rows = []
         previous = json.dumps(snapshot, sort_keys=True)
@@ -567,7 +579,7 @@ class ResearchRecords:
                 return True
         return False
 
-    def context(self, question, snapshot):
+    def context(self, question, snapshot:ResearchSnapshot):
         from .retrieval import query_terms
         terms = set(query_terms(question))
         def score(item):
@@ -580,7 +592,7 @@ class ResearchRecords:
             (rest if doc in docs else first).append((fid, finding | {
                 'claim':finding['claim'][:600], 'gap':finding['gap'][:200], 'sources':finding['sources'][:4]}))
             docs.add(doc)
-        result = dict(version=snapshot['version'], findings={}, issues={}, coverage={})
+        result:ResearchSnapshot = {'version':snapshot['version'], 'findings':{}, 'issues':{}, 'coverage':{}}
         from tiktoken import get_encoding
         enc = get_encoding('cl100k_base')
         cap = min(4500, self.safety.config.input_target_tokens//4)

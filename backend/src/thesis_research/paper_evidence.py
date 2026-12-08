@@ -3,6 +3,7 @@ from collections import defaultdict
 import hashlib
 import json
 import re
+from typing import Any
 from .retrieval import query_terms
 from .records import _match_quote
 
@@ -122,7 +123,7 @@ class PaperEvidence:
         coverage = dict(result['coverage'])
         missing = coverage.pop('missing_chunk_ids')
         coverage.update(missing_count=len(missing), missing_chunk_ids=missing[:12])
-        fitted = dict(coverage=coverage, digests=[], items=[])
+        fitted:dict[str,Any] = dict(coverage=coverage, digests=[], items=[])
         if result.get('instruction'):
             fitted['instruction'] = result['instruction']
         if self._tokens(fitted) > budget:
@@ -184,7 +185,7 @@ class PaperEvidence:
             if any(left <= a and right >= b for left, right in current[cid]):
                 continue
             excerpt = self._excerpt(row, a, b)
-            item = {k: excerpt[k] for k in ('chunk_id', 'pages', 'text_range', 'text')}
+            item:dict[str,Any] = {k: excerpt[k] for k in ('chunk_id', 'pages', 'text_range', 'text')}
             item['document_name'] = row['document_name']
             item['reading_state'] = 'program_excerpt_not_model_summary'
             papers[row['document_id']].append((sum(term in item['text'].casefold() for term in terms), item))

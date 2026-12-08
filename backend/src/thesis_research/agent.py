@@ -9,6 +9,8 @@ from pathlib import Path
 from typing import Any, Annotated, TypedDict, Literal
 
 import tiktoken
+from pydantic import SecretStr
+from langchain_core.runnables import RunnableConfig
 
 from langchain_core.messages import ToolMessage, AIMessage, BaseMessage, HumanMessage, SystemMessage
 from langchain_core.tools import tool
@@ -33,13 +35,17 @@ from .streaming import TurnCancelled, current_turn, text_blocks
 from .tinyfish import ONLINE_READ_TOOL, ONLINE_SEARCH_TOOL, ONLINE_OPEN_TOOL, ONLINE_TOOLS, OnlinePaperReader
 
 
-class AgentState(TypedDict):
+class AgentInput(TypedDict):
+    # Keep Annotated outermost: LangGraph discovers the message reducer here.
     messages: Annotated[list[BaseMessage], add_messages]
-    working_messages: list[BaseMessage]
     question: str
     task_id: str
     last_answer: str
     forced_stop: str
+
+
+class AgentState(AgentInput, total=False):
+    working_messages: list[BaseMessage]
     tool_batch_notice: str
     research_version: int
     repeat_read_batches: int
@@ -112,7 +118,7 @@ class ResearchAgent:
                 raise RuntimeError(f"{config.agent_provider} Agent API Key 未配置")
             model = ChatOpenAI(
                 model=config.agent_model,
-                api_key=config.agent_api_key,
+                api_key=SecretStr(config.agent_api_key),
                 base_url=config.agent_api_base,
                 timeout=80,
                 max_retries=0,
@@ -141,11 +147,11 @@ class ResearchAgent:
         def as_search_result(rows,document_id=None):
             evidence=[compact(row) for row in rows]
             if hasattr(self.rag,'snapshot'):
-                result={"evidence":evidence,"coverage":self.rag.snapshot['coverage'],"hits":len(rows),"method":getattr(self.retrieval,'last_method',None)}
+                result={"evidence":evidence,"coverage":getattr(self.rag,'snapshot')['coverage'],"hits":len(rows),"method":getattr(self.retrieval,'last_method',None)}
                 if any('literal_matches' in row for row in rows):
                     result['literal_hit_chunks']=sum(bool(row.get('literal_matches')) for row in rows)
                 if document_id and not rows and hasattr(self.rag,'document_read_note'):
-                    result['document_read']=self.rag.document_read_note(document_id)
+                    result['document_read']=getattr(self.rag,'document_read_note')(document_id)
                 return json.dumps(result,ensure_ascii=False)
             return json.dumps(evidence,ensure_ascii=False)
 
@@ -196,7 +202,7 @@ class ResearchAgent:
             rows = self.rag.get_document_chunks(document_id)[max(start, 0):max(start, 0) + min(max(limit, 1), 20)]
             log_tool("get_document_chunks", {"document_id": document_id, "start": start, "limit": limit}, rows)
             if not rows and hasattr(self.rag,'document_read_note'):
-                note=self.rag.document_read_note(document_id)
+                note=getattr(self.rag,'document_read_note')(document_id)
                 if note:return json.dumps({'evidence':[],'document_read':note},ensure_ascii=False)
             return json.dumps([compact(row) for row in rows], ensure_ascii=False)
 
@@ -211,12 +217,12 @@ class ResearchAgent:
         @tool("list_tables", description="列出指定文献的 Table ID、表题、页码及检索 Chunk ID。")
         def list_tables(document_id: str) -> str:
             before_tool()
-            if hasattr(self.rag,'structured_ready') and not self.rag.structured_ready(document_id):
+            if hasattr(self.rag,'structured_ready') and not getattr(self.rag,'structured_ready')(document_id):
                 return json.dumps({'structured_ready':False,'message':'正式表格结构尚未就绪；快速文字不能证明没有表格。'},ensure_ascii=False)
             rows = self.rag.list_tables(document_id)
             log_tool("list_tables", {"document_id": document_id})
             listed=[{k: row.get(k) for k in ("table_id", "caption", "pages", "chunk_id")} for row in rows]
-            coverage=self.rag.read_coverage(document_id) if hasattr(self.rag,'read_coverage') else None
+            coverage=getattr(self.rag,'read_coverage')(document_id) if hasattr(self.rag,'read_coverage') else None
             if coverage and coverage.get('pending_pages'):
                 return json.dumps({'tables':listed,'coverage':coverage,'message':'仅列出已完成页面的表格；其他页面待处理。'},ensure_ascii=False)
             return json.dumps(listed, ensure_ascii=False)
@@ -248,12 +254,12 @@ class ResearchAgent:
         @tool("list_images", description="列出指定文献的 Image ID、图注、页码、状态及检索 Chunk ID。")
         def list_images(document_id: str) -> str:
             before_tool()
-            if hasattr(self.rag,'structured_ready') and not self.rag.structured_ready(document_id):
+            if hasattr(self.rag,'structured_ready') and not getattr(self.rag,'structured_ready')(document_id):
                 return json.dumps({'structured_ready':False,'message':'正式图片提取尚未就绪；快速文字不能证明没有图。'},ensure_ascii=False)
             rows = self.rag.list_images(document_id)
             log_tool("list_images", {"document_id": document_id})
             listed=[{k: row.get(k) for k in ("image_id", "caption", "pages", "status", "chunk_id")} for row in rows]
-            coverage=self.rag.read_coverage(document_id) if hasattr(self.rag,'read_coverage') else None
+            coverage=getattr(self.rag,'read_coverage')(document_id) if hasattr(self.rag,'read_coverage') else None
             if coverage and coverage.get('pending_pages'):
                 return json.dumps({'images':listed,'coverage':coverage,'message':'仅列出已完成页面的图片；其他页面待处理。'},ensure_ascii=False)
             return json.dumps(listed, ensure_ascii=False)
@@ -292,9 +298,10 @@ class ResearchAgent:
             if mode == "evidence":
                 self.records.validate_plan(plan_id, document_ids or [], per_paper or {}, snippet_papers,
                                            per_paper_top_k, total_snippets)
+            assert self.library is not None
             result = self.library.retrieve(question,mode,queries,candidate_count,document_ids,
                 per_paper,snippet_papers,per_paper_top_k,total_snippets,plan_id)
-            if hasattr(self.rag,'snapshot'):result.setdefault('coverage',{}).update(self.rag.snapshot['coverage'])
+            if hasattr(self.rag,'snapshot'):result.setdefault('coverage',{}).update(getattr(self.rag,'snapshot')['coverage'])
             if mode == "discover":
                 for paper in result["papers"]:
                     paper["rank"] = paper.pop("rerank_rank", paper["rrf_rank"])
@@ -443,7 +450,7 @@ class ResearchAgent:
                     continue
                 same_body = any(r['chunk_id'] == row['chunk_id'] and r['text_range'][0] <= span[0]
                                 and r['text_range'][1] >= span[1] for r in current)
-                noted = self.paper_evidence.represented(row['chunk_id'], *span, paper_context or {})
+                noted = self.paper_evidence.represented(row['chunk_id'], span[0], span[1], paper_context or {})
                 if not same_body and not noted:
                     continue
                 removed += len(self._tokenizer.encode(row['text']))
@@ -502,7 +509,7 @@ class ResearchAgent:
             if online_reader is None:
                 raise ValueError('本轮未启用 online search。')
             if hasattr(online_reader,'binding'):
-                result = online_reader.search(query, domains or [], page=page, domain_type=domain_type)
+                result = getattr(online_reader,'search')(query, domains or [], page=page, domain_type=domain_type)
             elif page != 1:
                 raise ValueError('当前检索没有下一页；请调整关键词继续检索。')
             else:
@@ -591,7 +598,7 @@ class ResearchAgent:
             self.store.record_event(task_id, '技能', '文献综述技能已加载', {'version': 2})
         if online_reader:
             task_context += online_reader.catalogue()
-            if getattr(online_reader,'mode_note',None):task_context += '\n'+online_reader.mode_note
+            if getattr(online_reader,'mode_note',None):task_context += '\n'+getattr(online_reader,'mode_note')
         fixed_prefix = [SystemMessage(content=system_prompt)]
         task_message = HumanMessage(content=task_context)
         from .conversation_context import ConversationContext
@@ -645,7 +652,7 @@ class ResearchAgent:
             except SafetyStop as exc:return {"forced_stop":str(exc),"last_answer":partial(str(exc))}
             preparation_started = time.monotonic()
             force_final = bool(closing)
-            notices = [state["tool_batch_notice"].strip()] if state.get("tool_batch_notice") else []
+            notices = [state.get('tool_batch_notice','').strip()] if state.get("tool_batch_notice") else []
             if self.safety.state()["warned"] and not self.safety.state().get("warning_delivered"):
                 notices.append(f"已达到 {min(100, self.config.retrieval_warning_at)} 次累计检索，请评估剩余证据缺口。")
                 self.safety.update(warning_delivered=True)
@@ -656,7 +663,7 @@ class ResearchAgent:
                 self.safety.update(finalize_reason=closing)
                 notices.append(f"FINALIZE（{closing}）：用现有材料直接作答；影响结论的具体证据缺口紧随相关结论简短说明，不另列常规核查限制章节，不复述检索流程或工具停止原因。")
             if state.get('coverage_notice'):
-                notices.append(state['coverage_notice'])
+                notices.append(state.get('coverage_notice',''))
             snapshot = self.records.snapshot()
             snapshot['issues'] = {k: dict(v) for k,v in snapshot['issues'].items()}
             for issue_id, issue in snapshot['issues'].items():
@@ -688,7 +695,7 @@ class ResearchAgent:
                     return {"forced_stop":str(exc),"last_answer":partial(str(exc))}
             else:
                 messages = [*fixed_prefix, *current]
-            trace = dict(new_body=0, repeated_body=0, candidate_metadata=0,
+            trace:dict[str,Any] = dict(new_body=0, repeated_body=0, candidate_metadata=0,
                          context_layout='append_only_v2', history=self.safety.estimate(messages,selected_model),
                          retained_context=self.safety.estimate(previous), research=self.safety.estimate(records_messages))
             interaction = []
@@ -710,6 +717,7 @@ class ResearchAgent:
                 while first_tool and recent[first_tool-1].type == 'tool':
                     first_tool -= 1
                 action = recent[first_tool-1]
+                assert isinstance(action,AIMessage), "Tool messages must follow an AI tool call"
                 group = recent[first_tool:]
                 tool_names = {c['id']:c['name'] for c in action.tool_calls}
                 messages.append(action)
@@ -857,7 +865,7 @@ class ResearchAgent:
             if not answer.tool_calls:
                 # Scope notes and quoted material may mention full text without
                 # the user requesting it. Completion requirements use the saved request.
-                pending_online = (online_reader.pending_fulltext_work(user_question)
+                pending_online = (getattr(online_reader,'pending_fulltext_work')(user_question)
                     if online_reader and hasattr(online_reader, 'pending_fulltext_work') else [])
                 if pending_online and not force_final and not self.safety.closing_reason():
                     attempts = state.get('online_search_repairs', 0)
@@ -927,7 +935,7 @@ class ResearchAgent:
                     raw = safe_partial(raw,issues)
                     return result | {'forced_stop':'citation_verification_incomplete','last_answer':raw}
                 elif state.get('citation_repairs'):
-                    self.store.record_event(task_id,'引用','交稿前引用核验通过',{'repair_rounds':state['citation_repairs']})
+                    self.store.record_event(task_id,'引用','交稿前引用核验通过',{'repair_rounds':state.get('citation_repairs',0)})
             return result | {"last_answer":raw, "research_version":self.records.snapshot()['version']}
 
         def next_node(state: AgentState) -> str:
@@ -1053,7 +1061,7 @@ class ResearchAgent:
         try:
             checkpointer = SqliteSaver(conn)
             compiled = graph.compile(checkpointer=checkpointer)
-            run_config = {"configurable": {"thread_id": task_id}, "recursion_limit": 220}
+            run_config:RunnableConfig = {"configurable": {"thread_id": task_id}, "recursion_limit": 220}
             if resume:
                 checkpoint = checkpointer.get_tuple(run_config)
                 if checkpoint is None or not compiled.get_state(run_config).next:

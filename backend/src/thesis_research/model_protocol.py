@@ -1,7 +1,7 @@
 """Explicit wire protocols shared by connection checks and research requests."""
 import json
 import re
-from typing import TypedDict
+from typing import Any,TypedDict
 from urllib.parse import urlsplit
 
 
@@ -111,7 +111,7 @@ def chat_options(provider: str, *, temperature=None, base_url='', api_protocol=N
     return options
 
 
-def config_options(config, *, expansion=False):
+def config_options(config, *, expansion=False) -> dict[str, Any]:
     prefix = 'expansion_' if expansion else 'agent_'
     return {key: getattr(config, prefix + key, None) for key in ('api_protocol', 'reasoning_effort', 'reasoning_options')} | {
         'base_url': getattr(config, prefix + 'api_base', '') or '',

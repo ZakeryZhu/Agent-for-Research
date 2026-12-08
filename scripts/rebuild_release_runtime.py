@@ -150,7 +150,8 @@ def build(which):
     pin={'asset':asset.name,'size':asset.stat().st_size,'sha256':digest(asset),'payload':package.name,
          'launcherHash':digest(launcher),'manifestHash':digest(manifest)}
     update_pin(which,pin)
-    (out/f'pins-{which}.json').write_text(json.dumps({'platform':which,'runtime':pin,'ocr':descriptor},indent=2),encoding='utf8')
+    commit=subprocess.check_output(['git','rev-parse','HEAD'],cwd=ROOT,text=True).strip()
+    (out/f'pins-{which}.json').write_text(json.dumps({'platform':which,'commit':commit,'runtime':pin,'ocr':descriptor},indent=2),encoding='utf8')
     (work/'locations.json').write_text(json.dumps({'python':str(python),'resources':str(resources),'package':str(package)}),encoding='utf8')
     print(json.dumps(pin),flush=True)
     return asset
@@ -174,7 +175,7 @@ raise SystemExit(pytest.main(sys.argv[5:]))
 '''
     tests=['tests/test_mineru_partial_tables.py','tests/test_native_first_processing.py','tests/test_staged_index.py',
            'tests/test_index_upgrade.py','tests/test_partial_pdf_text.py','tests/test_ocr_components.py',
-           'tests/test_release_packaging.py','tests/test_macos_platform.py']
+           'tests/test_release_packaging.py','tests/test_macos_platform.py','tests/test_runtime_upgrade.py','tests/test_update_manifest.py']
     subprocess.run([str(python),'-I','-X','utf8','-c',code,str(resources/'backend/src'),str(ROOT/'tests'),str(ROOT/'tests/core'),str(ocr_site),
                     *tests,'-q','--tb=short','--maxfail=3','--basetemp='+str(work/('pytest-'+uuid.uuid4().hex)),
                     '--junitxml='+str(work/'pytest.xml')],cwd=ROOT,env=env,check=True,timeout=600)

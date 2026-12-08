@@ -85,7 +85,7 @@ def connection_diagnostics(error):
     current = error
     while current is not None and id(current) not in seen and len(chain) < 6:
         seen.add(id(current))
-        entry = {'type': type(current).__name__[:80]}
+        entry:dict[str,str|int] = {'type': type(current).__name__[:80]}
         for field in ('errno', 'winerror'):
             value = getattr(current, field, None)
             if type(value) is int:

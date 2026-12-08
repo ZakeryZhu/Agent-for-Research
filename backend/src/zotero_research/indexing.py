@@ -95,6 +95,10 @@ class StagedWorker:
         self.registry.wake.set()
         self.drain_pdf()
         if self.enhancement:self.enhancement.close()
+        # Release the service lock only after outstanding index writes finish.
+        # No new claims can start once closed is set.
+        for thread in self.threads:
+            if thread is not threading.current_thread():thread.join()
 
     def start(self):
         if self.enhancement:self.enhancement.start()
@@ -139,6 +143,7 @@ class StagedWorker:
                 with _HEAVY:
                     details=self.parse(row,stop)
             elif stage=='lexical':
+                assert stop is not None
                 create_fts(self.base_rag(),row['text_id'],stop.is_set)
                 if stop.is_set():raise PdfPaused()
                 complete=row['vector_id']==row['text_id']

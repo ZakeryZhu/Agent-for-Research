@@ -225,7 +225,9 @@ class Handler(BaseHTTPRequestHandler):
                 a.conversations[MAIN]['messages'][:2]=base_data();return self.json({'ok':True})
         if self.headers.get('Authorization')!='Bearer ui-test':return self.json({},401)
         a.requests.append({'method':self.command,'path':path,'body':body})
-        if path=='/v1/health':return self.json({'service':'zotero-research-agent','protocol':1,'version':'0.3.0','capabilities':['model_connections_v1','model_discovery_v1']})
+        if path=='/v1/health':
+            from zotero_research import VERSION
+            return self.json({'service':'zotero-research-agent','protocol':1,'version':VERSION,'capabilities':['model_connections_v1','model_discovery_v1']})
         parts=path.removeprefix('/v1/'+NS+'/').split('/')
         if parts==['lifecycle'] and self.command=='POST':
             if getattr(a,'lifecycle_registry',None) is not None:return self.json(a.lifecycle_registry.lifecycle(body.get('client_id'),body.get('state')))

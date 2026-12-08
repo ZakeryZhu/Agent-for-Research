@@ -4,10 +4,11 @@ Only explicit contents entries corroborated by an article's title page qualify.
 The issue editor, bibliography authors and a filename year are never used.
 """
 import re
+from typing import Any
 from .bibliography import YEAR, _page_text, _title_key, _names, _english_name
 
 
-def issue_articles(pages):
+def issue_articles(pages:list[dict[str,Any]]):
     pages = [dict(p, text=_page_text(p.get('text') or '')) for p in pages]
     front = [p for p in pages if p['page'] <= 4]
     years = set()

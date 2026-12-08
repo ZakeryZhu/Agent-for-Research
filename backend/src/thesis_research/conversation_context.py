@@ -10,7 +10,7 @@ import json
 import re
 from copy import deepcopy
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, messages_from_dict, messages_to_dict
+from langchain_core.messages import AIMessage, BaseMessage, HumanMessage, SystemMessage, ToolMessage, messages_from_dict, messages_to_dict
 
 from .context_manager import ContextUnavailable
 from .model_capacity import ModelCapacity, TokenEstimator
@@ -169,7 +169,7 @@ class ConversationContext:
                     continue
                 answer = next((r for r in reversed(group) if r['role'] == 'assistant' and r['content']), None)
                 has_question = user['role'] == 'user'
-                messages = [HumanMessage(content=user['content'])] if has_question else []
+                messages:list[BaseMessage] = [HumanMessage(content=user['content'])] if has_question else []
                 if answer:
                     messages.append(AIMessage(content=answer['content']))
                 refs = []
@@ -240,7 +240,7 @@ class ConversationContext:
             old = conn.execute('SELECT original_messages_json FROM conversation_context_turns WHERE task_id=?',
                                (self.task_id,)).fetchone()
             originals = _deserialize(old[0]) if old else []
-            original_tools = {m.tool_call_id: m for m in originals if m.type == 'tool'}
+            original_tools = {m.tool_call_id: m for m in originals if isinstance(m,ToolMessage)}
             raw_messages = [original_tools.get(m.tool_call_id, m)
                             if m.type == 'tool' and isinstance(m.content, str) and 'body_omitted' in m.content else m
                             for m in messages]

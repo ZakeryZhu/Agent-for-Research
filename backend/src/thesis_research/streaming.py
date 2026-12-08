@@ -1,6 +1,9 @@
 """Per-turn cancellation and the public portion of the model output protocol."""
 
 from contextvars import ContextVar
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from .workspace import ChatTurn
 import json
 import re
 
@@ -83,6 +86,7 @@ def validate_tool_stream(answer, finish_reason, *, require_finish=True):
         ids.add(call_id)
     for _, arguments in raw:
         try:
+            if not isinstance(arguments,str):raise TypeError('Tool arguments must be JSON text')
             args = json.loads(arguments)
         except (ValueError, TypeError, RecursionError):
             raise IncompleteToolStream('invalid_arguments', finish_reason) from None
@@ -90,7 +94,7 @@ def validate_tool_stream(answer, finish_reason, *, require_finish=True):
             raise IncompleteToolStream('invalid_arguments', finish_reason)
 
 
-active_turn = ContextVar('active_research_turn', default=None)
+active_turn:ContextVar['ChatTurn | None'] = ContextVar('active_research_turn', default=None)
 
 
 def current_turn(task_id):

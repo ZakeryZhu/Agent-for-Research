@@ -3,7 +3,7 @@ var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s
 /* Install only the platform archives pinned in this XPI. User data lives outside
  * the versioned runtime directory and is never unpacked into or replaced. */
 var ZRARuntime = {
-  version: '0.3.60',
+  version: '0.3.61',
   packages: {
     mac: {
       asset: 'Agent-for-Research-0.3.60-macOS-arm64.zip',
@@ -232,10 +232,65 @@ var ZRARuntime = {
     }
   },
 
-  async start(app) {
+  compareVersions(a,b) {
+    const stable=/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+    if(typeof a!=='string'||typeof b!=='string'||!stable.test(a)||!stable.test(b)){
+      const error=Error(zraT('本地运行组件版本无效，请更新运行组件。'));error.code='unsupported_backend';throw error;
+    }
+    const left=a.split('.').map(Number),right=b.split('.').map(Number);
+    for(let i=0;i<3;i++){if(left[i]!==right[i])return left[i]<right[i]?-1:1;}
+    return 0;
+  },
+
+  async prepare(app) {
     const pkg = this.packageForHost();
     const previous = await this.recordedLauncher(app.home, pkg);
-    const path = previous || await this.install(app, pkg);
+    return previous || await this.install(app, pkg);
+  },
+
+  async upgrade(app) {
+    // Download and verify first. A network/integrity failure must leave the old
+    // service and all running research tasks untouched.
+    app.runtimeStatus(zraT('正在准备更新本地运行组件…'));
+    const path=await this.prepare(app);
+    const deadline=Date.now()+120000;
+    let stopping=false;
+    while(!app.destroyed){
+      let connection;
+      try{connection=await app.readBackend();}
+      catch(error){
+        if(error.code==='unsupported_backend')throw error;
+        if(stopping)break;
+        // The old process may have exited independently while downloading.
+        return this.start(app,path);
+      }
+      const {base,token,health}=connection;
+      if(health.version===this.version)return;
+      if(this.compareVersions(health.version,this.version)>0)throw Error(zraT('本地组件版本较新，请先更新 Zotero 插件。'));
+      if(!health.capabilities.includes('runtime_upgrade_v1')){
+        throw Error(zraT('新版运行组件已准备好。旧版后台不支持自动退出，请完成任务后重启电脑，再打开 Zotero。聊天和索引会保留。'));
+      }
+      if(!stopping){
+        const win=Zotero.getMainWindow(),controller=new win.AbortController();
+        this.handover=controller;
+        const timer=win.setTimeout(()=>controller.abort(),5000);
+        try{
+          const response=await win.fetch(base+'/v1/update/prepare',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({expected_version:health.version,target_version:this.version}),signal:controller.signal});
+          const result=await response.json();
+          if(response.ok&&result.state==='stopping')stopping=true;
+          else if(response.status!==409||result.detail!=='runtime_busy')throw Error(zraT('运行组件升级协商失败，请重试连接。'));
+        }finally{win.clearTimeout(timer);this.handover=null;}
+      }
+      if(Date.now()>=deadline)throw Error(zraT('后台仍在使用中。请等待任务完成并关闭其他 Zotero 窗口，然后在设置中重试连接。'));
+      app.runtimeStatus(zraT('正在等待后台空闲，聊天和索引数据会保留…'));
+      await Zotero.Promise.delay(1000);
+    }
+    if(!app.destroyed)await this.start(app,path);
+  },
+
+  async start(app,preparedPath) {
+    const path = preparedPath || await this.prepare(app);
     if (app.destroyed) return;
     app.runtimeStatus(zraT('正在启动本地运行组件…'));
     const process = Components.classes['@mozilla.org/process/util;1'].createInstance(Components.interfaces.nsIProcess);
@@ -260,5 +315,5 @@ var ZRARuntime = {
     }));
   },
 
-  cancel() { this.transfer?.abort(); }
+  cancel() { this.transfer?.abort();this.handover?.abort(); }
 };

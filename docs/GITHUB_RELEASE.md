@@ -7,4 +7,37 @@ The XPI is the user-facing download. Its installer pins platform archive names, 
 3. Build the XPI with `python scripts/build.py --plugin-only`. Compute the SHA-256 of the final XPI. Generate the source inventory from the public checkout. Check that user configuration, credentials, library files and local test output are excluded.
 4. Tag the reviewed commit. Upload the XPI, source, browser extension, both base runtimes, both OCR archives and checksums to a draft GitHub release. Write release notes in English, identify the paired runtime version, and link from the README to the exact XPI. Verify every OCR descriptor against its uploaded asset. After publication, download the XPI anonymously and verify its contents and digest, and check the published asset digests against the local files.
 
-Users upgrade the plugin through Zotero's **Install Plugin From File** action. The XPI handles installation of its paired native runtime.
+## Automatic update channel
+
+The stable XPI uses `https://github.com/ZakeryZhu/Agent-for-Research/releases/latest/download/updates.json`.
+Every stable release selected as **Latest** must contain that asset. Prereleases
+must not replace the stable channel. Zotero checks the manifest's addon ID,
+plugin version and compatibility bounds, then verifies the XPI's SHA-256.
+Its existing automatic-update preference determines whether installation is
+automatic. A Git push alone neither publishes a release nor updates users.
+
+Run **Prepare verified release** (`ocr-release.yml`) on the reviewed commit.
+The workflow runs the complete quality gate, creates or refreshes an unpublished
+draft, tests both native archives, and assembles the final XPI and update feed
+from both verified pins. `build-info.json` records the source commit and asset
+digests; `SHA256SUMS.txt` includes the update feed too. Assembly rejects archives
+from different commits, missing assets, incorrect versions and changed hashes.
+Published releases are never overwritten. Failed runs leave a draft that must
+not be published; rerun the workflow until every job succeeds.
+
+Review the completed draft and perform native Zotero upgrade acceptance before
+publishing it as the latest stable release. The workflow itself never publishes.
+After publication, fetch the stable update URL anonymously, download its XPI and
+check its digest against `update_hash`. Keep old releases available: installed
+XPIs retain their own runtime pins. Copy the assembled installer pins back into
+the source checkout before merging a release change so local XPI builds use the
+same archives as the published XPI.
+
+Plugin 0.3.46 and earlier used an invalid update URL and need **Install Plugin
+From File** once to enter this channel. Runtime 0.3.60 and earlier also require
+one computer restart after the new runtime is downloaded because they have no
+graceful handover API. Complete current tasks first. Newer runtimes stage the
+replacement, wait for all profiles and jobs to become idle, then exit through
+their authenticated API. Upgrade never replaces the data home or stops a process
+by an unverified PID. If another profile stays connected, the UI waits up to two
+minutes and offers retry through Settings.

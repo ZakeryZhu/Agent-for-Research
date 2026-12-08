@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from pydantic import SecretStr
 from typing import Any
 
 from langchain_core.messages import HumanMessage, SystemMessage
@@ -30,7 +31,7 @@ class ConceptExplainer:
             if not config.agent_api_key:
                 raise RuntimeError(f"{config.agent_provider} 解释模型 API Key 未配置")
             model = ChatOpenAI(
-                model=config.agent_model, api_key=config.agent_api_key, base_url=config.agent_api_base,
+                model=config.agent_model, api_key=SecretStr(config.agent_api_key), base_url=config.agent_api_base,
                 timeout=80, max_retries=0, max_completion_tokens=1200,
                 streaming=True,
                 **chat_options(config.agent_provider, temperature=0.25, **config_options(config)),

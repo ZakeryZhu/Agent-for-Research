@@ -4,9 +4,10 @@ Task usage is cumulative billing, not context occupancy. Auxiliary prompts
 (summaries, reranking, citation repair) must never reset this indicator.
 """
 import json
+from typing import TypeGuard
 
 
-def _count(value):
+def _count(value:object) -> TypeGuard[int]:
     return type(value) is int and 0 <= value <= 100_000_000
 
 
@@ -42,7 +43,7 @@ class ContextUsage:
             usage = d.get('usage') or {}
             prompt, output = usage.get('input_tokens'), usage.get('output_tokens')
             window = self.value['window_tokens']
-            if not (_count(prompt) and _count(output) and prompt + output <= window):
+            if not (_count(prompt) and _count(output) and _count(window) and prompt + output <= window):
                 return False
             self.value = self.value | dict(input_tokens=prompt, output_tokens=output, basis='provider')
         else:

@@ -51,7 +51,7 @@ def fixture(root):
 
 def test_source_versions_manifest_hashes_and_private_exclusions(tmp_path):
     root=fixture(tmp_path/'source')
-    for rel in ['work/secret.txt','outputs/private.json','.local/settings.json','dist/old.zip','.env','profile.sqlite3','.DS_Store','backend/__pycache__/cached.pyc']:
+    for rel in ['work/secret.txt','outputs/private.json','.local/settings.json','dist/old.zip','node_modules/private.js','.ruff_cache/private','.env','profile.sqlite3','.DS_Store','backend/__pycache__/cached.pyc']:
         p=root/rel;p.parent.mkdir(parents=True,exist_ok=True);p.write_text('not for release')
     (root/'.env.example').write_text('API_KEY=your-key\n')
     external=tmp_path/'private';external.write_text('private outside tree')

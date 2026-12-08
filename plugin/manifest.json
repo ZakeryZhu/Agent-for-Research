@@ -1,12 +1,12 @@
 {
   "manifest_version": 2,
   "name": "Agent for Research",
-  "version": "0.3.46",
+  "version": "0.3.47",
   "description": "Research inside Zotero with automatic local runtime setup for Apple Silicon and Windows x64.",
   "applications": {
     "zotero": {
       "id": "research-agent@zra.local",
-      "update_url": "https://updates.zra.invalid/updates.json",
+      "update_url": "https://github.com/ZakeryZhu/Agent-for-Research/releases/latest/download/updates.json",
       "strict_min_version": "10.0",
       "strict_max_version": "10.0.*"
     }

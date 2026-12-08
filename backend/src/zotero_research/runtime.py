@@ -39,6 +39,10 @@ def research_config(directory, roles):
 
 
 class BoundEmbedding(SiliconFlowEmbedding):
+    _settings_store:Settings
+    _registry_store:StageRegistry
+    _purpose:str
+    _identity:dict[str,str]
     def __init__(self,role,settings,registry,purpose='research'):
         super().__init__(api_key=role['key'],api_base=role['base_url'],model_name=role['model'],embed_batch_size=32)
         # Private objects are kept outside Pydantic public configuration serialization.
@@ -123,7 +127,7 @@ class ProfileRuntime:
         from .history_archive import archived_rag
         row=archived_rag(self.base_rag(),self.directory,scope).get_chunk(chunk_id)
         sources=[r for r in scope['sources'] if row and r['document_id']==row['document_id']]
-        if not sources:raise HTTPException(404,'此来源不在任务范围内')
+        if not sources or row is None:raise HTTPException(404,'此来源不在任务范围内')
         current={r['source_id']:r for r in self.registry.rows()}
         return {'chunk_id':chunk_id,'pages':row['pages'],'physical_pages_one_based':True,'origins':[
             {k:s[k] for k in ('source_id','library_id','item_key','attachment_key','document_id','sha256')} |

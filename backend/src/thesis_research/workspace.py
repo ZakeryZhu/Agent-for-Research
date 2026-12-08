@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import threading
 import time
+from typing import Any
 
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse, StreamingResponse
@@ -17,6 +18,7 @@ from latex2mathml.converter import convert as mathml
 from pydantic import BaseModel, Field
 
 from .streaming import active_turn
+from .store import ResearchStore
 from .answer_style import readable_body
 
 
@@ -132,7 +134,7 @@ class ChatTurn:
     task_id: str
     message_id: int
     quote: dict | None
-    store: object
+    store: ResearchStore
     cancelled: threading.Event = field(default_factory=threading.Event)
     partial: str = ''
     last_save: float = 0.0
@@ -346,7 +348,7 @@ class ChatWorkspace:
         runtime = getattr(self, 'runtime', None)
         resolver = getattr(runtime, 'bibliography', None)
         citation_metadata = {}
-        if resolver is not None:
+        if resolver is not None and runtime is not None:
             # Saved chat rows contain authorized citation IDs, whereas the task
             # detail endpoint already supplies their physical pages. Hydrate
             # those locators through the SAME task snapshot before attributing
@@ -581,7 +583,7 @@ class ChatWorkspace:
         return dict(conversation_id=conversation, title=info['title'], messages=messages, legacy=legacy,
                     context_usage=conversation_context_usage(self.store, conversation))
 
-    def detail(self, conversation, task_id):
+    def detail(self, conversation, task_id) -> dict[str,Any]:
         from .ui import format_work_log
         self._task(conversation, task_id)
         with self.lock:

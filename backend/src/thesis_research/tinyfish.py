@@ -48,7 +48,7 @@ def _connection_routes(url):
         return [True], None
     host = urlsplit(proxy if '://' in proxy else 'http://' + proxy).hostname
     try:
-        local = host == 'localhost' or ip_address(host).is_loopback
+        local = host == 'localhost' or ip_address(host or '').is_loopback
     except ValueError:
         local = False
     if not local:
@@ -197,7 +197,7 @@ def _public_link(value):
             return ''
     except ValueError:
         return ''
-    host = parsed.hostname.rstrip('.').lower()
+    host = (parsed.hostname or '').rstrip('.').lower()
     try:
         return value if ip_address(host).is_global else ''
     except ValueError:
@@ -383,7 +383,7 @@ def search_papers(key, query, check, domains=(), *, domain_type='research_paper'
             continue
         if domains:
             try:
-                host = urlsplit(url).hostname.rstrip('.').lower().encode('idna').decode('ascii')
+                host = (urlsplit(url).hostname or '').rstrip('.').lower().encode('idna').decode('ascii')
             except UnicodeError:
                 continue
             if not any(host == domain or host.endswith('.' + domain) for domain in domains):
@@ -661,7 +661,7 @@ def source_links(record):
             attrs = dict(attrs)
             if tag == 'a' and attrs.get('href'):
                 found.append((attrs.get('title', ''), attrs['href']))
-            elif tag == 'meta' and attrs.get('name', '').lower() == 'citation_pdf_url':
+            elif tag == 'meta' and (attrs.get('name') or '').lower() == 'citation_pdf_url':
                 found.append(('PDF', attrs.get('content', '')))
     text = record.get('text', '')
     parser = Links(convert_charrefs=True)

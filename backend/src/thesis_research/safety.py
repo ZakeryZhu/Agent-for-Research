@@ -2,6 +2,8 @@
 from __future__ import annotations
 import json
 import time
+from collections.abc import Callable
+from typing import Any
 from openai import APITimeoutError, RateLimitError
 from .config import TASK_TIME_LIMIT_SECONDS
 from .streaming import IncompleteToolStream, PublicAnswer, TurnCancelled, check_cancelled, current_turn, text_blocks, validate_tool_stream
@@ -51,7 +53,8 @@ class TaskSafety:
         self.config, self.store, self.task_id = config, store, task_id
         self.time_limit_seconds = min(config.time_limit_seconds, TASK_TIME_LIMIT_SECONDS)
         self.answer_draft = ""
-        self.context_preflight = None
+        self.context_preflight:Callable[...,Any]|None = None
+        self.repairing_citations = False
         with store.connect() as c:
             c.execute('CREATE TABLE IF NOT EXISTS task_safety(task_id TEXT PRIMARY KEY, state_json TEXT NOT NULL)')
             c.execute('CREATE TABLE IF NOT EXISTS task_deliveries(task_id TEXT, chunk_id TEXT, start INTEGER, end INTEGER, full INTEGER, PRIMARY KEY(task_id,chunk_id,start,end))')
@@ -324,6 +327,7 @@ class TaskSafety:
                         'kind':kind, 'retries':attempt,
                     })
                 return answer
+        raise RuntimeError('Model retry loop ended without a response or an exception')
 
     def _check_retry_budget(self, kind):
         self.check(final=kind == 'final')
@@ -392,6 +396,7 @@ class TaskSafety:
                         output_token_parameter=getattr(self.config, prefix + 'output_token_parameter')))
                 model=model.bind(timeout=remaining, **options)
             if stream_answer:
+                assert turn is not None
                 self.store.record_event(self.task_id, '模型', '主模型请求开始', {'kind':kind})
                 gate = gate if gate is not None else PublicAnswer()
                 segment = ContinuationText() if continuation else None
@@ -516,6 +521,7 @@ class TaskSafety:
             self.update(token_estimator=self.estimator.diagnostics)
             if kind in {'main', 'final', 'citation_repair'}:
                 self.input_anchor.observe(messages, request_model, usage['input_tokens'])
+        assert answer is not None
         return answer
 
     def before_tool(self,name):

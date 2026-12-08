@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Iterable
+from typing import Any,Iterable
 
 from .models import Chunk, ParsedElement, SourceFragment
 from .sentence_splitter import BilingualSentenceSplitter
@@ -138,12 +138,12 @@ class ParagraphFirstChunker:
     @staticmethod
     def _map_parts_to_components(
         element: ParsedElement,
-        components: list[dict[str, object]],
+        components: list[dict[str, Any]],
         parts: list[str],
         *,
         sentence_split: bool,
     ) -> list[SourceFragment]:
-        component_ranges: list[tuple[int, int, dict[str, object]]] = []
+        component_ranges: list[tuple[int, int, dict[str, Any]]] = []
         cursor = 0
         for component in components:
             text = str(component.get("normalized_text", component["text"]))

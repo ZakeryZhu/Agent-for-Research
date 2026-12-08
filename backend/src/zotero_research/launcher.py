@@ -57,7 +57,8 @@ def main():
     atomic_json(root/'endpoint.json',{'service':SERVICE_ID,'protocol':PROTOCOL,'version':VERSION,'port':port,'pid':os.getpid()})
     import uvicorn
     from .api import create_app
-    app=create_app(token)
+    def shutdown():server.should_exit=True
+    app=create_app(token,shutdown=shutdown)
     lifespan=app.router.lifespan_context
     @asynccontextmanager
     async def managed_lifespan(application):

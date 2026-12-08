@@ -75,7 +75,7 @@ class Delivery:
                     covered=max(covered,b)
                 if not whole:item['previously_provided_characters']=covered
                 key_span = (source['chunk_id'], offset, len(text)) if text is not None else None
-                if whole and key_span and (key_span in seen or (not reread and covered >= len(text))):
+                if whole and key_span and text is not None and (key_span in seen or (not reread and covered >= len(text))):
                     omitted_duplicates.append(source['chunk_id'])
                     idx+=1;offset=0;continue
                 if whole and key_span and not reread and offset < covered:

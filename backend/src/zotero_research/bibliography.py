@@ -202,7 +202,7 @@ class BibliographyResolver:
                     meta['bibliography_author_aliases'] = combined['bibliography_author_aliases']
         return result
 
-    def _pages(self, source):
+    def _pages(self, source) -> list[dict]:
         digest = source.get('sha256')
         if not digest:
             return []

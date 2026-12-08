@@ -122,7 +122,7 @@ class ResearchService:
             self.store.add_conversation_message(conversation_id, "user", question, task_id=task_id, context_text=question)
         model_question = question
         if getattr(self.rag, 'scope_note', None):
-            model_question += '\n\n' + self.rag.scope_note
+            model_question += '\n\n' + getattr(self.rag,'scope_note')
         quote = turn.quote if turn else None
         from .task_intent import resolve_task_intent
         resolve_task_intent(self.store, task_id, quote=quote, persist=True)
@@ -145,7 +145,9 @@ class ResearchService:
             # Search candidates and failures belong to source/process details.
             # Never append a second bibliography to the model's answer, even
             # when a follow-up is not classified as a literature review.
-            payload = self.store.get_task(task_id) | {'status':status, 'end_reason':reason, 'result':result, 'references':refs}
+            saved_task = self.store.get_task(task_id)
+            assert saved_task is not None, 'Task disappeared during delivery'
+            payload = saved_task | {'status':status, 'end_reason':reason, 'result':result, 'references':refs}
             self.store.record_event(task_id, '流式', '回答结束', {'at':time.time(), 'status':status})
             self.store.finish_chat_turn(task_id, turn.message_id, status, reason, result, format_response(payload),
                                         [item['chunk_id'] for item in refs],
@@ -189,7 +191,7 @@ class ResearchService:
             self.store.record_event(task_id, "Agent", "自主研究开始", {
                 "model": selected_model, "historical_lead_ids": [lead["chunk_id"] for lead in leads],
             })
-            options = {'conversation_history': history}
+            options:dict[str,Any] = {'conversation_history': history}
             if memory_context is not None:
                 options['context'] = memory_context
             if online_key and online_routes is None:
@@ -322,8 +324,7 @@ class ResearchService:
             leads: list[dict[str, Any]] = []
             memory_context = self._build_context(task["question"], task["conversation_id"], task_id)
             if memory_context and memory_context.get("source_chunk_ids"):
-                leads = [self.rag.get_chunk(chunk_id) for chunk_id in memory_context["source_chunk_ids"][:3]]
-                leads = [lead for lead in leads if lead is not None]
+                leads = [lead for chunk_id in memory_context["source_chunk_ids"][:3] if (lead:=self.rag.get_chunk(chunk_id)) is not None]
             outcome = (agent.run(task_id, task["question"], leads, resume=True,
                                  conversation_history=conversation_history, context=memory_context)
                        if memory_context is not None else agent.run(task_id, task["question"], leads, resume=True,
@@ -335,7 +336,9 @@ class ResearchService:
             self.store.finish_task(task_id, outcome["status"], outcome["end_reason"], audited)
             if task.get('conversation_id'):
                 from .ui import format_response
-                payload = self.store.get_task(task_id) | {'references': refs}
+                saved_task = self.store.get_task(task_id)
+                assert saved_task is not None, 'Task disappeared during resume'
+                payload = saved_task | {'references': refs}
                 with self.store.connect() as conn:
                     answer_row = conn.execute("SELECT message_id FROM conversation_messages WHERE task_id=? AND role='assistant' ORDER BY message_id DESC LIMIT 1", (task_id,)).fetchone()
                 if answer_row:

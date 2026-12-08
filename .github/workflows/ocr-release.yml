@@ -1,15 +1,33 @@
-name: Build and verify OCR release on Windows and Mac
+name: Prepare verified release
 on:
-  push:
-    branches: [release/ocr-0.3.60]
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: prepare-release
+  cancel-in-progress: false
 jobs:
   quality:
     uses: ./.github/workflows/quality.yml
-  runtime:
+  draft:
     needs: quality
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    outputs:
+      tag: ${{ steps.prepare.outputs.tag }}
+      version: ${{ steps.prepare.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: prepare
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/prepare_release.py
+  runtime:
+    needs: draft
     permissions:
       contents: write
     strategy:
@@ -23,7 +41,7 @@ jobs:
             platform: mac
             label: macOS-arm64
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 35
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -31,17 +49,19 @@ jobs:
           python-version: '3.12'
       - uses: actions/setup-node@v4
         with:
-          node-version: '22'
+          node-version: '24'
       - name: Rebuild and test the exact platform archive
+        env:
+          TMPDIR: ${{ runner.temp }}
+          TMP: ${{ runner.temp }}
+          TEMP: ${{ runner.temp }}
         run: python scripts/rebuild_release_runtime.py --platform ${{ matrix.platform }}
-      - name: Require an unpublished draft release
+      - name: Upload verified packages to the draft
         env:
           GH_TOKEN: ${{ github.token }}
-        run: python -c "import json,subprocess; assert json.loads(subprocess.check_output(['gh','release','view','v0.3.60','--repo','${{ github.repository }}','--json','isDraft']))['isDraft'], 'Refusing to overwrite a published release'"
-      - name: Upload verified platform packages to the draft release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release upload v0.3.60 "dist/Agent-for-Research-0.3.60-${{ matrix.label }}.zip" "dist/Agent-for-Research-OCR-0.3.60-${{ matrix.label }}.zip" --repo "${{ github.repository }}" --clobber
+          RELEASE_VERSION: ${{ needs.draft.outputs.version }}
+          RELEASE_LABEL: ${{ matrix.label }}
+        run: python -c "import os,sys; from pathlib import Path; sys.path.insert(0,'scripts'); from assemble_release import upload; v=os.environ['RELEASE_VERSION']; label=os.environ['RELEASE_LABEL']; upload([Path('dist')/(p+'-'+v+'-'+label+'.zip') for p in ('Agent-for-Research','Agent-for-Research-OCR')])"
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -52,4 +72,42 @@ jobs:
             work/release-${{ matrix.platform }}/archive-validation.json
             work/release-${{ matrix.platform }}/portable-smoke/**/portable-smoke.json
             work/release-windows-validation.json
+          if-no-files-found: error
+  assemble:
+    needs: [draft, runtime]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-checks-*
+          merge-multiple: true
+          path: work/native-checks
+      - name: Collect exact pins and archives
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ needs.draft.outputs.tag }}
+        run: |
+          mkdir -p dist
+          cp work/native-checks/dist/pins-*.json dist/
+          gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-Windows-x64.zip' --pattern '*-macOS-arm64.zip' --dir dist
+      - name: Assemble and upload the XPI, update feed and checksums
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python scripts/assemble_release.py --upload
+      - uses: actions/upload-artifact@v4
+        with:
+          name: assembled-update-channel
+          path: |
+            dist/*.xpi
+            dist/updates.json
+            dist/build-info.json
+            dist/SHA256SUMS.txt
+            plugin/runtime-installer.js
           if-no-files-found: error
