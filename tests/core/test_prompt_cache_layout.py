@@ -25,11 +25,17 @@ USAGE = {"input_tokens": 100, "output_tokens": 20, "total_tokens": 120}
 
 
 def call(name, args, ident):
-    return AIMessage(content="", tool_calls=[{"name": name, "args": args, "id": ident}], usage_metadata=USAGE)
+    return AIMessage(
+        content="",
+        tool_calls=[{"name": name, "args": args, "id": ident}],
+        usage_metadata=USAGE,
+    )
 
 
 def answer(text="已有材料足以作答。"):
-    return AIMessage(content=f"RESEARCH_COMPLETE: {text}\nSOURCES: {CHUNK_ID}", usage_metadata=USAGE)
+    return AIMessage(
+        content=f"RESEARCH_COMPLETE: {text}\nSOURCES: {CHUNK_ID}", usage_metadata=USAGE
+    )
 
 
 class CapturedModel:
@@ -77,16 +83,28 @@ class CatalogueRAG(FakeRAG):
         return [self.row | {"chunk_count": 1, "status": "ready"}]
 
 
-def prepare(tmp_path, model, *, question="分析缓存前缀测试论文", rag=None, history_text='', **options):
+def prepare(
+    tmp_path,
+    model,
+    *,
+    question="分析缓存前缀测试论文",
+    rag=None,
+    history_text="",
+    **options,
+):
     cfg = replace(config(tmp_path), **options)
     store = ResearchStore(cfg.sqlite_path)
     cid = store.create_conversation()
     if history_text:
-        prior = store.create_task('上一轮问题', 'AGENT', 'test', cfg.agent_model, conversation_id=cid)
-        store.add_conversation_message(cid, 'user', '上一轮问题', task_id=prior)
-        store.add_conversation_message(cid, 'assistant', history_text, task_id=prior)
-        store.finish_task(prior, 'completed', 'answer', history_text)
-    task = store.create_task(question, "AGENT", "test", cfg.agent_model, conversation_id=cid)
+        prior = store.create_task(
+            "上一轮问题", "AGENT", "test", cfg.agent_model, conversation_id=cid
+        )
+        store.add_conversation_message(cid, "user", "上一轮问题", task_id=prior)
+        store.add_conversation_message(cid, "assistant", history_text, task_id=prior)
+        store.finish_task(prior, "completed", "answer", history_text)
+    task = store.create_task(
+        question, "AGENT", "test", cfg.agent_model, conversation_id=cid
+    )
     agent = ResearchAgent(cfg, rag or CatalogueRAG(), store, model=model)
     return cfg, store, task, agent
 
@@ -122,13 +140,15 @@ def assert_no_runtime_counters(messages):
 
 def assert_append_only(requests):
     for previous, current in zip(requests, requests[1:]):
-        old = [m.model_dump() for m in previous['messages']]
-        new = [m.model_dump() for m in current['messages']]
-        assert new[:len(old)] == old
+        old = [m.model_dump() for m in previous["messages"]]
+        new = [m.model_dump() for m in current["messages"]]
+        assert new[: len(old)] == old
 
 
 @pytest.mark.parametrize("memory", ["", MEMORY])
-def test_fixed_prefix_survives_reads_findings_and_mutating_memory_source(tmp_path, memory):
+def test_fixed_prefix_survives_reads_findings_and_mutating_memory_source(
+    tmp_path, memory
+):
     context = {"text": memory, "source_chunk_ids": []}
     question = "分析缓存前缀测试论文\n研究范围：COLLECTION_SCOPE_762。"
 
@@ -137,18 +157,48 @@ def test_fixed_prefix_survives_reads_findings_and_mutating_memory_source(tmp_pat
             # Simulate a later database/context update: this task's snapshot must
             # stay fixed even though the object used to supply it can change.
             context["text"] = "NEW_DATABASE_MEMORY_MUST_NOT_REPLACE_THE_SNAPSHOT"
-            return call("get_document_chunks", {"document_id": FakeRAG.row["document_id"], "limit": 1,
-                        "purpose": "核查作者对于内因果的具体论述"}, "read-1")
+            return call(
+                "get_document_chunks",
+                {
+                    "document_id": FakeRAG.row["document_id"],
+                    "limit": 1,
+                    "purpose": "核查作者对于内因果的具体论述",
+                },
+                "read-1",
+            )
         if step == 2:
-            return call("record_findings", {"findings": [{"claim": CLAIM, "nature": "direct_author_statement",
-                        "source_chunk_ids": [CHUNK_ID]}], "reading_notes":[{"summary":"本段讨论了内因果的论述。", "source_chunk_ids":[CHUNK_ID]}]}, "save-finding")
+            return call(
+                "record_findings",
+                {
+                    "findings": [
+                        {
+                            "claim": CLAIM,
+                            "nature": "direct_author_statement",
+                            "source_chunk_ids": [CHUNK_ID],
+                        }
+                    ],
+                    "reading_notes": [
+                        {
+                            "summary": "本段讨论了内因果的论述。",
+                            "source_chunk_ids": [CHUNK_ID],
+                        }
+                    ],
+                },
+                "save-finding",
+            )
         if step == 3:
-            return call("get_neighbors", {"chunk_id": CHUNK_ID, "purpose": "核对内因果论述的相邻原文"}, "neighbor-1")
+            return call(
+                "get_neighbors",
+                {"chunk_id": CHUNK_ID, "purpose": "核对内因果论述的相邻原文"},
+                "neighbor-1",
+            )
         assert step == 4
         return answer(CLAIM)
 
     model = CapturedModel(script)
-    cfg, store, task, agent = prepare(tmp_path, model, question=question, history_text=memory)
+    cfg, store, task, agent = prepare(
+        tmp_path, model, question=question, history_text=memory
+    )
     outcome = agent.run(task, question, context=context)
     assert outcome["status"] == "completed"
     assert len(model.requests) == 4
@@ -164,15 +214,21 @@ def test_fixed_prefix_survives_reads_findings_and_mutating_memory_source(tmp_pat
         assert "缓存前缀测试论文.pdf" not in messages[0].content
         assert "NEW_DATABASE_MEMORY" not in "\n".join(str(m.content) for m in messages)
         if memory:
-            assert any(memory == m.content for m in messages if m.type == 'ai')
+            assert any(memory == m.content for m in messages if m.type == "ai")
             assert "CHAT_SNAPSHOT_531" not in messages[0].content
             assert "RESEARCH_SNAPSHOT_947" not in messages[0].content
         assert_complete_tool_groups(messages)
         assert_no_runtime_counters(messages)
     for request in model.requests[2:]:
         messages = request["messages"]
-        containing = [i for i, m in enumerate(messages) if m.type == "human" and CLAIM in str(m.content)]
-        assert len(containing) == 1, "dynamic research snapshots must not accumulate in working history"
+        containing = [
+            i
+            for i, m in enumerate(messages)
+            if m.type == "human" and CLAIM in str(m.content)
+        ]
+        assert len(containing) == 1, (
+            "dynamic research snapshots must not accumulate in working history"
+        )
         assert containing[0] > 1
         assert CLAIM not in str(messages[0].content) + str(messages[1].content)
     records = ResearchRecords(TaskSafety(cfg, store, task), agent.rag).snapshot()
@@ -188,14 +244,23 @@ def test_streaming_system_prefix_is_shared_by_quoted_and_unquoted_tasks(tmp_path
         path = tmp_path / ("quoted" if quoted else "ordinary")
         path.mkdir()
         selected = "QUOTE_SELECTION_319"
-        question = "解释这个观点。" + (f"\n用户选中的会话引用：{selected}" if quoted else "")
+        question = "解释这个观点。" + (
+            f"\n用户选中的会话引用：{selected}" if quoted else ""
+        )
         model = CapturedModel([answer()])
-        _, store, task, agent = prepare(path, model, question=question, history_text=MEMORY)
-        turn = SimpleNamespace(task_id=task, cancelled=threading.Event(),
-                               quote={"text": selected, "source_message_id": 12} if quoted else None)
+        _, store, task, agent = prepare(
+            path, model, question=question, history_text=MEMORY
+        )
+        turn = SimpleNamespace(
+            task_id=task,
+            cancelled=threading.Event(),
+            quote={"text": selected, "source_message_id": 12} if quoted else None,
+        )
         token = active_turn.set(turn)
         try:
-            outcome = agent.run(task, question, context={"text": MEMORY, "source_chunk_ids": []})
+            outcome = agent.run(
+                task, question, context={"text": MEMORY, "source_chunk_ids": []}
+            )
         finally:
             active_turn.reset(token)
         assert outcome["status"] == "completed"
@@ -208,22 +273,44 @@ def test_streaming_system_prefix_is_shared_by_quoted_and_unquoted_tasks(tmp_path
         if quoted:
             assert any(selected in str(m.content) for m in messages)
             assert "以选中文字为首要对象" in "\n".join(str(m.content) for m in messages)
-        assert any(MEMORY == m.content for m in messages if m.type == 'ai')
+        assert any(MEMORY == m.content for m in messages if m.type == "ai")
     assert systems[0] == systems[1]
     assert schemas[0] == schemas[1]
 
 
 def test_batch_rejection_is_a_tail_event_and_keeps_static_prefix(tmp_path):
-    rejected = AIMessage(content="", tool_calls=[{"name": "search", "args": {"query": "内因果"},
-                         "id": f"rejected-{i}"} for i in range(3)], usage_metadata=USAGE)
-    model = CapturedModel([rejected, call("get_document_chunks", {
-        "document_id": FakeRAG.row["document_id"], "limit": 1,
-        "purpose": "核查作者对于内因果的具体论述"}, "accepted"), answer()])
+    rejected = AIMessage(
+        content="",
+        tool_calls=[
+            {"name": "search", "args": {"query": "内因果"}, "id": f"rejected-{i}"}
+            for i in range(3)
+        ],
+        usage_metadata=USAGE,
+    )
+    model = CapturedModel(
+        [
+            rejected,
+            call(
+                "get_document_chunks",
+                {
+                    "document_id": FakeRAG.row["document_id"],
+                    "limit": 1,
+                    "purpose": "核查作者对于内因果的具体论述",
+                },
+                "accepted",
+            ),
+            answer(),
+        ]
+    )
     cfg, store, task, agent = prepare(tmp_path, model, tool_batch_limit=2)
-    outcome = agent.run(task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []})
+    outcome = agent.run(
+        task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []}
+    )
     assert outcome["status"] == "completed"
     assert len(model.requests) == 3
-    assert all(prefix(request) == prefix(model.requests[0]) for request in model.requests)
+    assert all(
+        prefix(request) == prefix(model.requests[0]) for request in model.requests
+    )
     retry = model.requests[1]["messages"]
     assert "整批未执行" in retry[-1].content
     assert "2" in retry[-1].content
@@ -231,24 +318,35 @@ def test_batch_rejection_is_a_tail_event_and_keeps_static_prefix(tmp_path):
     assert "整批未执行" not in model.requests[2]["messages"][-1].content
     for request in model.requests:
         assert_complete_tool_groups(request["messages"])
-        assert all(not call["id"].startswith("rejected-") for message in request["messages"]
-                   if message.type == "ai" for call in message.tool_calls)
+        assert all(
+            not call["id"].startswith("rejected-")
+            for message in request["messages"]
+            if message.type == "ai"
+            for call in message.tool_calls
+        )
         assert_no_runtime_counters(request["messages"])
     assert store.get_task(task)["tool_calls"] == 1
-    events = [e["details"] for e in store.events(task) if e["action"] == "单轮工具批次超限"]
+    events = [
+        e["details"] for e in store.events(task) if e["action"] == "单轮工具批次超限"
+    ]
     assert events == [{"requested": 3, "limit": 2, "executed": 0}]
 
 
 def test_forced_final_preserves_prefix_and_tool_schema(tmp_path):
     model = CapturedModel([call("get_chunk", {"chunk_id": CHUNK_ID}, "read"), answer()])
     cfg, store, task, agent = prepare(tmp_path, model, model_call_limit=2)
-    outcome = agent.run(task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []})
+    outcome = agent.run(
+        task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []}
+    )
     assert outcome["status"] == "completed"
     assert len(model.requests) == 2
     assert model.requests[0]["tools"] == model.requests[1]["tools"]
     assert prefix(model.requests[0]) == prefix(model.requests[1])
     messages = model.requests[1]["messages"]
-    assert "FINALIZE" in messages[-1].content and "model_call_limit" in messages[-1].content
+    assert (
+        "FINALIZE" in messages[-1].content
+        and "model_call_limit" in messages[-1].content
+    )
     assert "FINALIZE" not in messages[0].content
     assert_complete_tool_groups(messages)
     assert_no_runtime_counters(messages)
@@ -256,34 +354,59 @@ def test_forced_final_preserves_prefix_and_tool_schema(tmp_path):
 
 
 def test_retrieval_warning_is_once_at_actual_threshold_and_outside_prefix(tmp_path):
-    model = CapturedModel([
-        call("search", {"query": "内因果"}, "search-1"),
-        call("search", {"query": "内因果理论", "purpose": "检索内因果理论的补充论述"}, "search-2"),
-        call("get_neighbors", {"chunk_id": CHUNK_ID, "purpose": "核对内因果论述的相邻原文"}, "neighbor"),
-        answer(),
-    ])
+    model = CapturedModel(
+        [
+            call("search", {"query": "内因果"}, "search-1"),
+            call(
+                "search",
+                {"query": "内因果理论", "purpose": "检索内因果理论的补充论述"},
+                "search-2",
+            ),
+            call(
+                "get_neighbors",
+                {"chunk_id": CHUNK_ID, "purpose": "核对内因果论述的相邻原文"},
+                "neighbor",
+            ),
+            answer(),
+        ]
+    )
     _, store, task, agent = prepare(tmp_path, model, retrieval_warning_at=2)
-    outcome = agent.run(task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []})
+    outcome = agent.run(
+        task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []}
+    )
     assert outcome["status"] == "completed"
     assert len(model.requests) == 4
-    assert all(prefix(request) == prefix(model.requests[0]) for request in model.requests)
-    notices = [(i, message) for i, request in enumerate(model.requests)
-               for message in request["messages"]
-               if message.type == "human" and "次累计检索" in str(message.content)]
-    assert len(notices) == 2  # The one appended warning remains unchanged in later history.
+    assert all(
+        prefix(request) == prefix(model.requests[0]) for request in model.requests
+    )
+    notices = [
+        (i, message)
+        for i, request in enumerate(model.requests)
+        for message in request["messages"]
+        if message.type == "human" and "次累计检索" in str(message.content)
+    ]
+    assert (
+        len(notices) == 2
+    )  # The one appended warning remains unchanged in later history.
     index, notice = notices[0]
     assert index == 2
     assert "2 次累计检索" in notice.content and "100" not in notice.content
     assert notice is model.requests[index]["messages"][-1]
     assert notices[1][1].content == notice.content
     assert_append_only(model.requests)
-    assert all("次累计检索" not in request["messages"][0].content for request in model.requests)
+    assert all(
+        "次累计检索" not in request["messages"][0].content for request in model.requests
+    )
 
 
 def test_runtime_accounting_still_enforces_hard_limit_without_prompt_counters(tmp_path):
     model = CapturedModel([])
     cfg, store, task, agent = prepare(tmp_path, model)
-    TaskSafety(cfg, store, task).update(started=time.time() - cfg.time_limit_seconds - 1)
-    outcome = agent.run(task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []})
+    TaskSafety(cfg, store, task).update(
+        started=time.time() - cfg.time_limit_seconds - 1
+    )
+    outcome = agent.run(
+        task, "分析缓存前缀测试论文", context={"text": MEMORY, "source_chunk_ids": []}
+    )
     assert outcome["end_reason"] == "time_limit"
     assert not model.requests

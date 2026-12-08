@@ -92,4 +92,3 @@ class Chunk:
         result = asdict(self)
         result["source_fragments"] = [item.to_dict() for item in self.source_fragments]
         return result
-

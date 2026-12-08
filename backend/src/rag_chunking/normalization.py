@@ -235,7 +235,9 @@ class SafeTextNormalizer:
                 if end_index >= len(words):
                     continue
                 sequence = words[index : end_index + 1]
-                gaps = [text[a.end() : b.start()] for a, b in zip(sequence, sequence[1:])]
+                gaps = [
+                    text[a.end() : b.start()] for a, b in zip(sequence, sequence[1:])
+                ]
                 if not all(gap and gap.strip() == "" for gap in gaps):
                     continue
                 joined = "".join(item.group(0) for item in sequence)
@@ -258,7 +260,9 @@ class SafeTextNormalizer:
                     f"同页 PDF 原生文字层包含完整单词 {joined!r}",
                 )
             )
-            index = next((i for i, word in enumerate(words) if word.start() >= end), len(words))
+            index = next(
+                (i for i, word in enumerate(words) if word.start() >= end), len(words)
+            )
         return edits
 
     def _suspicious_character_edits(
@@ -272,7 +276,9 @@ class SafeTextNormalizer:
             token = match.group(0)
             if len(token) < 4 or not _GARBLED_CHAR_RE.search(token):
                 continue
-            if any(match.start() < end and match.end() > start for start, end in occupied):
+            if any(
+                match.start() < end and match.end() > start for start, end in occupied
+            ):
                 continue
             candidates = [
                 word
@@ -296,9 +302,13 @@ class SafeTextNormalizer:
         return edits
 
     @staticmethod
-    def _deduplicate_nonoverlapping(edits: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    def _deduplicate_nonoverlapping(
+        edits: list[dict[str, Any]],
+    ) -> list[dict[str, Any]]:
         result: list[dict[str, Any]] = []
-        for edit in sorted(edits, key=lambda item: (item["raw_start"], -item["raw_end"])):
+        for edit in sorted(
+            edits, key=lambda item: (item["raw_start"], -item["raw_end"])
+        ):
             if result and edit["raw_start"] < result[-1]["raw_end"]:
                 continue
             result.append(edit)
@@ -334,4 +344,3 @@ class SafeTextNormalizer:
         pieces.append(tail)
         alignment.extend([[i, i + 1] for i in range(cursor, len(raw))])
         return "".join(pieces), alignment, changes
-

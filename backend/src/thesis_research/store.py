@@ -142,24 +142,47 @@ class ResearchStore:
         path.parent.mkdir(parents=True, exist_ok=True)
         with self.connect() as conn:
             conn.executescript(SCHEMA)
-            columns = {row[1] for row in conn.execute("PRAGMA table_info(research_tasks)")}
+            columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(research_tasks)")
+            }
             if "conversation_id" not in columns:
-                conn.execute("ALTER TABLE research_tasks ADD COLUMN conversation_id TEXT")
+                conn.execute(
+                    "ALTER TABLE research_tasks ADD COLUMN conversation_id TEXT"
+                )
             if "task_kind" not in columns:
                 conn.execute("ALTER TABLE research_tasks ADD COLUMN task_kind TEXT")
             if "memory_prompt_tokens" not in columns:
-                conn.execute("ALTER TABLE research_tasks ADD COLUMN memory_prompt_tokens INTEGER NOT NULL DEFAULT 0")
+                conn.execute(
+                    "ALTER TABLE research_tasks ADD COLUMN memory_prompt_tokens INTEGER NOT NULL DEFAULT 0"
+                )
             if "memory_completion_tokens" not in columns:
-                conn.execute("ALTER TABLE research_tasks ADD COLUMN memory_completion_tokens INTEGER NOT NULL DEFAULT 0")
-            message_columns = {row[1] for row in conn.execute('PRAGMA table_info(conversation_messages)')}
-            for name, definition in [('quote_json','TEXT'), ('request_id','TEXT'), ('stream_seq','INTEGER NOT NULL DEFAULT 0')]:
+                conn.execute(
+                    "ALTER TABLE research_tasks ADD COLUMN memory_completion_tokens INTEGER NOT NULL DEFAULT 0"
+                )
+            message_columns = {
+                row[1]
+                for row in conn.execute("PRAGMA table_info(conversation_messages)")
+            }
+            for name, definition in [
+                ("quote_json", "TEXT"),
+                ("request_id", "TEXT"),
+                ("stream_seq", "INTEGER NOT NULL DEFAULT 0"),
+            ]:
                 if name not in message_columns:
-                    conn.execute(f'ALTER TABLE conversation_messages ADD COLUMN {name} {definition}')
-            conversation_columns = {row[1] for row in conn.execute('PRAGMA table_info(conversations)')}
-            if 'archived_at' not in conversation_columns:
-                conn.execute('ALTER TABLE conversations ADD COLUMN archived_at TEXT')
-            conn.execute('CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_request ON conversation_messages(conversation_id,request_id) WHERE request_id IS NOT NULL')
-            conn.execute("CREATE INDEX IF NOT EXISTS idx_tasks_conversation ON research_tasks(conversation_id,created_at)")
+                    conn.execute(
+                        f"ALTER TABLE conversation_messages ADD COLUMN {name} {definition}"
+                    )
+            conversation_columns = {
+                row[1] for row in conn.execute("PRAGMA table_info(conversations)")
+            }
+            if "archived_at" not in conversation_columns:
+                conn.execute("ALTER TABLE conversations ADD COLUMN archived_at TEXT")
+            conn.execute(
+                "CREATE UNIQUE INDEX IF NOT EXISTS idx_chat_request ON conversation_messages(conversation_id,request_id) WHERE request_id IS NOT NULL"
+            )
+            conn.execute(
+                "CREATE INDEX IF NOT EXISTS idx_tasks_conversation ON research_tasks(conversation_id,created_at)"
+            )
             conn.execute("DROP TRIGGER IF EXISTS trg_conversation_memory_fts_insert")
             conn.execute("DROP TRIGGER IF EXISTS trg_research_memory_fts_insert")
             conn.execute("DROP TRIGGER IF EXISTS trg_research_memory_fts_update")
@@ -178,26 +201,47 @@ class ResearchStore:
         finally:
             conn.close()
 
-    def create_task(self, question: str, mode: str, route_reason: str, model: str,
-                    conversation_id: str | None = None) -> str:
+    def create_task(
+        self,
+        question: str,
+        mode: str,
+        route_reason: str,
+        model: str,
+        conversation_id: str | None = None,
+    ) -> str:
         task_id = f"research_{uuid.uuid4().hex[:16]}"
         stored_mode = "RAG" if mode in {"EXPLAIN", "ROUTER_FAILED"} else mode
         with self.connect() as conn:
             conn.execute(
                 "INSERT INTO research_tasks(task_id,question,mode,route_reason,status,model,conversation_id,task_kind) VALUES(?,?,?,?,?,?,?,?)",
-                (task_id, question, stored_mode, route_reason, "running", model, conversation_id, mode),
+                (
+                    task_id,
+                    question,
+                    stored_mode,
+                    route_reason,
+                    "running",
+                    model,
+                    conversation_id,
+                    mode,
+                ),
             )
-            conn.execute("INSERT INTO chat_messages(task_id,role,content) VALUES(?,?,?)", (task_id, "user", question))
+            conn.execute(
+                "INSERT INTO chat_messages(task_id,role,content) VALUES(?,?,?)",
+                (task_id, "user", question),
+            )
         return task_id
 
-    def finish_task(self, task_id: str, status: str, end_reason: str, result: str) -> None:
+    def finish_task(
+        self, task_id: str, status: str, end_reason: str, result: str
+    ) -> None:
         with self.connect() as conn:
             conn.execute(
                 "UPDATE research_tasks SET status=?,end_reason=?,result=?,updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
                 (status, end_reason, result, task_id),
             )
             conn.execute(
-                "INSERT INTO chat_messages(task_id,role,content) VALUES(?,?,?)", (task_id, "assistant", result)
+                "INSERT INTO chat_messages(task_id,role,content) VALUES(?,?,?)",
+                (task_id, "assistant", result),
             )
 
     def mark_running(self, task_id: str) -> None:
@@ -207,27 +251,43 @@ class ResearchStore:
                 (task_id,),
             )
 
-    def usage(self, task_id: str, *, prompt: int = 0, completion: int = 0, tools: int = 0) -> None:
+    def usage(
+        self, task_id: str, *, prompt: int = 0, completion: int = 0, tools: int = 0
+    ) -> None:
         with self.connect() as conn:
             conn.execute(
                 "UPDATE research_tasks SET prompt_tokens=prompt_tokens+?,completion_tokens=completion_tokens+?,tool_calls=tool_calls+?,updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
                 (max(0, prompt), max(0, completion), max(0, tools), task_id),
             )
 
-    def memory_usage(self, task_id: str, *, prompt: int = 0, completion: int = 0) -> None:
+    def memory_usage(
+        self, task_id: str, *, prompt: int = 0, completion: int = 0
+    ) -> None:
         with self.connect() as conn:
-            conn.execute("UPDATE research_tasks SET prompt_tokens=prompt_tokens+?,completion_tokens=completion_tokens+?,memory_prompt_tokens=memory_prompt_tokens+?,memory_completion_tokens=memory_completion_tokens+?,updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
-                         (max(0, prompt), max(0, completion), max(0, prompt), max(0, completion), task_id))
+            conn.execute(
+                "UPDATE research_tasks SET prompt_tokens=prompt_tokens+?,completion_tokens=completion_tokens+?,memory_prompt_tokens=memory_prompt_tokens+?,memory_completion_tokens=memory_completion_tokens+?,updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
+                (
+                    max(0, prompt),
+                    max(0, completion),
+                    max(0, prompt),
+                    max(0, completion),
+                    task_id,
+                ),
+            )
 
     def get_task_context(self, task_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT context_json FROM task_contexts WHERE task_id=?", (task_id,)).fetchone()
+            row = conn.execute(
+                "SELECT context_json FROM task_contexts WHERE task_id=?", (task_id,)
+            ).fetchone()
         return json.loads(row[0]) if row else None
 
     def save_task_context(self, task_id: str, context: dict[str, Any]) -> None:
         with self.connect() as conn:
-            conn.execute("INSERT OR IGNORE INTO task_contexts(task_id,context_json) VALUES(?,?)",
-                         (task_id, json.dumps(context, ensure_ascii=False)))
+            conn.execute(
+                "INSERT OR IGNORE INTO task_contexts(task_id,context_json) VALUES(?,?)",
+                (task_id, json.dumps(context, ensure_ascii=False)),
+            )
 
     def reserve_tool_call(self, task_id: str, limit: int) -> bool:
         with self.connect() as conn:
@@ -240,17 +300,25 @@ class ResearchStore:
 
     def get_task(self, task_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM research_tasks WHERE task_id=?", (task_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM research_tasks WHERE task_id=?", (task_id,)
+            ).fetchone()
         return dict(row) if row else None
 
     def list_tasks(self, limit: int = 30) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM research_tasks ORDER BY created_at DESC,task_id DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM research_tasks ORDER BY created_at DESC,task_id DESC LIMIT ?",
+                (limit,),
+            ).fetchall()
         return [dict(row) for row in rows]
 
     def messages(self, task_id: str) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT role,content,created_at FROM chat_messages WHERE task_id=? ORDER BY message_id", (task_id,)).fetchall()
+            rows = conn.execute(
+                "SELECT role,content,created_at FROM chat_messages WHERE task_id=? ORDER BY message_id",
+                (task_id,),
+            ).fetchall()
         return [dict(row) for row in rows]
 
     def create_conversation(self, title: str = "新聊天") -> str:
@@ -264,17 +332,23 @@ class ResearchStore:
 
     def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
-            row = conn.execute("SELECT * FROM conversations WHERE conversation_id=?", (conversation_id,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM conversations WHERE conversation_id=?",
+                (conversation_id,),
+            ).fetchone()
         return dict(row) if row else None
 
     def list_conversations(self, limit: int = 50) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM conversations WHERE archived_at IS NULL ORDER BY updated_at DESC,conversation_id DESC LIMIT ?", (limit,)
+                "SELECT * FROM conversations WHERE archived_at IS NULL ORDER BY updated_at DESC,conversation_id DESC LIMIT ?",
+                (limit,),
             ).fetchall()
         return [dict(row) for row in rows]
 
-    def set_conversation_title_if_new(self, conversation_id: str, question: str) -> None:
+    def set_conversation_title_if_new(
+        self, conversation_id: str, question: str
+    ) -> None:
         with self.connect() as conn:
             conn.execute(
                 "UPDATE conversations SET title=?,updated_at=CURRENT_TIMESTAMP WHERE conversation_id=? AND title='新聊天'",
@@ -282,23 +356,45 @@ class ResearchStore:
             )
 
     def add_conversation_message(
-        self, conversation_id: str, role: str, content: str, *, task_id: str | None = None,
-        source_chunk_ids: list[str] | None = None, context_text: str | None = None,
+        self,
+        conversation_id: str,
+        role: str,
+        content: str,
+        *,
+        task_id: str | None = None,
+        source_chunk_ids: list[str] | None = None,
+        context_text: str | None = None,
         display_content: str | None = None,
     ) -> int:
         if role not in {"user", "assistant"}:
             raise ValueError("无效的聊天消息角色")
         with self.connect() as conn:
-            if conn.execute("SELECT 1 FROM conversations WHERE conversation_id=?", (conversation_id,)).fetchone() is None:
+            if (
+                conn.execute(
+                    "SELECT 1 FROM conversations WHERE conversation_id=?",
+                    (conversation_id,),
+                ).fetchone()
+                is None
+            ):
                 raise KeyError(conversation_id)
             cursor = conn.execute(
                 """INSERT INTO conversation_messages(conversation_id,role,content,display_content,context_text,task_id,source_chunk_ids_json)
                 VALUES(?,?,?,?,?,?,?)""",
-                (conversation_id, role, content, display_content, context_text, task_id,
-                 json.dumps(source_chunk_ids or [], ensure_ascii=False)),
+                (
+                    conversation_id,
+                    role,
+                    content,
+                    display_content,
+                    context_text,
+                    task_id,
+                    json.dumps(source_chunk_ids or [], ensure_ascii=False),
+                ),
             )
-            conn.execute("UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE conversation_id=?", (conversation_id,))
-            assert cursor.lastrowid is not None, 'INSERT did not return a message ID'
+            conn.execute(
+                "UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE conversation_id=?",
+                (conversation_id,),
+            )
+            assert cursor.lastrowid is not None, "INSERT did not return a message ID"
             return cursor.lastrowid
 
     def update_conversation_display(self, task_id: str, display_content: str) -> None:
@@ -311,86 +407,145 @@ class ResearchStore:
     def conversation_messages(self, conversation_id: str) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM conversation_messages WHERE conversation_id=? ORDER BY message_id", (conversation_id,)
+                "SELECT * FROM conversation_messages WHERE conversation_id=? ORDER BY message_id",
+                (conversation_id,),
             ).fetchall()
-        return [dict(row) | {"source_chunk_ids": json.loads(row["source_chunk_ids_json"])} for row in rows]
+        return [
+            dict(row) | {"source_chunk_ids": json.loads(row["source_chunk_ids_json"])}
+            for row in rows
+        ]
 
     def prepare_chat_turn(self, conversation_id, question, model, request_id, quote):
         with self.connect() as conn:
-            conn.execute('BEGIN IMMEDIATE')
-            if not conn.execute('SELECT 1 FROM conversations WHERE conversation_id=? AND archived_at IS NULL',
-                                (conversation_id,)).fetchone():
+            conn.execute("BEGIN IMMEDIATE")
+            if not conn.execute(
+                "SELECT 1 FROM conversations WHERE conversation_id=? AND archived_at IS NULL",
+                (conversation_id,),
+            ).fetchone():
                 raise KeyError(conversation_id)
-            old = conn.execute('''SELECT u.task_id,a.message_id FROM conversation_messages u
+            old = conn.execute(
+                """SELECT u.task_id,a.message_id FROM conversation_messages u
                 JOIN conversation_messages a ON a.task_id=u.task_id AND a.role='assistant'
-                WHERE u.conversation_id=? AND u.request_id=?''', (conversation_id, request_id)).fetchone()
+                WHERE u.conversation_id=? AND u.request_id=?""",
+                (conversation_id, request_id),
+            ).fetchone()
             if old:
                 return old[0], old[1], False
-            if conn.execute("SELECT 1 FROM research_tasks WHERE conversation_id=? AND status='running'", (conversation_id,)).fetchone():
-                raise ValueError('此会话已有任务在运行。')
-            task_id = f'research_{uuid.uuid4().hex[:16]}'
-            conn.execute('''INSERT INTO research_tasks(task_id,question,mode,route_reason,status,model,conversation_id,task_kind)
-                            VALUES(?,?,'AGENT','unified_agent','running',?,?,'AGENT')''',
-                         (task_id, question, model, conversation_id))
-            conn.execute('''INSERT INTO conversation_messages(conversation_id,role,content,task_id,context_text,quote_json,request_id)
-                            VALUES(?,'user',?,?,?,?,?)''',
-                         (conversation_id, question, task_id, question, json.dumps(quote, ensure_ascii=False) if quote else None, request_id))
-            assistant = conn.execute('''INSERT INTO conversation_messages(conversation_id,role,content,task_id)
-                                        VALUES(?,'assistant','',?)''', (conversation_id, task_id)).lastrowid
-            conn.execute("""UPDATE conversations SET title=CASE WHEN title='新聊天' THEN ? ELSE title END,
-                         updated_at=CURRENT_TIMESTAMP WHERE conversation_id=?""", (question[:50], conversation_id))
+            if conn.execute(
+                "SELECT 1 FROM research_tasks WHERE conversation_id=? AND status='running'",
+                (conversation_id,),
+            ).fetchone():
+                raise ValueError("此会话已有任务在运行。")
+            task_id = f"research_{uuid.uuid4().hex[:16]}"
+            conn.execute(
+                """INSERT INTO research_tasks(task_id,question,mode,route_reason,status,model,conversation_id,task_kind)
+                            VALUES(?,?,'AGENT','unified_agent','running',?,?,'AGENT')""",
+                (task_id, question, model, conversation_id),
+            )
+            conn.execute(
+                """INSERT INTO conversation_messages(conversation_id,role,content,task_id,context_text,quote_json,request_id)
+                            VALUES(?,'user',?,?,?,?,?)""",
+                (
+                    conversation_id,
+                    question,
+                    task_id,
+                    question,
+                    json.dumps(quote, ensure_ascii=False) if quote else None,
+                    request_id,
+                ),
+            )
+            assistant = conn.execute(
+                """INSERT INTO conversation_messages(conversation_id,role,content,task_id)
+                                        VALUES(?,'assistant','',?)""",
+                (conversation_id, task_id),
+            ).lastrowid
+            conn.execute(
+                """UPDATE conversations SET title=CASE WHEN title='新聊天' THEN ? ELSE title END,
+                         updated_at=CURRENT_TIMESTAMP WHERE conversation_id=?""",
+                (question[:50], conversation_id),
+            )
             return task_id, assistant, True
 
     def save_chat_snapshot(self, message_id, content):
         with self.connect() as conn:
-            conn.execute('UPDATE conversation_messages SET content=?,stream_seq=stream_seq+1 WHERE message_id=?',
-                         (content, message_id))
+            conn.execute(
+                "UPDATE conversation_messages SET content=?,stream_seq=stream_seq+1 WHERE message_id=?",
+                (content, message_id),
+            )
 
-    def finish_chat_turn(self, task_id, message_id, status, reason, answer, display, source_ids, context):
+    def finish_chat_turn(
+        self, task_id, message_id, status, reason, answer, display, source_ids, context
+    ):
         with self.connect() as conn:
-            conn.execute('''UPDATE conversation_messages SET content=?,display_content=?,source_chunk_ids_json=?,
-                context_text=?,stream_seq=stream_seq+1 WHERE message_id=? AND task_id=?''',
-                         (answer, display, json.dumps(source_ids), context, message_id, task_id))
-            conn.execute('UPDATE research_tasks SET status=?,end_reason=?,result=?,updated_at=CURRENT_TIMESTAMP WHERE task_id=?',
-                         (status, reason, answer, task_id))
+            conn.execute(
+                """UPDATE conversation_messages SET content=?,display_content=?,source_chunk_ids_json=?,
+                context_text=?,stream_seq=stream_seq+1 WHERE message_id=? AND task_id=?""",
+                (answer, display, json.dumps(source_ids), context, message_id, task_id),
+            )
+            conn.execute(
+                "UPDATE research_tasks SET status=?,end_reason=?,result=?,updated_at=CURRENT_TIMESTAMP WHERE task_id=?",
+                (status, reason, answer, task_id),
+            )
 
     def recover_chat_snapshots(self):
         with self.connect() as conn:
-            conn.execute('''UPDATE research_tasks AS t SET status='failed',end_reason='interrupted',
+            conn.execute("""UPDATE research_tasks AS t SET status='failed',end_reason='interrupted',
                 result=(SELECT content FROM conversation_messages WHERE task_id=t.task_id AND role='assistant'),
                 updated_at=CURRENT_TIMESTAMP WHERE status='running' AND EXISTS
-                (SELECT 1 FROM conversation_messages WHERE task_id=t.task_id AND request_id IS NOT NULL)''')
+                (SELECT 1 FROM conversation_messages WHERE task_id=t.task_id AND request_id IS NOT NULL)""")
 
     def manage_conversation(self, conversation_id, *, title=None, archive=False):
         with self.connect() as conn:
-            conn.execute('BEGIN IMMEDIATE')
+            conn.execute("BEGIN IMMEDIATE")
             if archive:
-                if conn.execute("SELECT 1 FROM research_tasks WHERE conversation_id=? AND status='running'", (conversation_id,)).fetchone():
-                    raise ValueError('请先停止该会话的任务。')
-                conn.execute('UPDATE conversations SET archived_at=CURRENT_TIMESTAMP WHERE conversation_id=?', (conversation_id,))
+                if conn.execute(
+                    "SELECT 1 FROM research_tasks WHERE conversation_id=? AND status='running'",
+                    (conversation_id,),
+                ).fetchone():
+                    raise ValueError("请先停止该会话的任务。")
+                conn.execute(
+                    "UPDATE conversations SET archived_at=CURRENT_TIMESTAMP WHERE conversation_id=?",
+                    (conversation_id,),
+                )
             elif title and title.strip():
-                conn.execute('UPDATE conversations SET title=? WHERE conversation_id=? AND archived_at IS NULL', (title.strip()[:150], conversation_id))
+                conn.execute(
+                    "UPDATE conversations SET title=? WHERE conversation_id=? AND archived_at IS NULL",
+                    (title.strip()[:150], conversation_id),
+                )
 
-    def latest_completed_turn(self, conversation_id: str, *, exclude_task_id: str) -> dict[str, Any] | None:
+    def latest_completed_turn(
+        self, conversation_id: str, *, exclude_task_id: str
+    ) -> dict[str, Any] | None:
         """Return the last full Q/A turn, preserving the display text of legacy RAG answers."""
-        messages = [row for row in self.conversation_messages(conversation_id)
-                    if row.get("task_id") != exclude_task_id]
+        messages = [
+            row
+            for row in self.conversation_messages(conversation_id)
+            if row.get("task_id") != exclude_task_id
+        ]
         for answer in reversed(messages):
             if answer["role"] != "assistant" or not answer.get("task_id"):
                 continue
-            question = next((row for row in reversed(messages)
-                             if row["role"] == "user" and row.get("task_id") == answer["task_id"]), None)
+            question = next(
+                (
+                    row
+                    for row in reversed(messages)
+                    if row["role"] == "user" and row.get("task_id") == answer["task_id"]
+                ),
+                None,
+            )
             if question is None:
                 continue
             task = self.get_task(answer["task_id"])
-            if task and task['end_reason'] in UNCONFIRMED_ANSWER_REASONS:
+            if task and task["end_reason"] in UNCONFIRMED_ANSWER_REASONS:
                 continue
             kind = (task or {}).get("task_kind") or (task or {}).get("mode")
             return {
                 "memory_id": f"cm_{answer['message_id']}",
                 "task_id": answer["task_id"],
                 "question": question["content"],
-                "answer": answer["display_content"] if kind == "RAG" and answer.get("display_content") else answer["content"],
+                "answer": answer["display_content"]
+                if kind == "RAG" and answer.get("display_content")
+                else answer["content"],
                 "source_chunk_ids": answer["source_chunk_ids"],
                 "message_ids": [question["message_id"], answer["message_id"]],
                 "created_at": answer["created_at"],
@@ -420,28 +575,57 @@ class ResearchStore:
                     "SELECT role,content,created_at FROM chat_messages WHERE task_id=? ORDER BY message_id",
                     (task["task_id"],),
                 ).fetchall()
-                if len(messages) != 2 or [message["role"] for message in messages] != ["user", "assistant"]:
+                if len(messages) != 2 or [message["role"] for message in messages] != [
+                    "user",
+                    "assistant",
+                ]:
                     continue
-                conversation_id = "conv_legacy_" + task["task_id"].removeprefix("research_")
+                conversation_id = "conv_legacy_" + task["task_id"].removeprefix(
+                    "research_"
+                )
                 conn.execute(
                     "INSERT OR IGNORE INTO conversations(conversation_id,title,created_at,updated_at) VALUES(?,?,?,?)",
-                    (conversation_id, task["question"][:50], task["created_at"], task["updated_at"]),
+                    (
+                        conversation_id,
+                        task["question"][:50],
+                        task["created_at"],
+                        task["updated_at"],
+                    ),
                 )
                 for message in messages:
-                    source_ids = re.findall(r"doc_[0-9a-f]{16}_chunk_\d{4,}", message["content"]) if message["role"] == "assistant" else []
+                    source_ids = (
+                        re.findall(r"doc_[0-9a-f]{16}_chunk_\d{4,}", message["content"])
+                        if message["role"] == "assistant"
+                        else []
+                    )
                     conn.execute(
                         """INSERT INTO conversation_messages(
                         conversation_id,role,content,context_text,task_id,source_chunk_ids_json,created_at
                         ) VALUES(?,?,?,?,?,?,?)""",
-                        (conversation_id, message["role"], message["content"], message["content"],
-                         task["task_id"], json.dumps(list(dict.fromkeys(source_ids))), message["created_at"]),
+                        (
+                            conversation_id,
+                            message["role"],
+                            message["content"],
+                            message["content"],
+                            task["task_id"],
+                            json.dumps(list(dict.fromkeys(source_ids))),
+                            message["created_at"],
+                        ),
                     )
-                conn.execute("UPDATE research_tasks SET conversation_id=?,task_kind='AGENT' WHERE task_id=?",
-                             (conversation_id, task["task_id"]))
+                conn.execute(
+                    "UPDATE research_tasks SET conversation_id=?,task_kind='AGENT' WHERE task_id=?",
+                    (conversation_id, task["task_id"]),
+                )
                 migrated += 1
         return migrated
 
-    def record_event(self, task_id: str, phase: str, action: str, details: dict[str, Any] | None = None) -> None:
+    def record_event(
+        self,
+        task_id: str,
+        phase: str,
+        action: str,
+        details: dict[str, Any] | None = None,
+    ) -> None:
         with self.connect() as conn:
             conn.execute(
                 "INSERT INTO task_events(task_id,phase,action,details_json) VALUES(?,?,?,?)",
@@ -454,28 +638,46 @@ class ResearchStore:
                 "SELECT event_id,phase,action,details_json,created_at FROM task_events WHERE task_id=? ORDER BY event_id",
                 (task_id,),
             ).fetchall()
-        return [dict(row) | {"details": json.loads(row["details_json"])} for row in rows]
+        return [
+            dict(row) | {"details": json.loads(row["details_json"])} for row in rows
+        ]
 
     def record_read(self, task_id: str, chunk_id: str) -> None:
         with self.connect() as conn:
-            conn.execute("INSERT OR IGNORE INTO read_chunks(task_id,chunk_id) VALUES(?,?)", (task_id, chunk_id))
+            conn.execute(
+                "INSERT OR IGNORE INTO read_chunks(task_id,chunk_id) VALUES(?,?)",
+                (task_id, chunk_id),
+            )
 
     def read_ids(self, task_id: str) -> list[str]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT chunk_id FROM read_chunks WHERE task_id=? ORDER BY first_read_at,chunk_id", (task_id,)).fetchall()
+            rows = conn.execute(
+                "SELECT chunk_id FROM read_chunks WHERE task_id=? ORDER BY first_read_at,chunk_id",
+                (task_id,),
+            ).fetchall()
         return [row[0] for row in rows]
 
-    def add_evidence(self, task_id: str, chunk_id: str, relevance: str, nature: str, *, conn=None) -> dict[str, Any]:
+    def add_evidence(
+        self, task_id: str, chunk_id: str, relevance: str, nature: str, *, conn=None
+    ) -> dict[str, Any]:
         from contextlib import nullcontext
+
         if nature not in {"direct_author_statement", "agent_inference", "hypothesis"}:
             raise ValueError("无效的证据性质")
         if not relevance.strip():
             raise ValueError("关联说明不能为空")
         evidence_id = f"ev_{uuid.uuid4().hex[:16]}"
-        with (self.connect() if conn is None else nullcontext(conn)) as conn:
+        with self.connect() if conn is None else nullcontext(conn) as conn:
             conn.execute(
                 "INSERT OR IGNORE INTO evidence(evidence_id,task_id,chunk_id,relevance,nature,verification) VALUES(?,?,?,?,?,?)",
-                (evidence_id, task_id, chunk_id, relevance.strip()[:2000], nature, "chunk_matched"),
+                (
+                    evidence_id,
+                    task_id,
+                    chunk_id,
+                    relevance.strip()[:2000],
+                    nature,
+                    "chunk_matched",
+                ),
             )
             row = conn.execute(
                 "SELECT * FROM evidence WHERE task_id=? AND chunk_id=? AND relevance=?",
@@ -485,14 +687,28 @@ class ResearchStore:
 
     def evidence(self, task_id: str) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM evidence WHERE task_id=? ORDER BY created_at,evidence_id", (task_id,)).fetchall()
+            rows = conn.execute(
+                "SELECT * FROM evidence WHERE task_id=? ORDER BY created_at,evidence_id",
+                (task_id,),
+            ).fetchall()
         return [dict(row) for row in rows]
 
-    def list_research_memories(self, namespace: str = "default") -> list[dict[str, Any]]:
+    def list_research_memories(
+        self, namespace: str = "default"
+    ) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute("SELECT * FROM research_memories WHERE namespace=? ORDER BY updated_at DESC,memory_id", (namespace,)).fetchall()
-        return [dict(row) | {"source_chunk_ids": json.loads(row["source_chunk_ids_json"]),
-                              "source_message_ids": json.loads(row["source_message_ids_json"])} for row in rows]
+            rows = conn.execute(
+                "SELECT * FROM research_memories WHERE namespace=? ORDER BY updated_at DESC,memory_id",
+                (namespace,),
+            ).fetchall()
+        return [
+            dict(row)
+            | {
+                "source_chunk_ids": json.loads(row["source_chunk_ids_json"]),
+                "source_message_ids": json.loads(row["source_message_ids_json"]),
+            }
+            for row in rows
+        ]
 
     def save_research_memory(self, item: dict[str, Any]) -> tuple[str, str]:
         memory_id = item.get("memory_id") or f"rm_{uuid.uuid4().hex[:16]}"
@@ -500,41 +716,83 @@ class ResearchStore:
             if not item.get("memory_id"):
                 duplicate = conn.execute(
                     "SELECT memory_id FROM research_memories WHERE namespace=? AND topic=? AND content=? AND claim_origin=? LIMIT 1",
-                    (item["namespace"], item["topic"], item["content"], item["claim_origin"]),
+                    (
+                        item["namespace"],
+                        item["topic"],
+                        item["content"],
+                        item["claim_origin"],
+                    ),
                 ).fetchone()
                 if duplicate:
                     return str(duplicate[0]), "unchanged"
-            old = conn.execute("SELECT * FROM research_memories WHERE memory_id=?", (memory_id,)).fetchone()
+            old = conn.execute(
+                "SELECT * FROM research_memories WHERE memory_id=?", (memory_id,)
+            ).fetchone()
             if old and old["namespace"] != item["namespace"]:
                 raise ValueError("Research memory namespace mismatch")
             version = int(old["version"]) + 1 if old else 1
             action = "updated" if old else "created"
-            values = (memory_id, item["namespace"], item["topic"], item["content"],
-                      item["memory_type"], item["status"], item["claim_origin"],
-                      json.dumps(item.get("source_chunk_ids", [])), item.get("source_conversation_id"),
-                      item.get("source_task_id"), json.dumps(item.get("source_message_ids", [])), version)
+            values = (
+                memory_id,
+                item["namespace"],
+                item["topic"],
+                item["content"],
+                item["memory_type"],
+                item["status"],
+                item["claim_origin"],
+                json.dumps(item.get("source_chunk_ids", [])),
+                item.get("source_conversation_id"),
+                item.get("source_task_id"),
+                json.dumps(item.get("source_message_ids", [])),
+                version,
+            )
             if old:
-                conn.execute("UPDATE research_memories SET topic=?,content=?,memory_type=?,status=?,claim_origin=?,source_chunk_ids_json=?,source_conversation_id=?,source_task_id=?,source_message_ids_json=?,version=?,updated_at=CURRENT_TIMESTAMP WHERE memory_id=?",
-                             values[2:] + (memory_id,))
+                conn.execute(
+                    "UPDATE research_memories SET topic=?,content=?,memory_type=?,status=?,claim_origin=?,source_chunk_ids_json=?,source_conversation_id=?,source_task_id=?,source_message_ids_json=?,version=?,updated_at=CURRENT_TIMESTAMP WHERE memory_id=?",
+                    values[2:] + (memory_id,),
+                )
             else:
-                conn.execute("INSERT INTO research_memories(memory_id,namespace,topic,content,memory_type,status,claim_origin,source_chunk_ids_json,source_conversation_id,source_task_id,source_message_ids_json,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)", values)
-            conn.execute("INSERT INTO research_memory_revisions(memory_id,version,snapshot_json) VALUES(?,?,?)",
-                         (memory_id, version, json.dumps(item | {"memory_id": memory_id, "version": version}, ensure_ascii=False)))
+                conn.execute(
+                    "INSERT INTO research_memories(memory_id,namespace,topic,content,memory_type,status,claim_origin,source_chunk_ids_json,source_conversation_id,source_task_id,source_message_ids_json,version) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+                    values,
+                )
+            conn.execute(
+                "INSERT INTO research_memory_revisions(memory_id,version,snapshot_json) VALUES(?,?,?)",
+                (
+                    memory_id,
+                    version,
+                    json.dumps(
+                        item | {"memory_id": memory_id, "version": version},
+                        ensure_ascii=False,
+                    ),
+                ),
+            )
         return memory_id, action
 
-    def cached_memory_embeddings(self, keys: list[str], model_id: str) -> dict[str, dict[str, Any]]:
+    def cached_memory_embeddings(
+        self, keys: list[str], model_id: str
+    ) -> dict[str, dict[str, Any]]:
         if not keys:
             return {}
         with self.connect() as conn:
-            rows = conn.execute(f"SELECT * FROM memory_embeddings WHERE model_id=? AND memory_key IN ({','.join('?' for _ in keys)})", (model_id, *keys)).fetchall()
+            rows = conn.execute(
+                f"SELECT * FROM memory_embeddings WHERE model_id=? AND memory_key IN ({','.join('?' for _ in keys)})",
+                (model_id, *keys),
+            ).fetchall()
         return {row["memory_key"]: dict(row) for row in rows}
 
-    def cache_memory_embedding(self, key: str, model_id: str, content_hash: str, vector: list[float]) -> None:
+    def cache_memory_embedding(
+        self, key: str, model_id: str, content_hash: str, vector: list[float]
+    ) -> None:
         with self.connect() as conn:
-            conn.execute("INSERT INTO memory_embeddings(memory_key,model_id,content_hash,vector_json) VALUES(?,?,?,?) ON CONFLICT(memory_key) DO UPDATE SET model_id=excluded.model_id,content_hash=excluded.content_hash,vector_json=excluded.vector_json,updated_at=CURRENT_TIMESTAMP",
-                         (key, model_id, content_hash, json.dumps(vector)))
+            conn.execute(
+                "INSERT INTO memory_embeddings(memory_key,model_id,content_hash,vector_json) VALUES(?,?,?,?) ON CONFLICT(memory_key) DO UPDATE SET model_id=excluded.model_id,content_hash=excluded.content_hash,vector_json=excluded.vector_json,updated_at=CURRENT_TIMESTAMP",
+                (key, model_id, content_hash, json.dumps(vector)),
+            )
 
-    def historical_leads(self, question: str, *, exclude_task_id: str | None = None, limit: int = 5) -> list[dict[str, Any]]:
+    def historical_leads(
+        self, question: str, *, exclude_task_id: str | None = None, limit: int = 5
+    ) -> list[dict[str, Any]]:
         # Tiny private corpus: deterministic character-bigram ranking suffices and sends no history to a model.
         terms = set(re.findall(r"[\u4e00-\u9fff]{2}|[A-Za-z]{3,}", question.lower()))
         if not terms:
@@ -554,4 +812,6 @@ class ResearchStore:
             if score:
                 item["relevance_score"] = score
                 ranked.append(item)
-        return sorted(ranked, key=lambda item: (-item["relevance_score"], item["evidence_id"]))[:limit]
+        return sorted(
+            ranked, key=lambda item: (-item["relevance_score"], item["evidence_id"])
+        )[:limit]

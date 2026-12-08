@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from collections import defaultdict
-from typing import Any,Iterable
+from typing import Any, Iterable
 
 from .models import Chunk, ParsedElement, SourceFragment
 from .sentence_splitter import BilingualSentenceSplitter
@@ -68,12 +68,9 @@ class ParagraphFirstChunker:
                     groups.append([fragment])
             for group in groups:
                 candidate = current + group
-                same_context = (
-                    not current
-                    or (
-                        current_family == element.family
-                        and current_heading == element.heading_path
-                    )
+                same_context = not current or (
+                    current_family == element.family
+                    and current_heading == element.heading_path
                 )
                 if current and (
                     not same_context
@@ -84,7 +81,10 @@ class ParagraphFirstChunker:
                 current.extend(group)
                 current_family = element.family
                 current_heading = list(element.heading_path)
-                if self.tokenizer.count(self._compose_content(current)) > self.max_tokens:
+                if (
+                    self.tokenizer.count(self._compose_content(current))
+                    > self.max_tokens
+                ):
                     flush()
         flush()
 
@@ -112,7 +112,10 @@ class ParagraphFirstChunker:
                 "docling_ref": element.docling_ref,
             }
         ]
-        if element.family in {"table", "picture"} or self.tokenizer.count(element.text) <= self.max_tokens:
+        if (
+            element.family in {"table", "picture"}
+            or self.tokenizer.count(element.text) <= self.max_tokens
+        ):
             return self._map_parts_to_components(
                 element, components, [element.text], sentence_split=False
             )
@@ -333,7 +336,9 @@ class ParagraphFirstChunker:
         ]
         unexpected = sorted(set(actual_normalized) - set(expected_normalized))
         return {
-            "passed": not normalized_mismatches and not raw_mismatches and not unexpected,
+            "passed": not normalized_mismatches
+            and not raw_mismatches
+            and not unexpected,
             "checked_elements": len(expected_normalized),
             "normalized_text_passed": not normalized_mismatches,
             "raw_text_passed": not raw_mismatches,
@@ -341,4 +346,3 @@ class ParagraphFirstChunker:
             "raw_mismatched_element_ids": raw_mismatches,
             "unexpected_element_ids": unexpected,
         }
-

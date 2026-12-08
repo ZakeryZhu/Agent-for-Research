@@ -1,4 +1,5 @@
 """User-facing prose rules, separate from evidence tracking and citation IDs."""
+
 import re
 
 ANSWER_STYLE = """
@@ -7,9 +8,16 @@ ANSWER_STYLE = """
 不要把普通概括、讲解、翻译扩展为数字一致性审查，不主动追加“摘要与正文有出入”“表格与正文不一致”等旁支核查。用户明确要求核查、勘误、比较数字、评议方法，或某一差异直接影响本轮所需结论时才讨论，并紧随相关结论简短说明。不得用这条规则掩盖证据不足或把错误数字当作确定事实；概括无需具体数值时，可准确概括趋势。文献自己的学术局限、用户请求的完整书目及与结论直接相关的必要限定仍应保留。
 """
 
-_DOCUMENT = r'doc_[0-9a-f]{16}'
-_OPERATIONAL_PAREN = re.compile(r'[（(]\s*'+_DOCUMENT+r'\s*[,，]\s*\d+\s*页\s*(?:全篇可读|全文可读|已读取|已读)\s*[）)]')
-_STANDALONE_DOCUMENT = re.compile(r'(?<![A-Za-z0-9_])'+_DOCUMENT+r'(?![A-Za-z0-9_])')
+_DOCUMENT = r"doc_[0-9a-f]{16}"
+_OPERATIONAL_PAREN = re.compile(
+    r"[（(]\s*"
+    + _DOCUMENT
+    + r"\s*[,，]\s*\d+\s*页\s*(?:全篇可读|全文可读|已读取|已读)\s*[）)]"
+)
+_STANDALONE_DOCUMENT = re.compile(
+    r"(?<![A-Za-z0-9_])" + _DOCUMENT + r"(?![A-Za-z0-9_])"
+)
+
 
 def readable_body(text):
     """Hide only reserved machine document locators, never substantive caveats.
@@ -17,5 +25,5 @@ def readable_body(text):
     Citation chunk locators are deliberately retained for the existing source
     audit/renderer. Saved model output and tool/evidence records are unchanged.
     """
-    text=_OPERATIONAL_PAREN.sub('',text or '')
-    return _STANDALONE_DOCUMENT.sub('该文献',text)
+    text = _OPERATIONAL_PAREN.sub("", text or "")
+    return _STANDALONE_DOCUMENT.sub("该文献", text)

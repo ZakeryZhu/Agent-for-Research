@@ -11,7 +11,9 @@ def main() -> None:
     sub = parser.add_subparsers(dest="command", required=True)
     ask = sub.add_parser("ask", help="由 Agent 自主处理研究问题")
     ask.add_argument("question")
-    ask.add_argument("--agent-model", choices=["deepseek-v4-pro", "deepseek-flash"], default=None)
+    ask.add_argument(
+        "--agent-model", choices=["deepseek-v4-pro", "deepseek-flash"], default=None
+    )
     sub.add_parser("list", help="列出历史任务")
     task = sub.add_parser("task", help="查看任务记录")
     task.add_argument("task_id")
@@ -25,6 +27,7 @@ def main() -> None:
     args = parser.parse_args()
     if args.command == "ui":
         from .ui import main as launch_ui
+
         launch_ui()
         return
     service = ResearchService()
@@ -35,13 +38,25 @@ def main() -> None:
     elif args.command == "resume":
         value = service.resume_task(args.task_id)
     elif args.command == "debug":
-        value = [e for e in service.store.events(args.task_id)
-                 if e["phase"]=="调试" or e["action"] in {"三路候选发现","模型调用","请求用量未知"}]
+        value = [
+            e
+            for e in service.store.events(args.task_id)
+            if e["phase"] == "调试"
+            or e["action"] in {"三路候选发现", "模型调用", "请求用量未知"}
+        ]
     elif args.command == "records":
         with service.store.connect() as conn:
-            exists = conn.execute("SELECT 1 FROM sqlite_master WHERE name='task_research_records'").fetchone()
-            row = conn.execute("SELECT version,payload FROM task_research_records WHERE task_id=?",
-                               (args.task_id,)).fetchone() if exists else None
+            exists = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE name='task_research_records'"
+            ).fetchone()
+            row = (
+                conn.execute(
+                    "SELECT version,payload FROM task_research_records WHERE task_id=?",
+                    (args.task_id,),
+                ).fetchone()
+                if exists
+                else None
+            )
         value = dict(version=row[0], **json.loads(row[1])) if row else {}
     else:
         value = service.get_task(args.task_id)

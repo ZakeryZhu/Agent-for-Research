@@ -64,15 +64,17 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "list":
             _print(service.list_documents())
         elif args.command == "status":
-            _print({
-                "api_key_configured": bool(config.api_key),
-                "embedding_model": config.embedding_model,
-                "api_base": config.api_base,
-                "chroma_path": str(config.chroma_path),
-                "sqlite_path": str(config.sqlite_path),
-                "collection_count": service.collection.count(),
-                "documents": service.list_documents(),
-            })
+            _print(
+                {
+                    "api_key_configured": bool(config.api_key),
+                    "embedding_model": config.embedding_model,
+                    "api_base": config.api_base,
+                    "chroma_path": str(config.chroma_path),
+                    "sqlite_path": str(config.sqlite_path),
+                    "collection_count": service.collection.count(),
+                    "documents": service.list_documents(),
+                }
+            )
         return 0
     except Exception as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

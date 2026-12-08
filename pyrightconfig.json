@@ -1,6 +1,13 @@
 {
   "include": ["backend/src"],
-  "exclude": ["**/__pycache__", "work", "dist", "build", ".runtime", "node_modules"],
+  "exclude": [
+    "**/__pycache__",
+    "work",
+    "dist",
+    "build",
+    ".runtime",
+    "node_modules"
+  ],
   "extraPaths": ["backend/src"],
   "pythonVersion": "3.12",
   "typeCheckingMode": "basic"

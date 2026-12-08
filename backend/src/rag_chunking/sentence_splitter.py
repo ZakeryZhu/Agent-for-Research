@@ -28,8 +28,10 @@ class BilingualSentenceSplitter:
         non_space = max(1, sum(not ch.isspace() for ch in text))
         cjk_ratio = len(_CJK_RE.findall(text)) / non_space
         candidates = (self._zh if cjk_ratio >= 0.15 else self._en).segment(text)
-        if not isinstance(candidates,list) or not all(isinstance(part,str) for part in candidates):
-            raise TypeError('PySBD must return strings with char_span=False')
+        if not isinstance(candidates, list) or not all(
+            isinstance(part, str) for part in candidates
+        ):
+            raise TypeError("PySBD must return strings with char_span=False")
         candidates = [str(part) for part in candidates]
         exact = self._align_exact(text, candidates)
         result: list[str] = []
@@ -77,4 +79,3 @@ class BilingualSentenceSplitter:
         if start < len(text):
             pieces.append(text[start:])
         return pieces or [text]
-

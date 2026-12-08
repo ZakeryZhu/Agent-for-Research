@@ -1,4 +1,5 @@
 """Compatibility entry point for the optional developer UI."""
+
 from .presentation import (
     display_status as display_status,
     queue_pdf_uploads as queue_pdf_uploads,
@@ -12,6 +13,7 @@ from .debug_ui import APP_CSS as APP_CSS, build_app as build_app
 
 def main() -> None:
     from .serve import main as serve
+
     serve(open_browser=True)
 
 

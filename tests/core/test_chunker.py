@@ -82,26 +82,37 @@ def test_different_content_families_do_not_mix() -> None:
     ]
     _, chunks = run(items)
     assert len(chunks) == 3
-    assert [chunk.element_types for chunk in chunks] == [["text"], ["table"], ["reference"]]
+    assert [chunk.element_types for chunk in chunks] == [
+        ["text"],
+        ["table"],
+        ["reference"],
+    ]
 
 
 def test_large_table_and_pictures_are_independent_complete_units() -> None:
     table_text = "|列一|列二|\n" + "|内容|数值|\n" * 220
-    items = [element(0, "表前正文。"), element(1, table_text, family="table", element_type="table"),
-             element(2, "图片一", family="picture", element_type="picture"),
-             element(3, "图片二", family="picture", element_type="picture")]
+    items = [
+        element(0, "表前正文。"),
+        element(1, table_text, family="table", element_type="table"),
+        element(2, "图片一", family="picture", element_type="picture"),
+        element(3, "图片二", family="picture", element_type="picture"),
+    ]
     chunker, chunks = run(items, limit=100)
     assert len(chunks) == 4
     assert chunks[1].normalized_text == table_text
     assert chunks[1].token_count > 100
-    assert chunks[2].normalized_text == "图片一" and chunks[3].normalized_text == "图片二"
+    assert (
+        chunks[2].normalized_text == "图片一" and chunks[3].normalized_text == "图片二"
+    )
     assert chunker.validate_integrity(items, chunks)["passed"]
 
 
 def test_adjacency_and_unknown_page() -> None:
     items = [
         element(0, "甲。", heading_path=["甲"]),
-        element(1, "乙。", heading_path=["乙"], page_start=None, page_end=None, pages=[]),
+        element(
+            1, "乙。", heading_path=["乙"], page_start=None, page_end=None, pages=[]
+        ),
     ]
     _, chunks = run(items)
     assert chunks[0].prev_chunk_id is None
@@ -142,4 +153,3 @@ def test_footnote_family_takes_priority_inside_references_heading() -> None:
     assert _family("footnote", ["参考文献"]) == "footnote"
     assert _effective_label("section_header", "2015：2）") == "text"
     assert _effective_label("section_header", "2）夸张") == "section_header"
-

@@ -7,7 +7,9 @@ from test_research import CHUNK_ID
 
 
 @pytest.mark.parametrize("forced", [False, True])
-def test_answer_guidance_reaches_normal_and_forced_turns_without_stripping_prose(tmp_path, forced):
+def test_answer_guidance_reaches_normal_and_forced_turns_without_stripping_prose(
+    tmp_path, forced
+):
     # Academic qualifications and explicitly requested scope explanations remain
     # model prose. A presentation rule must never turn into a heading/text filter.
     prose = (
@@ -17,7 +19,9 @@ def test_answer_guidance_reaches_normal_and_forced_turns_without_stripping_prose
     )
     model = CapturedModel([call("search", {"query": "内因果"}, "read"), answer(prose)])
     question = "解释作者结论，并说明文献自身的研究局限与本次核查范围。"
-    _, _, task, agent = prepare(tmp_path, model, question=question, model_call_limit=2 if forced else 10)
+    _, _, task, agent = prepare(
+        tmp_path, model, question=question, model_call_limit=2 if forced else 10
+    )
     outcome = agent.run(task, question, context={"text": "", "source_chunk_ids": []})
 
     assert outcome["status"] == "completed"
@@ -32,6 +36,8 @@ def test_answer_guidance_reaches_normal_and_forced_turns_without_stripping_prose
     assert CHUNK_ID in outcome["result"]
     if forced:
         assert model.requests[-1]["tools"] == model.requests[0]["tools"]
-        assert "不复述检索流程或工具停止原因" in model.requests[-1]["messages"][-1].content
+        assert (
+            "不复述检索流程或工具停止原因" in model.requests[-1]["messages"][-1].content
+        )
     else:
         assert model.requests[-1]["tools"]

@@ -1,4 +1,5 @@
 """Kill a real worker process during an embedding batch, then reopen its real stores."""
+
 import json
 import os
 from pathlib import Path
@@ -6,9 +7,9 @@ import subprocess
 import sys
 import time
 
-from test_staged_index import runtime,attached
+from test_staged_index import runtime, attached
 
-CHILD=r'''
+CHILD = r"""
 import json,os,sys,time
 from pathlib import Path
 from unittest.mock import patch
@@ -36,30 +37,70 @@ emb=Emb();rt.worker.embedding=lambda:emb
 job=r.claim(True);assert job is not None
 rt.worker.process(job,True)
 (folder/'result.json').write_text(json.dumps({'before':before,'after':rt.base_rag().collection.count(),'state':r.rows()[0]['status'],'calls':emb.count,'vector_ready':r.snapshot({'mode':'all'})['coverage']['vector_ready']}))
-'''
+"""
 
-def test_sigkill_worker_preserves_committed_vectors_and_resumes_missing(tmp_path,monkeypatch):
-    rt=runtime(tmp_path,monkeypatch);rec,chunks=attached(rt,tmp_path)
-    rt.registry.lifecycle('original','active');rt.registry.lifecycle('original','closing')
-    script=tmp_path/'worker.py';script.write_text(CHILD)
-    env=dict(os.environ)
-    env['PYTHONPATH']=os.pathsep.join(filter(None,[str(Path(__file__).resolve().parents[1]/'backend/src'),env.get('PYTHONPATH')]))
-    log=(tmp_path/'worker.log').open('w')
-    p=subprocess.Popen([sys.executable,str(script),'kill',str(tmp_path)],env=env,stdout=log,stderr=log)
+
+def test_sigkill_worker_preserves_committed_vectors_and_resumes_missing(
+    tmp_path, monkeypatch
+):
+    rt = runtime(tmp_path, monkeypatch)
+    rec, chunks = attached(rt, tmp_path)
+    rt.registry.lifecycle("original", "active")
+    rt.registry.lifecycle("original", "closing")
+    script = tmp_path / "worker.py"
+    script.write_text(CHILD)
+    env = dict(os.environ)
+    env["PYTHONPATH"] = os.pathsep.join(
+        filter(
+            None,
+            [
+                str(Path(__file__).resolve().parents[1] / "backend/src"),
+                env.get("PYTHONPATH"),
+            ],
+        )
+    )
+    log = (tmp_path / "worker.log").open("w")
+    p = subprocess.Popen(
+        [sys.executable, str(script), "kill", str(tmp_path)],
+        env=env,
+        stdout=log,
+        stderr=log,
+    )
     try:
-        deadline=time.monotonic()+45
-        while not (tmp_path/'blocked').exists() and p.poll() is None and time.monotonic()<deadline:time.sleep(.1)
-        assert (tmp_path/'blocked').exists(),(tmp_path/'worker.log').read_text()
+        deadline = time.monotonic() + 45
+        while (
+            not (tmp_path / "blocked").exists()
+            and p.poll() is None
+            and time.monotonic() < deadline
+        ):
+            time.sleep(0.1)
+        assert (tmp_path / "blocked").exists(), (tmp_path / "worker.log").read_text()
         # POSIX reports a negative signal; Windows TerminateProcess returns 1.
-        p.kill();p.wait(10);assert p.returncode!=0
+        p.kill()
+        p.wait(10)
+        assert p.returncode != 0
     finally:
-        if p.poll() is None:p.kill();p.wait(10)
+        if p.poll() is None:
+            p.kill()
+            p.wait(10)
         log.close()
-    resumed=subprocess.run([sys.executable,str(script),'resume',str(tmp_path)],env=env,capture_output=True,text=True,timeout=45)
-    assert resumed.returncode==0,resumed.stderr
-    result=json.loads((tmp_path/'result.json').read_text())
-    assert result['before']==1
-    assert result['after']==len(chunks) and result['state']=='ready' and result['vector_ready']==1
-    requests=[json.loads(x) for x in (tmp_path/'requests.jsonl').read_text().splitlines()]
-    first=requests[0]['texts'][0]
-    assert all(first not in x['texts'] for x in requests if x['mode']=='resume')
+    resumed = subprocess.run(
+        [sys.executable, str(script), "resume", str(tmp_path)],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=45,
+    )
+    assert resumed.returncode == 0, resumed.stderr
+    result = json.loads((tmp_path / "result.json").read_text())
+    assert result["before"] == 1
+    assert (
+        result["after"] == len(chunks)
+        and result["state"] == "ready"
+        and result["vector_ready"] == 1
+    )
+    requests = [
+        json.loads(x) for x in (tmp_path / "requests.jsonl").read_text().splitlines()
+    ]
+    first = requests[0]["texts"][0]
+    assert all(first not in x["texts"] for x in requests if x["mode"] == "resume")

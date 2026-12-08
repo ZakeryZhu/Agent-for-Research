@@ -20,4 +20,3 @@ class ReproducibleTokenizer:
 
     def count(self, text: str) -> int:
         return len(self._encoding.encode(text, disallowed_special=()))
-

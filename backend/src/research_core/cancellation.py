@@ -1,4 +1,5 @@
 """Task cancellation shared by embeddings and the research application."""
+
 from contextvars import ContextVar
 import threading
 from typing import Protocol
@@ -21,7 +22,9 @@ class TurnCancelled(RuntimeError):
     pass
 
 
-active_turn:ContextVar[ResearchTurn | None] = ContextVar('active_research_turn', default=None)
+active_turn: ContextVar[ResearchTurn | None] = ContextVar(
+    "active_research_turn", default=None
+)
 
 
 def current_turn(task_id):
@@ -32,4 +35,4 @@ def current_turn(task_id):
 def check_cancelled(task_id):
     turn = current_turn(task_id)
     if turn is not None and turn.cancelled.is_set():
-        raise TurnCancelled('cancelled')
+        raise TurnCancelled("cancelled")
