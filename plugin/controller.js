@@ -876,7 +876,7 @@ var ZRA = {
   chatModelChoices() {
     const models = this.settings?.chat_models || [];
     return this.settings?.external_clients
-      ? [...models, ...ZRAClientSettings.choices(this.settings)]
+      ? [...models, ...ZRAClientSettings.choices(this.settings, this)]
       : models;
   },
   chatModels() {
@@ -917,12 +917,49 @@ var ZRA = {
     );
   },
   chatModelName(choice) {
+    if (choice?.backend && choice.displayModel)
+      return choice.name + ' · ' + choice.displayModel;
     return choice?.name || this.modelName(choice?.model);
+  },
+  clientRunLabel(run) {
+    if (!run) return '';
+    return [
+      run.name,
+      ZRAClientSettings.modelName(run.model) || zraT('模型未报告'),
+      run.effort ? this.reasoningName(run.effort) : zraT('强度未报告')
+    ].join(' · ');
+  },
+  loadClientModels(choice) {
+    const kind = choice?.backend;
+    const cfg = this.settings?.external_clients?.clients[kind];
+    if (cfg?.installed && cfg.model_options_supported)
+      ZRAClientSettings.discover(this, kind).catch(() => {});
+  },
+  setClientModel(value) {
+    const choice = this.selectedModelChoice();
+    if (!choice?.backend || !this.conversation) return;
+    const cfg = this.settings.external_clients.clients[choice.backend];
+    this.rememberChatModel({
+      ...choice,
+      model: value,
+      client_model: value === cfg.model ? undefined : value
+    });
+    this.model = value;
+    this.render();
   },
   chatModelTitle(choice) {
     if (!choice) return zraT('未配置聊天模型');
-    if (choice.backend)
-      return choice.name + ' · ' + (choice.model || zraT('客户端默认模型'));
+    if (choice.backend) {
+      const level = this.selectedReasoning(choice);
+      const effort = level === 'default' ? choice.defaultEffort : level;
+      return [
+        choice.name,
+        choice.displayModel || choice.model || zraT('客户端默认模型'),
+        effort ? this.reasoningName(effort) : ''
+      ]
+        .filter(Boolean)
+        .join(' · ');
+    }
     const connection = this.settings?.connections.find(
       (c) => c.id === choice.connection
     );
@@ -951,10 +988,12 @@ var ZRA = {
     const value = {
       choice_id: choice.id,
       model: choice.model,
+      client_model: choice.client_model,
       connection: choice.connection
     };
     if (
       saved[key]?.choice_id === value.choice_id &&
+      saved[key]?.client_model === value.client_model &&
       saved[key]?.model === value.model &&
       saved[key]?.connection === value.connection
     )
@@ -971,7 +1010,9 @@ var ZRA = {
       // Old preferences contain just the connection/model tuple. Never migrate
       // solely by model name: two connections can expose the same model ID.
       const matches = choices.filter(
-        (c) => c.connection === saved.connection && c.model === saved.model
+        (c) =>
+          c.connection === saved.connection &&
+          (c.backend || c.model === saved.model)
       );
       choice =
         matches.find((c) => c.id === saved.choice_id) ||
@@ -983,7 +1024,9 @@ var ZRA = {
       );
       const matches = choices.filter(
         (c) =>
-          c.model === previous?.model &&
+          (previous?.client_run
+            ? c.backend === previous.client_run.client
+            : c.model === previous?.model) &&
           (!previous?.model_connection ||
             c.connection === previous.model_connection)
       );
@@ -1006,6 +1049,7 @@ var ZRA = {
         this.chatModelTitle(choice) +
         zraT('。请在发送前确认聊天栏模型。');
     this.rememberChatModel(choice, cid);
+    this.loadClientModels(choice);
   },
   setChatModel(id) {
     const choice = this.chatModelChoices().find((c) => c.id === id);
@@ -1013,6 +1057,7 @@ var ZRA = {
     this.modelChoice = choice.id;
     this.model = choice.model;
     this.rememberChatModel(choice);
+    this.loadClientModels(choice);
     this.render();
   },
   reasoningCapability(choice = this.selectedModelChoice()) {
@@ -1025,7 +1070,7 @@ var ZRA = {
     );
   },
   reasoningKey(choice = this.selectedModelChoice()) {
-    const conn = this.settings?.connections.find(
+    const conn = this.settings?.connections?.find(
       (c) => c.id === choice?.connection
     );
     return JSON.stringify([
@@ -1079,6 +1124,7 @@ var ZRA = {
         medium: 'Medium',
         high: 'High',
         xhigh: 'XHigh',
+        ultra: 'Ultra',
         max: 'Max',
         enabled: 'On'
       }[value] ||
@@ -1849,6 +1895,14 @@ var ZRA = {
             continue;
           }
           if (cid !== this.conversation) continue;
+          if (e.type === 'client_run') {
+            const m = this.messages.find((m) => m.id === e.message_id);
+            if (m) {
+              m.client_run = e.client_run;
+              this.render();
+            }
+            continue;
+          }
           if (e.type === 'answer_delta') {
             const m = this.messages.find((m) => m.id === e.message_id);
             if (m) {

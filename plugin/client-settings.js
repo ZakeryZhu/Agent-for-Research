@@ -1,16 +1,128 @@
 /* exported ZRAClientSettings */
 var ZRAClientSettings = {
-  choices(settings) {
+  modelName(id) {
+    return (
+      id?.replace(
+        /^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/i,
+        (_, version, family) =>
+          'GPT-' + version + ' ' + family[0].toUpperCase() + family.slice(1)
+      ) || ''
+    );
+  },
+  catalog(app, kind) {
+    const cfg = app?.settings?.external_clients?.clients[kind];
+    const cached = app?.clientCatalogs?.[kind];
+    return cached?.path === cfg?.executable &&
+      cached?.namespace === app?.namespace
+      ? cached?.status
+      : null;
+  },
+  async discover(app, kind, refresh = false) {
+    const cfg = app.settings?.external_clients?.clients[kind];
+    if (!cfg) return null;
+    const catalogs = (app.clientCatalogs ??= {});
+    const old = catalogs[kind];
+    if (old?.namespace === app.namespace && old?.path === cfg.executable) {
+      if (old.pending) return old.pending;
+      if (!refresh && old.status) return old.status;
+    }
+    const record = { namespace: app.namespace, path: cfg.executable };
+    catalogs[kind] = record;
+    record.pending = app.api(app.path('/clients/' + kind + '/check'), 'POST');
+    try {
+      const status = await record.pending;
+      if (catalogs[kind] === record) {
+        record.status = status;
+        app.render();
+      }
+      return status;
+    } finally {
+      record.pending = null;
+    }
+  },
+  levels(catalog, model) {
+    const id = model || catalog?.default_model;
+    const matches =
+      catalog?.models?.find((m) => m.id === id) ||
+      (!model && catalog?.models?.find((m) => m.id === 'default'));
+    return matches?.efforts || catalog?.efforts || [];
+  },
+  defaultEffort(catalog, model) {
+    if (!catalog) return '';
+    const id = model || catalog.default_model;
+    const levels = this.levels(catalog, model);
+    if (
+      catalog.default_effort &&
+      (!model || levels.includes(catalog.default_effort))
+    )
+      return catalog.default_effort;
+    return catalog.models?.find((m) => m.id === id)?.default_effort || '';
+  },
+  fill(select, items, value) {
+    select.replaceChildren();
+    for (const [id, label] of items) {
+      const option = select.ownerDocument.createElementNS(
+        'http://www.w3.org/1999/xhtml',
+        'option'
+      );
+      option.value = id;
+      option.textContent = label;
+      if (id === value) option.selected = true;
+      select.append(option);
+    }
+    select.value = value;
+  },
+  options(catalog, value) {
+    const current = this.modelName(catalog?.default_model);
+    const items = [
+      ['', ZRAI18n.t('跟随客户端') + (current ? ' · ' + current : '')]
+    ];
+    for (const item of catalog?.models || []) {
+      if (item.id && item.id !== 'default')
+        items.push([
+          item.id,
+          /^gpt-/.test(item.id) ? this.modelName(item.id) : item.name || item.id
+        ]);
+    }
+    if (value && !items.some(([id]) => id === value))
+      items.push([value, value]);
+    return items;
+  },
+  choices(settings, app) {
+    const saved = app?.conversation
+      ? app.savedChatModels()[app.namespace + ':' + app.conversation]
+      : null;
     return Object.entries(settings?.external_clients?.clients || {})
       .filter(([, cfg]) => cfg.enabled)
-      .map(([backend, cfg]) => ({
-        id: 'client:' + backend,
-        connection: 'client:' + backend,
-        backend,
-        model: cfg.model || '',
-        name: cfg.name,
-        reasoning_capabilities: { mode: 'none', choices: ['default'] }
-      }));
+      .map(([backend, cfg]) => {
+        const catalog = this.catalog(app, backend);
+        const override =
+          saved?.connection === 'client:' + backend
+            ? saved.client_model
+            : undefined;
+        const model = override ?? cfg.model ?? '';
+        const levels = this.levels(catalog, model);
+        const effort = model === cfg.model ? cfg.effort : '';
+        return {
+          id: 'client:' + backend,
+          connection: 'client:' + backend,
+          backend,
+          model,
+          client_model: override,
+          catalog,
+          displayModel: this.modelName(model || catalog?.default_model),
+          defaultEffort: this.defaultEffort(catalog, model),
+          name: cfg.name,
+          reasoning_choice: effort || 'default',
+          reasoning_capabilities: {
+            mode: levels.length ? 'effort' : 'none',
+            choices: [
+              'default',
+              ...new Set([...levels, ...(effort && !catalog ? [effort] : [])])
+            ]
+          }
+        };
+      });
   },
   render(app, win, root) {
     const data = app.settings?.external_clients;
@@ -64,7 +176,8 @@ var ZRAClientSettings = {
           {
             enabled: row.enabled.checked,
             executable: row.executable.value.trim(),
-            model: row.model.value.trim()
+            model: row.model.value.trim(),
+            effort: row.effort.value || ''
           }
         ])
       )
@@ -107,16 +220,48 @@ var ZRAClientSettings = {
       pathLabel.append(executable);
       const advanced = el('details');
       advanced.append(el('summary', t('高级设置')), pathLabel);
-      const modelLabel = el('label', t('模型（留空使用客户端默认）')),
+      const modelLabel = el('label', t('客户端模型')),
         model = el('input'),
-        modelList = el('datalist');
+        modelList = el('select'),
+        effortLabel = el('label', t('推理强度')),
+        effort = el('select');
       model.type = 'text';
       model.value = cfg.model;
       model.dataset.field = 'client-model';
-      modelList.id = 'zra-client-models-' + kind;
-      model.setAttribute('list', modelList.id);
-      modelLabel.append(model, modelList);
-      fields.set(kind, { enabled, executable, model });
+      modelList.dataset.field = 'client-model-select';
+      effort.dataset.field = 'client-effort';
+      modelLabel.append(modelList);
+      effortLabel.append(effort);
+      const manual = el('label', t('模型（留空使用客户端默认）'));
+      manual.append(model);
+      advanced.append(manual);
+      fields.set(kind, { enabled, executable, model, effort });
+      const updateOptions = (catalog, level) => {
+        const value = model.value.trim();
+        this.fill(modelList, this.options(catalog, value), value);
+        const levels = this.levels(catalog, value);
+        const fallback = this.defaultEffort(catalog, value);
+        const items = [
+          [
+            '',
+            t('跟随客户端') +
+              (fallback ? ' · ' + app.reasoningName(fallback) : '')
+          ],
+          ...levels.map((v) => [v, app.reasoningName(v)])
+        ];
+        if (level && !levels.includes(level))
+          items.push([level, app.reasoningName(level)]);
+        this.fill(effort, items, level || '');
+        effort.disabled = items.length === 1;
+      };
+      modelList.addEventListener('change', () => {
+        model.value = modelList.value;
+        updateOptions(this.catalog(app, kind), '');
+      });
+      model.addEventListener('change', () =>
+        updateOptions(this.catalog(app, kind), '')
+      );
+      updateOptions(this.catalog(app, kind), cfg.effort);
       const notice = el(
         'p',
         t(
@@ -131,18 +276,12 @@ var ZRAClientSettings = {
       notice.dataset.status = 'client';
       notice.setAttribute('role', 'status');
       const base = app.path('/clients/' + kind);
-      const probe = async () => {
+      const probe = async (refresh = true) => {
         notice.textContent = t('正在检查客户端…');
-        const status = await app.api(base + '/check', 'POST');
+        const status = await this.discover(app, kind, refresh);
         notice.textContent = t(status.message);
         notice.dataset.ready = String(status.ready);
-        modelList.replaceChildren();
-        for (const entry of status.models || []) {
-          const option = el('option');
-          option.value = entry.id || entry.modelId;
-          option.label = entry.name || option.value;
-          modelList.append(option);
-        }
+        updateOptions(status, effort.value);
         return status;
       };
       const loginLabel = t('登录') + ' ' + cfg.name;
@@ -209,8 +348,22 @@ var ZRAClientSettings = {
       const actions = el('div', undefined, 'zra-client-actions');
       if (cfg.login_supported) actions.append(login);
       actions.append(check, help);
-      card.append(enabledLabel, actions, notice, modelLabel, advanced);
+      const selectors = el('div', undefined, 'zra-client-selectors');
+      selectors.append(modelLabel);
+      if (cfg.model_options_supported) selectors.append(effortLabel);
+      card.append(enabledLabel, actions, notice, selectors, advanced);
       section.append(card);
+      if (cfg.model_options_supported && cfg.installed && cfg.enabled) {
+        const load = () => {
+          if (!section.open) return;
+          section.removeEventListener('toggle', load);
+          probe(false).catch((error) => {
+            notice.textContent = t(error.message);
+          });
+        };
+        section.addEventListener('toggle', load);
+        load();
+      }
     }
     const button = app.button(doc, t('保存客户端设置'), async () => {
       button.disabled = true;

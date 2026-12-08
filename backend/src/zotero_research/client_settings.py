@@ -90,6 +90,7 @@ def read(directory: Path) -> dict:
                 "enabled": True,
                 "executable": "",
                 "model": "",
+                "effort": "",
                 **data.get("clients", {}).get(kind, {}),
             }
             for kind in CLIENTS
@@ -106,6 +107,7 @@ def public(directory: Path) -> dict:
             detected=found,
             installed=bool(found),
             login_supported=True,
+            model_options_supported=True,
         )
     return data
 
@@ -120,7 +122,7 @@ def save(directory: Path, payload: dict) -> dict:
         if not isinstance(item, dict) or type(item.get("enabled", True)) is not bool:
             raise ClientError("客户端启用选项无效。")
         cfg: dict = {"enabled": item.get("enabled", True)}
-        for field, limit in (("executable", 2048), ("model", 180)):
+        for field, limit in (("executable", 2048), ("model", 180), ("effort", 64)):
             value = item.get(field, "")
             if (
                 not isinstance(value, str)
@@ -129,6 +131,7 @@ def save(directory: Path, payload: dict) -> dict:
             ):
                 raise ClientError("客户端路径或模型设置无效。")
             cfg[field] = value.strip()
+        validate_selection(cfg["model"], cfg["effort"])
         if cfg["executable"] and not executable(kind, str(cfg["executable"])):
             raise ClientError(
                 "未找到可执行文件，请选择客户端程序本身，不要填写命令行参数。"
@@ -138,3 +141,11 @@ def save(directory: Path, payload: dict) -> dict:
         raise ClientError("默认客户端必须处于启用状态。")
     atomic_json(directory / "clients.json", result)
     return public(directory)
+
+
+def validate_selection(model: str, effort: str) -> None:
+    for value, limit in ((model, 180), (effort, 64)):
+        if value and (
+            len(value) > limit or not value.isprintable() or value.startswith("-")
+        ):
+            raise ClientError("客户端模型或推理强度无效。")

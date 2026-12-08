@@ -13,7 +13,7 @@ from thesis_research.workspace import ChatTurn
 
 from .client_adapters import ClientTurn, RUNNERS, probe
 from .client_process import ClientCancelled, ClientError
-from .client_settings import CLIENTS, executable, read
+from .client_settings import CLIENTS, executable, read, validate_selection
 from .client_history import bind
 from .scopes import ScopedRAG
 
@@ -145,6 +145,15 @@ def start(workspace, conversation, request) -> dict:
     runtime = workspace.runtime
     kind = request.agent_backend
     cfg = read(runtime.directory)["clients"][kind]
+    model = cfg["model"] if request.model is None else request.model.strip()
+    effort = (
+        cfg["effort"]
+        if request.reasoning_choice is None
+        else request.reasoning_choice.strip()
+    )
+    if effort == "default":
+        effort = ""
+    validate_selection(model, effort)
     if not cfg["enabled"]:
         raise HTTPException(422, "请先在设置中启用此客户端。")
     command = executable(kind, cfg["executable"])
@@ -164,7 +173,7 @@ def start(workspace, conversation, request) -> dict:
         tid, mid, created = workspace.store.prepare_chat_turn(
             conversation,
             request.question.strip(),
-            cfg["model"] or CLIENTS[kind],
+            model or CLIENTS[kind],
             request.request_id,
             quote,
         )
@@ -242,11 +251,30 @@ def start(workspace, conversation, request) -> dict:
                 sessions.save(conversation, kind, scope_key, value)
                 bind(workspace.store, tid, kind, value)
 
+            last_run = None
+
+            def report(model_id, level):
+                nonlocal last_run
+                run = {
+                    "client": kind,
+                    "name": CLIENTS[kind],
+                    "model": model_id,
+                    "effort": level,
+                }
+                if run == last_run:
+                    return
+                with workspace.store.connect() as db:
+                    db.execute(
+                        "UPDATE research_tasks SET client_run_json=?,model=? WHERE task_id=? AND status='running'",
+                        (json.dumps(run), model_id or CLIENTS[kind], tid),
+                    )
+                last_run = run
+
             answer = RUNNERS[kind](
                 ClientTurn(
                     command,
                     cwd,
-                    cfg["model"],
+                    model,
                     session,
                     mcp_config(runtime, tid),
                     prompt,
@@ -254,6 +282,8 @@ def start(workspace, conversation, request) -> dict:
                     delta,
                     connected,
                     status,
+                    effort=effort,
+                    on_usage=report,
                 )
             )
             if turn.cancelled.is_set():

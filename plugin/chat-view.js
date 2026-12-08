@@ -1367,9 +1367,15 @@ var ZRAChatView = (() => {
         'zra-model-settings'
       );
       settings.textContent = zraT('模型设置');
+      this.clientModel = this.el('select', undefined, 'zra-client-model');
+      this.clientModel.setAttribute('aria-label', zraT('客户端模型'));
+      this.clientModel.addEventListener('change', () =>
+        this.app.setClientModel(this.clientModel.value)
+      );
       this.modelMenu.append(
         label,
         list,
+        this.clientModel,
         heading,
         this.effortChoices,
         this.effortBudget,
@@ -1430,10 +1436,10 @@ var ZRAChatView = (() => {
             this.el('span', this.app.chatModelName(choice)),
             this.el(
               'small',
-              (choice.backend
+              choice.backend
                 ? zraT('本机客户端')
-                : connection?.name || choice.connection) +
-                (choice.name !== choice.model ? ' · ' + choice.model : '')
+                : (connection?.name || choice.connection) +
+                    (choice.name !== choice.model ? ' · ' + choice.model : '')
             )
           );
           button.replaceChildren(info, icon(this.doc, 'check'));
@@ -1446,13 +1452,37 @@ var ZRAChatView = (() => {
         button.setAttribute('aria-checked', String(selected));
         button.tabIndex = selected ? 0 : -1;
       }
-      m.text.textContent = this.app.chatModelName(current);
+      const live =
+        this.app.active &&
+        this.app.messages?.find(
+          (msg) => msg.task_id === this.app.active && msg.role === 'assistant'
+        )?.client_run;
+      this.activeClientRun =
+        current?.backend && live?.client === current.backend ? live : null;
+      m.text.textContent = this.activeClientRun?.model
+        ? current.name + ' · ' + ZRAClientSettings.modelName(live.model)
+        : this.app.chatModelName(current);
       m.wrap.title = this.app.chatModelTitle(current);
+      this.clientModel.hidden =
+        !current?.backend || !current.catalog?.models?.length;
+      if (!this.clientModel.hidden) {
+        const items = ZRAClientSettings.options(current.catalog, current.model);
+        const key = JSON.stringify([items, current.model]);
+        if (this.clientModelKey !== key) {
+          this.clientModelKey = key;
+          ZRAClientSettings.fill(this.clientModel, items, current.model);
+        }
+      }
     }
     renderReasoning() {
       const cap = this.app.reasoningCapability(),
         selected = this.app.selectedReasoning(),
-        name = this.app.reasoningName(selected);
+        choice = this.app.selectedModelChoice(),
+        name = this.app.reasoningName(
+          this.activeClientRun?.effort ||
+            (selected === 'default' && choice?.defaultEffort) ||
+            selected
+        );
       this.modelButton.title = this.app.chatModelTitle(
         this.app.selectedModelChoice()
       );
@@ -1479,7 +1509,12 @@ var ZRAChatView = (() => {
           'zra-effort-option'
         );
         button.textContent = this.app.reasoningName(value);
-        button.title = value === 'default' ? zraT('使用服务商默认设置') : value;
+        button.title =
+          value === 'default'
+            ? choice?.backend
+              ? zraT('跟随客户端')
+              : zraT('使用服务商默认设置')
+            : value;
         button.dataset.effort = value;
         button.setAttribute('role', 'radio');
         button.setAttribute('aria-checked', String(selected === value));
@@ -1501,15 +1536,19 @@ var ZRAChatView = (() => {
           : '';
       }
       this.effortNote.textContent =
-        (cap.mode === 'unknown'
-          ? zraT(
-              '尚未确认此模型的推理选项，当前使用服务商默认。可刷新模型列表或在高级设置填写已确认的能力。'
-            )
-          : cap.mode === 'none'
-            ? zraT('此模型不提供推理强度选项。')
-            : selected === 'default'
-              ? zraT('默认由服务商决定；选择其他选项后随下次提问生效。')
-              : zraT('所选强度随下次提问生效。')) +
+        (choice?.backend
+          ? cap.mode === 'none'
+            ? zraT('客户端未提供独立的推理强度选项。')
+            : zraT('所选强度随下次提问生效。')
+          : cap.mode === 'unknown'
+            ? zraT(
+                '尚未确认此模型的推理选项，当前使用服务商默认。可刷新模型列表或在高级设置填写已确认的能力。'
+              )
+            : cap.mode === 'none'
+              ? zraT('此模型不提供推理强度选项。')
+              : selected === 'default'
+                ? zraT('默认由服务商决定；选择其他选项后随下次提问生效。')
+                : zraT('所选强度随下次提问生效。')) +
         (this.app.active ? zraT(' 正在执行的任务继续使用启动时的设置。') : '');
     }
     buildProgress() {
@@ -2135,6 +2174,9 @@ var ZRAChatView = (() => {
         }
       });
       if (m.role === 'assistant') {
+        row.clientRun = this.el('span', undefined, 'zra-client-run');
+        row.clientRun.hidden = true;
+        meta.append(row.clientRun);
         const copy = this.button(
           zraT('复制'),
           () => {
@@ -2179,6 +2221,12 @@ var ZRAChatView = (() => {
         m.status === 'running' &&
         !(m.text || '').trim();
       if (row.meta.hidden !== waiting) row.meta.hidden = waiting;
+      if (row.clientRun) {
+        row.clientRun.hidden = !m.client_run;
+        row.clientRun.textContent = m.client_run
+          ? this.app.clientRunLabel(m.client_run)
+          : '';
+      }
       if (ended) row.checkedCoverage = false;
       row.message = m;
       const detail = this.details.get(m.task_id);
@@ -2438,7 +2486,10 @@ var ZRAChatView = (() => {
       const elapsed = Number(d.elapsed);
       for (const [k, v] of [
         [zraT('状态'), zraT(d.status)],
-        [zraT('本次使用模型'), d.model],
+        [
+          zraT('本次使用模型'),
+          d.client_run ? this.app.clientRunLabel(d.client_run) : d.model
+        ],
         [
           zraT('耗时'),
           d.elapsed != null && Number.isFinite(elapsed)

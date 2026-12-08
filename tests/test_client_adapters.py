@@ -75,12 +75,20 @@ def transport(tmp_path, monkeypatch):
 def test_codex_stream_and_session(transport, resumed):
     process, turn, commands, deltas, sessions = transport
     turn.session = "saved-thread" if resumed else None
+    reports = []
+    turn.model = "preferred"
+    turn.effort = "high"
+    turn.on_usage = lambda m, e: reports.append((m, e))
 
     def request(method, params):
         if method == "account/read":
             return {"account": {"type": "chatgpt"}}
         if method.startswith("thread/"):
-            return {"thread": {"id": "saved-thread"}}
+            return {
+                "thread": {"id": "saved-thread"},
+                "model": "resolved",
+                "reasoningEffort": "high",
+            }
         if method == "turn/start":
             return {"turn": {"id": "turn-1"}}
         if method == "mcpServerStatus/list":
@@ -97,6 +105,10 @@ def test_codex_stream_and_session(transport, resumed):
     process.on_request = request
     process.messages = [
         {
+            "method": "model/rerouted",
+            "params": {"threadId": "saved-thread", "toModel": "fallback"},
+        },
+        {
             "method": "item/agentMessage/delta",
             "params": {"threadId": "other", "delta": "wrong"},
         },
@@ -111,6 +123,10 @@ def test_codex_stream_and_session(transport, resumed):
         {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
     ]
     assert adapters.run_codex(turn) == "回答"
+    assert reports == [("resolved", "high"), ("fallback", "high")]
+    assert dict(process.calls)["turn/start"]["effort"] == "high"
+    assert process.calls[2][1]["model"] == "preferred"
+    assert process.calls[2][1]["config"]["model_reasoning_effort"] == "high"
     assert deltas == ["回答"] and sessions == ["saved-thread"] and process.closed
     method, args = process.calls[2]
     assert method == ("thread/resume" if resumed else "thread/start")
@@ -152,9 +168,21 @@ def test_codex_honors_custom_home_and_disables_inherited_servers(tmp_path, monke
 @pytest.mark.parametrize("resumed", [False, True])
 def test_claude_only_supplied_tools_and_stream(transport, resumed):
     process, turn, commands, deltas, sessions = transport
+    reports = []
+    turn.on_usage = lambda m, e: reports.append((m, e))
+    turn.model = "opus"
+    turn.effort = "high"
     turn.session = "saved" if resumed else None
     process.messages = [
-        {"type": "system", "subtype": "init", "session_id": "saved"},
+        {
+            "type": "control_response",
+            "response": {
+                "request_id": "zra-get_settings",
+                "response": {"applied": {"model": "opus", "effort": "medium"}},
+            },
+        },
+        {"type": "system", "subtype": "init", "session_id": "saved", "model": "opus"},
+        {"type": "assistant", "message": {"model": "resolved-opus"}},
         {
             "type": "stream_event",
             "event": {"delta": {"type": "text_delta", "text": "回答"}},
@@ -172,7 +200,10 @@ def test_claude_only_supplied_tools_and_stream(transport, resumed):
     assert args[args.index("--permission-mode") + 1] == "dontAsk"
     assert ("--resume" if resumed else "--session-id") in args
     assert "--strict-mcp-config" in args
-    assert process.sent[0]["message"]["content"] == "中文问题"
+    assert process.sent[-1]["message"]["content"] == "中文问题"
+    assert args[args.index("--effort") + 1] == "high"
+    assert args[args.index("--model") + 1] == "opus"
+    assert reports[-1] == ("resolved-opus", "medium")
     assert deltas == ["回答"] and sessions[-1] == "saved" and process.closed
 
 
@@ -196,6 +227,9 @@ def test_acp_session_stream_permissions_and_replay(transport, resume_capability)
     process, turn, _, deltas, sessions = transport
     turn.session = None if resume_capability == "new" else "saved"
     turn.model = "gemini-test"
+    turn.effort = "high"
+    reports = []
+    turn.on_usage = lambda model, level: reports.append((model, level))
     rejected = []
 
     def request(method, params):
@@ -225,7 +259,27 @@ def test_acp_session_stream_permissions_and_replay(transport, resume_capability)
             assert params["mcpServers"][0]["env"] == [{"name": "UTF8", "value": "1"}]
             return {
                 "sessionId": "saved",
-                "configOptions": [{"id": "model", "category": "model"}],
+                "configOptions": [
+                    {"id": "model", "category": "model", "currentValue": "previous"}
+                ],
+            }
+        if method == "session/set_config_option":
+            assert (
+                params["value"]
+                == {"model": "gemini-test", "thinking": "high"}[params["configId"]]
+            )
+            return {
+                "configOptions": [
+                    {"id": "model", "category": "model", "currentValue": "gemini-test"},
+                    {
+                        "id": "thinking",
+                        "category": "thought_level",
+                        "currentValue": "high"
+                        if params["configId"] == "thinking"
+                        else "low",
+                        "options": [{"value": "low"}, {"value": "high"}],
+                    },
+                ]
             }
         if method == "session/prompt":
             assert params["prompt"][0]["text"] == "中文问题"
@@ -263,6 +317,7 @@ def test_acp_session_stream_permissions_and_replay(transport, resume_capability)
 
     process.on_request = request
     assert adapters.run_antigravity(turn) == "新回答"
+    assert reports == [("gemini-test", "high")]
     assert deltas == ["新回答"] and sessions == ["saved"]
     assert (
         process.calls[1][0]
@@ -276,6 +331,54 @@ def test_acp_session_stream_permissions_and_replay(transport, resume_capability)
         "selected",
     ]
     assert process.closed
+
+
+def test_catalog_defaults_and_model_specific_efforts():
+    process = Transcript()
+    process.on_request = lambda method, params: {
+        "model/list": {
+            "data": [
+                {"model": "listed", "isDefault": True},
+                {
+                    "model": "chosen",
+                    "supportedReasoningEfforts": [{"reasoningEffort": "high"}],
+                },
+            ]
+        },
+        "config/read": {
+            "config": {"model": "chosen", "model_reasoning_effort": "high"}
+        },
+    }[method]
+    catalog = adapters.codex_models(process, ".")
+    assert catalog["default_model"] == "chosen"
+    assert catalog["default_effort"] == "high"
+    assert catalog["models"][0]["efforts"] == []
+    assert catalog["models"][1]["efforts"] == ["high"]
+    acp = adapters.acp_models(
+        {
+            "configOptions": [
+                {
+                    "category": "model",
+                    "id": "engine",
+                    "options": [
+                        {
+                            "group": "Group",
+                            "options": [{"value": "demo", "name": "Demo"}],
+                        }
+                    ],
+                    "currentValue": "demo",
+                },
+                {
+                    "category": "mode",
+                    "id": "mode",
+                    "options": [{"value": "plan"}],
+                    "currentValue": "plan",
+                },
+            ]
+        }
+    )
+    assert acp["models"][0]["id"] == "demo" and not acp["efforts"]
+    assert acp["default_effort"] == ""
 
 
 def test_acp_cancellation_notifies_before_close(transport):

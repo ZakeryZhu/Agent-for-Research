@@ -28,9 +28,18 @@ Both directions are available:
    native `.exe`, without command-line arguments. On macOS GUI apps may not inherit
    your shell PATH; common user/Homebrew locations are also checked.
    Checking the connection does not send a model prompt.
-4. Leave the model blank to use the client's default, or select an available model.
-   Choose a default answer provider if desired. Then select the client in the chat
-   model menu and ask a question.
+4. Choose **Client default** or pick a model and reasoning effort in settings.
+   Save the settings to change your defaults. In the chat model menu you can
+   override them for the current conversation. Use **Save and check connection**
+   to refresh a client's options. A custom model ID can still be entered in
+   **Advanced settings**.
+
+The composer previews the next request. Each new reply and its details show
+the model and effort reported by the client for that turn, including a model
+reroute when reported. Older replies without this information remain unlabelled.
+Codex and Claude Code supply model-specific effort choices. Antigravity exposes
+the options supported by its ACP session. If its models incorporate thinking
+levels or it exposes no effort control, select the model directly.
 
 Zotero retains its displayed chat history and evidence links. Context management
 and compaction belong to the chosen client. A persistent mapping resumes the same

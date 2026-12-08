@@ -614,6 +614,11 @@ class ChatWorkspace:
             status=task["status"] if task else None,
             state_text=status_text(task) if task else None,
             model=task["model"] if task else None,
+            **(
+                {"client_run": json.loads(task["client_run_json"])}
+                if not user and task and task.get("client_run_json")
+                else {}
+            ),
             sequence=row["stream_seq"],
         )
 
@@ -715,6 +720,7 @@ class ChatWorkspace:
 
         context_usage = ContextUsage(task_id)
         sequence, event_id, previous, last_text = -1, 0, "", ""
+        previous_run = None
         while True:
             with self.store.connect() as conn:
                 conn.execute("BEGIN")
@@ -746,6 +752,9 @@ class ChatWorkspace:
                     + "\n\n"
                 )
 
+            if task.get("client_run_json") and task["client_run_json"] != previous_run:
+                previous_run = task["client_run_json"]
+                yield emit("client_run", client_run=json.loads(previous_run))
             for entry in entries:
                 event_id = entry["event_id"]
                 event = dict(entry) | {"details": json.loads(entry["details_json"])}
@@ -1012,6 +1021,11 @@ class ChatWorkspace:
             )
         return dict(
             model=task["model"],
+            **(
+                {"client_run": json.loads(task["client_run_json"])}
+                if task.get("client_run_json")
+                else {}
+            ),
             usage_source="client"
             if (task.get("route_reason") or "").startswith("client:")
             else "api",

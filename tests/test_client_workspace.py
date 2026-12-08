@@ -65,6 +65,7 @@ def test_no_api_key_stream_citation_history_and_resume(client_runtime, monkeypat
     def runner(turn):
         sessions.append(turn.session)
         turn.on_session("official-session")
+        turn.on_usage("resolved-model", "xhigh")
         if len(sessions) == 1:
             tid = turn.mcp["args"][turn.mcp["args"].index("--task") + 1]
             try:
@@ -83,6 +84,12 @@ def test_no_api_key_stream_citation_history_and_resume(client_runtime, monkeypat
     assert sessions == [None]
     assert rt.chat.conversation(cid)["messages"][-1]["text"].startswith("正文证据")
     detail = rt.chat.detail(cid, first)
+    assert detail["client_run"]["effort"] == "xhigh"
+    assert detail["model"] == "resolved-model"
+    assert (
+        rt.chat.conversation(cid)["messages"][-1]["client_run"] == detail["client_run"]
+    )
+    assert "client_run" not in rt.chat.conversation(cid)["messages"][0]
     assert detail["references"][0]["chunk_id"] == CHUNK
     assert detail["references"][0]["pages"] == [1]
     second = ask(rt, cid)
@@ -178,6 +185,34 @@ def test_sessions_are_persistent_and_scope_specific(tmp_path):
     assert sessions.get("chat", "codex", client_workspace.fingerprint(scope)) is None
     assert sessions.get("chat", "claude", key) is None
     assert sessions.get("different", "codex", key) is None
+
+
+def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
+    rt, _ = client_runtime
+    settings = client_settings.read(rt.directory)
+    settings["clients"]["codex"].update(model="configured", effort="medium")
+    client_settings.save(rt.directory, settings)
+    selections = []
+
+    def runner(turn):
+        selections.append((turn.model, turn.effort))
+        turn.on_session("official-session")
+        return "ok"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    for options in [
+        {},
+        {"model": "override", "reasoning_choice": "low"},
+        {"model": "", "reasoning_choice": "default"},
+    ]:
+        task = ask(rt, cid, **options)
+        assert finish(rt, task)["status"] == "completed"
+    assert selections == [("configured", "medium"), ("override", "low"), ("", "")]
+    assert client_settings.read(rt.directory)["clients"]["codex"]["effort"] == "medium"
+    with pytest.raises(ClientError):
+        ask(rt, cid, model="--unsafe")
+    assert not any(m.get("client_run") for m in rt.chat.conversation(cid)["messages"])
 
 
 def test_windows_background_backend_uses_stdio_python(tmp_path, monkeypatch):

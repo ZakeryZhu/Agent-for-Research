@@ -20,6 +20,15 @@ from .client_process import (
     client_environment,
 )
 from .tool_contracts import TOOLS
+from .client_models import (
+    acp_models,
+    acp_option,
+    acp_values,
+    claude_control,
+    claude_models,
+    clean,
+    codex_models,
+)
 
 
 @dataclass
@@ -34,6 +43,12 @@ class ClientTurn:
     on_delta: Callable[[str], None]
     on_session: Callable[[str], None]
     on_status: Callable[[str], None]
+    effort: str = ""
+    on_usage: Callable[[str, str], None] | None = None
+
+    def report(self, model, effort) -> None:
+        if self.on_usage and (clean(model) or clean(effort)):
+            self.on_usage(clean(model), clean(effort))
 
 
 def _toml(value) -> str:
@@ -124,7 +139,7 @@ def run_codex(turn: ClientTurn) -> str:
         codex_command(turn.executable, turn.mcp), turn.cwd, turn.cancelled
     ) as process:
         initialize_codex(process)
-        params = {
+        params: dict = {
             "cwd": str(turn.cwd),
             "approvalPolicy": "never",
             "sandbox": "read-only",
@@ -132,6 +147,8 @@ def run_codex(turn: ClientTurn) -> str:
         }
         if turn.model:
             params["model"] = turn.model
+        if turn.effort:
+            params["config"] = {"model_reasoning_effort": turn.effort}
         if turn.session:
             response = process.request(
                 "thread/resume", {**params, "threadId": turn.session}
@@ -140,6 +157,9 @@ def run_codex(turn: ClientTurn) -> str:
             response = process.request("thread/start", params)
         session = response["thread"]["id"]
         turn.on_session(session)
+        actual_model = response.get("model")
+        actual_effort = response.get("reasoningEffort")
+        turn.report(actual_model, actual_effort)
         inventory = process.request(
             "mcpServerStatus/list",
             {"threadId": session, "serverName": "agent_for_research"},
@@ -163,10 +183,19 @@ def run_codex(turn: ClientTurn) -> str:
         terminal: list[dict] = []
 
         def notice(message):
+            nonlocal actual_model, actual_effort
             method, values = message.get("method"), message.get("params", {})
             if values.get("threadId") not in (None, session):
                 return
-            if method == "item/agentMessage/delta":
+            if method == "thread/settings/updated":
+                settings = values.get("threadSettings", {})
+                actual_model = settings.get("model", actual_model)
+                actual_effort = settings.get("effort", actual_effort)
+                turn.report(actual_model, actual_effort)
+            elif method == "model/rerouted":
+                actual_model = values.get("toModel")
+                turn.report(actual_model, actual_effort)
+            elif method == "item/agentMessage/delta":
                 turn.on_delta(values.get("delta", ""))
             elif method == "item/completed":
                 item = values.get("item", {})
@@ -185,6 +214,7 @@ def run_codex(turn: ClientTurn) -> str:
             "turn/start",
             {
                 "threadId": session,
+                **({"effort": turn.effort} if turn.effort else {}),
                 "input": [{"type": "text", "text": turn.prompt, "text_elements": []}],
             },
         )
@@ -240,7 +270,13 @@ def run_claude(turn: ClientTurn) -> str:
     ]
     if turn.model:
         command.extend(["--model", turn.model])
+    if turn.effort:
+        command.extend(["--effort", turn.effort])
     with JsonProcess(command, turn.cwd, turn.cancelled) as process:
+        actual_model = actual_effort = ""
+        if turn.on_usage:
+            claude_control(process, "initialize")
+            claude_control(process, "get_settings")
         process.send(
             {
                 "type": "user",
@@ -255,10 +291,25 @@ def run_claude(turn: ClientTurn) -> str:
         while True:
             message = process.receive(deadline)
             kind = message.get("type")
-            if kind == "system" and message.get("subtype") == "init":
+            if kind == "control_response":
+                envelope = message.get("response", {})
+                if envelope.get("request_id") == "zra-get_settings":
+                    applied = (envelope.get("response") or {}).get("applied") or {}
+                    actual_model = actual_model or clean(applied.get("model"))
+                    actual_effort = clean(applied.get("effort"))
+                    turn.report(actual_model, actual_effort)
+            elif kind == "system" and message.get("subtype") == "init":
                 if message.get("mcp_server_errors"):
                     raise ClientError("Claude Code 未能加载科研工具，请检查连接。")
                 turn.on_session(message.get("session_id", session))
+                actual_model = clean(message.get("model")) or actual_model
+                actual_effort = clean(message.get("effort")) or actual_effort
+                turn.report(actual_model, actual_effort)
+            elif kind == "assistant" and not message.get("parent_tool_use_id"):
+                model = clean(message.get("message", {}).get("model"))
+                if model and not model.startswith("<"):
+                    actual_model = model
+                    turn.report(actual_model, actual_effort)
             elif kind == "stream_event":
                 delta = message.get("event", {}).get("delta", {})
                 if delta.get("type") == "text_delta":
@@ -315,32 +366,41 @@ def run_antigravity(turn: ClientTurn) -> str:
             response = process.request("session/new", params)
             session = response["sessionId"]
         turn.on_session(session)
-        if turn.model:
-            option = next(
-                (
-                    v
-                    for v in response.get("configOptions", [])
-                    if v.get("category") == "model" or v.get("id") == "model"
-                ),
-                None,
+
+        def configure(option, value):
+            allowed = acp_values(option)
+            if not option or (allowed and value not in {v["value"] for v in allowed}):
+                raise ClientError("此客户端未提供该选项，请刷新模型列表后重试。")
+            changed = process.request(
+                "session/set_config_option",
+                {"sessionId": session, "configId": option["id"], "value": value},
             )
+            if "configOptions" in changed:
+                response["configOptions"] = changed["configOptions"]
+            else:
+                option.pop("currentValue", None)
+
+        if turn.model:
+            option = acp_option(response, "model")
             if option:
-                process.request(
-                    "session/set_config_option",
-                    {
-                        "sessionId": session,
-                        "configId": option["id"],
-                        "value": turn.model,
-                    },
-                )
+                configure(option, turn.model)
             elif response.get("models"):
                 process.request(
                     "session/set_model", {"sessionId": session, "modelId": turn.model}
                 )
+                response["models"]["currentModelId"] = turn.model
             else:
                 raise ClientError(
                     "此 Antigravity 版本未提供模型选择接口，请留空以使用客户端默认模型。"
                 )
+        if turn.effort:
+            configure(acp_option(response, "effort"), turn.effort)
+
+        def report_config():
+            current = acp_models(response)
+            turn.report(current["default_model"], current["default_effort"])
+
+        report_config()
         modes = response.get("modes", {}).get("availableModes", [])
         if any(mode.get("id") == "plan" for mode in modes):
             process.request(
@@ -356,7 +416,10 @@ def run_antigravity(turn: ClientTurn) -> str:
             ):
                 return
             update = values.get("update", {})
-            if update.get("sessionUpdate") == "agent_message_chunk":
+            if update.get("sessionUpdate") == "config_option_update":
+                response["configOptions"] = update.get("configOptions", [])
+                report_config()
+            elif update.get("sessionUpdate") == "agent_message_chunk":
                 content = update.get("content", {})
                 if content.get("type") == "text":
                     text = content.get("text", "")
@@ -433,14 +496,10 @@ def probe(kind: str, executable: str, cwd: Path) -> dict:
     if kind == "codex":
         with JsonProcess(codex_command(executable), cwd, cancelled) as process:
             account = initialize_codex(process)
-            models = process.request("model/list", {}).get("data", [])
             return {
                 "ready": True,
                 "authentication": account.get("type"),
-                "models": [
-                    {"id": m["model"], "name": m.get("displayName", m["model"])}
-                    for m in models
-                ],
+                **codex_models(process, cwd),
             }
     if kind == "claude":
         result = subprocess.run(
@@ -458,13 +517,21 @@ def probe(kind: str, executable: str, cwd: Path) -> dict:
                 "无法读取 Claude Code 登录状态，请升级客户端后重试。"
             ) from None
         if result.returncode or not status.get("loggedIn"):
-            raise ClientError("Claude Code 尚未登录，请点击“登录 Claude Code”。")
-        return {"ready": True, "authentication": status.get("authMethod"), "models": []}
+            return {
+                "ready": False,
+                "message": "Claude Code 尚未登录，请点击“登录 Claude Code”。",
+                **claude_models(executable, cwd),
+            }
+        return {
+            "ready": True,
+            "authentication": status.get("authMethod"),
+            **claude_models(executable, cwd),
+        }
     with JsonProcess([executable, "acp"], cwd, cancelled) as process:
         initialize_acp(process)
         session = process.request("session/new", {"cwd": str(cwd), "mcpServers": []})
         return {
             "ready": True,
             "authentication": "client",
-            "models": session.get("models", {}).get("availableModels", []),
+            **acp_models(session),
         }
