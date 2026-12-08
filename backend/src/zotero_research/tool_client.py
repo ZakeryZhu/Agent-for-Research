@@ -1,6 +1,7 @@
 """Authenticated loopback access shared by the CLI and external MCP bridge."""
 
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -15,9 +16,17 @@ class BackendUnavailable(ValueError):
 
 
 class ToolClient:
-    def __init__(self, namespace: str | None = None, root: Path | None = None):
+    def __init__(
+        self,
+        namespace: str | None = None,
+        root: Path | None = None,
+        task_id: str | None = None,
+    ):
         self.root = root if root is not None else home()
         self.namespace = validate_namespace(namespace) if namespace else None
+        if task_id and not re.fullmatch(r"research_[0-9a-f]{16}", task_id):
+            raise ValueError("invalid_client_task")
+        self.task_id = task_id
 
     def profiles(self) -> list[str]:
         result = []
@@ -131,4 +140,5 @@ class ToolClient:
     async def call(self, name: str, arguments: dict) -> dict:
         value = validate_arguments(name, arguments)
         namespace = self.selected_profile()
-        return await self._request(f"/v1/{namespace}/tools/{name}", value)
+        query = "?task_id=" + self.task_id if self.task_id else ""
+        return await self._request(f"/v1/{namespace}/tools/{name}" + query, value)

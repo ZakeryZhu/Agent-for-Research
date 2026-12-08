@@ -1,0 +1,242 @@
+"""External clients use normal Zotero tasks without needing an API key."""
+
+import json
+from pathlib import Path
+import sys
+import threading
+import time
+import uuid
+from types import SimpleNamespace
+
+from fastapi.testclient import TestClient
+import pytest
+
+from test_research_tools import literature as literature
+from zotero_research import client_settings, client_workspace
+from zotero_research.api import TaskInput, create_app
+from zotero_research.client_process import ClientCancelled, ClientError
+from zotero_research.research_tools import ResearchTools
+
+CHUNK = "doc_0123456789abcdef_chunk_0000"
+
+
+@pytest.fixture
+def client_runtime(literature, monkeypatch):
+    rt, record, rows = literature
+    with rt.base_rag().metadata.connect() as db:
+        db.execute(
+            "UPDATE chunks SET chunk_id=? WHERE chunk_id='mcp_chunk_0'", (CHUNK,)
+        )
+    monkeypatch.setattr(client_workspace, "executable", lambda *args: sys.executable)
+    yield rt, record
+
+
+def ask(rt, cid, **kwargs):
+    return rt.chat.start(
+        cid,
+        TaskInput(
+            question="中文问题",
+            agent_backend="codex",
+            request_id=str(uuid.uuid4()),
+            scope={"mode": "all"},
+            **kwargs,
+        ),
+    )["task_id"]
+
+
+def finish(rt, tid):
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        task = rt.store.get_task(tid)
+        with rt.chat.lock:
+            running = tid in rt.chat.jobs
+        if not running:
+            return task
+        time.sleep(0.01)
+    pytest.fail("Client task did not terminate")
+
+
+def test_no_api_key_stream_citation_history_and_resume(client_runtime, monkeypatch):
+    rt, _ = client_runtime
+    sessions, failures = [], []
+
+    def runner(turn):
+        sessions.append(turn.session)
+        turn.on_session("official-session")
+        if len(sessions) == 1:
+            tid = turn.mcp["args"][turn.mcp["args"].index("--task") + 1]
+            try:
+                text = ResearchTools(rt, tid).call("chunk_read", {"chunk_id": CHUNK})
+            except Exception as exc:
+                failures.append(repr(exc))
+                raise
+            assert text["pages"] == [1]
+        turn.on_delta("已收到一部分")
+        return "正文证据 [" + CHUNK + "]。"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    first = ask(rt, cid)
+    assert finish(rt, first)["status"] == "completed", failures
+    assert sessions == [None]
+    assert rt.chat.conversation(cid)["messages"][-1]["text"].startswith("正文证据")
+    detail = rt.chat.detail(cid, first)
+    assert detail["references"][0]["chunk_id"] == CHUNK
+    assert detail["references"][0]["pages"] == [1]
+    second = ask(rt, cid)
+    assert finish(rt, second)["status"] == "completed"
+    assert sessions == [None, "official-session"]
+    assert not rt.store.read_ids(second)  # Historical evidence isn't a new read.
+    assert rt.chat.detail(cid, second)["references"][0]["chunk_id"] == CHUNK
+    assert (
+        client_workspace.Sessions(rt.directory).get(cid, "claude", "anything") is None
+    )
+
+
+def test_cancel_revokes_scoped_tools_and_preserves_partial(client_runtime, monkeypatch):
+    rt, _ = client_runtime
+    entered = threading.Event()
+
+    def runner(turn):
+        turn.on_session("cancellable")
+        turn.on_delta("未完成的部分")
+        entered.set()
+        assert turn.cancelled.wait(5)
+        raise ClientCancelled()
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    tid = ask(rt, cid)
+    assert entered.wait(5)
+    assert rt.chat.stop(cid, tid)["requested"]
+    task = finish(rt, tid)
+    assert task["end_reason"] == "cancelled" and task["result"] == "未完成的部分"
+    with pytest.raises(ValueError, match="not_active"):
+        ResearchTools(rt, tid).call("library_list", {})
+
+
+def test_client_failure_is_visible_without_secret_diagnostic(
+    client_runtime, monkeypatch
+):
+    rt, _ = client_runtime
+
+    def runner(turn):
+        raise RuntimeError("PRIVATE TOKEN")
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    tid = ask(rt, cid)
+    assert finish(rt, tid)["end_reason"] == "client_failed"
+    assert "PRIVATE TOKEN" not in json.dumps(rt.chat.detail(cid, tid))
+
+
+def test_task_bound_tools_freeze_selection_and_recheck_revocation(
+    client_runtime, monkeypatch
+):
+    rt, record = client_runtime
+    entered, release = threading.Event(), threading.Event()
+
+    def runner(turn):
+        turn.on_session("bounded")
+        entered.set()
+        assert release.wait(5)
+        return "done"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    tid = ask(rt, cid)
+    assert entered.wait(5)
+    try:
+        tools = ResearchTools(rt, tid)
+        assert tools.call("library_status", {})["coverage"]["total"] == 1
+        other = record | {"attachment_key": "ADDED001"}
+        rt.registry.reconcile([record, other])
+        coverage = tools.call("library_status", {})["coverage"]
+        assert coverage["total"] == 1 and coverage["text_pending"] == 0
+        assert tools.call("library_list", {})["total"] == 1
+        rt.registry.reconcile([other])
+        assert tools.call("library_list", {})["total"] == 0
+        with pytest.raises(ValueError, match="not_authorized"):
+            tools.call("chunk_read", {"chunk_id": CHUNK})
+    finally:
+        release.set()
+        finish(rt, tid)
+
+
+def test_sessions_are_persistent_and_scope_specific(tmp_path):
+    scope = {
+        "selection": {"mode": "all"},
+        "attachments": [{"source_id": "a", "sha256": "1"}],
+    }
+    key = client_workspace.fingerprint(scope)
+    sessions = client_workspace.Sessions(tmp_path)
+    sessions.save("chat", "codex", key, "s1")
+    assert client_workspace.Sessions(tmp_path).get("chat", "codex", key) == "s1"
+    scope["attachments"][0]["sha256"] = "2"
+    assert sessions.get("chat", "codex", client_workspace.fingerprint(scope)) is None
+    assert sessions.get("chat", "claude", key) is None
+    assert sessions.get("different", "codex", key) is None
+
+
+def test_windows_background_backend_uses_stdio_python(tmp_path, monkeypatch):
+    python = tmp_path / "python.exe"
+    python.write_text("fixture")
+    monkeypatch.setattr(
+        client_workspace.sys, "executable", str(tmp_path / "pythonw.exe")
+    )
+    runtime = SimpleNamespace(
+        directory=tmp_path / "profiles/test-profile", namespace="test-profile"
+    )
+    config = client_workspace.mcp_config(runtime, "research_0123456789abcdef")
+    assert config["command"] == str(python)
+    assert config["args"][-4:] == [
+        "--task",
+        "research_0123456789abcdef",
+        "mcp",
+        "serve",
+    ]
+
+
+@pytest.mark.parametrize(
+    "platform,kind,relative",
+    [
+        ("darwin", "codex", ".local/bin/codex"),
+        ("darwin", "claude", ".local/bin/claude"),
+        ("darwin", "antigravity", ".local/bin/agy"),
+        ("win32", "antigravity", "local/agy/bin/agy.exe"),
+    ],
+)
+def test_discovery_works_without_gui_shell_path(
+    tmp_path, monkeypatch, platform, kind, relative
+):
+    binary = tmp_path / relative
+    binary.parent.mkdir(parents=True)
+    binary.write_text("stub")
+    binary.chmod(0o700)
+    monkeypatch.setattr(client_settings.sys, "platform", platform)
+    monkeypatch.setattr(Path, "home", lambda: tmp_path)
+    monkeypatch.setattr(client_settings.shutil, "which", lambda command: None)
+    monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
+    assert client_settings.executable(kind) == str(binary.resolve())
+
+
+def test_settings_validation_and_authenticated_routes(client_runtime):
+    rt, _ = client_runtime
+    settings = client_settings.read(rt.directory)
+    settings["default"] = "codex"
+    assert client_settings.save(rt.directory, settings)["default"] == "codex"
+    settings["clients"]["codex"]["executable"] = "codex --unsafe-flag"
+    with pytest.raises(ClientError):
+        client_settings.save(rt.directory, settings)
+    with TestClient(
+        create_app("local-test-token", runtime_factory=lambda directory, ns: rt)
+    ) as client:
+        path = "/v1/" + rt.namespace + "/settings/clients"
+        assert client.put(path, json={}).status_code == 401
+        response = client.put(
+            path,
+            headers={"Authorization": "Bearer local-test-token"},
+            json=client_settings.read(rt.directory),
+        )
+        assert response.status_code == 200
+        assert set(response.json()["clients"]) == {"codex", "claude", "antigravity"}

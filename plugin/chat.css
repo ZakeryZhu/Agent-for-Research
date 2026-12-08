@@ -697,9 +697,38 @@
   min-height: 27px;
 }
 .zra .zra-latest {
-  right: 16px;
+  left: 50%;
+  transform: translateX(-50%);
   bottom: 8px;
-  border-radius: 20px;
+  width: 32px;
+  height: 32px;
+  min-height: 32px;
+  padding: 0;
+  border-radius: 50%;
+  justify-content: center;
+  box-shadow: 0 2px 8px #2437461a;
+}
+.zra-client-card {
+  display: grid;
+  gap: 10px;
+  margin: 12px 0;
+  padding: 12px;
+  border: 1px solid #cbd2d9;
+  border-radius: 8px;
+}
+.zra-client-card label {
+  display: grid;
+  gap: 5px;
+}
+.zra-client-card input[type='text'] {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+}
+.zra-client-card .zra-client-enabled {
+  display: flex;
+  align-items: center;
+  gap: 8px;
 }
 .zra-latest svg,
 .zra-selection-action svg {

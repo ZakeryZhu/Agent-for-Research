@@ -424,6 +424,9 @@ class Settings:
             None,
         )
         data["configured"] = data["default_model_choice"] is not None
+        from .client_settings import public as client_preferences
+
+        data["external_clients"] = client_preferences(self.directory)
         data["tinyfish"] = self.tinyfish_status()
         data["mineru"] = self.mineru_status()
         from thesis_research.review_skill import SKILL_PATH

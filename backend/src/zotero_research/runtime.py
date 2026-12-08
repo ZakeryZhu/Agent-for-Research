@@ -289,6 +289,11 @@ class HistoryFacade:
         self.runtime, self.store = runtime, runtime.store
 
     def get_task(self, task_id):
+        task = self.store.get_task(task_id)
+        if task and (task.get("route_reason") or "").startswith("client:"):
+            from .client_workspace import task_detail
+
+            return task_detail(self.runtime, task)
         scope = self.runtime.registry.task_scope(task_id) or {
             "sources": [],
             "coverage": {},
@@ -365,6 +370,10 @@ class PluginWorkspace(ChatWorkspace):
                 "created": False,
                 "scope": saved.get("coverage", {}),
             }
+        if getattr(request, "agent_backend", "api") != "api":
+            from .client_workspace import start
+
+            return start(self, conversation, request)
         roles = self.runtime.settings.snapshot(
             model_choice=getattr(request, "model_choice", None),
             model=request.model,

@@ -58,6 +58,10 @@ The external MCP transport, tool client and schemas cannot import the backend
 bootstrap, document stores or research agent packages. The backend owns the
 authorized data; the CLI and MCP server share its authenticated tool API.
 See [MCP and CLI](MCP_AND_CLI.md) for client setup, scope and billing boundaries.
+Reverse client adapters are in `client_adapters.py`, with a bounded subprocess
+transport and per-profile session mapping. Protocol tests use offline transcripts;
+transport tests launch only owned fixture processes. Real signed-in client tests
+are manual acceptance checks and must never run in credential-free CI.
 
 `architecture-js.json` describes the actual Zotero, browser and web-chat hosts.
 `scripts/quality/js_graph.mjs` parses standard imports, `importScripts`, Zotero's

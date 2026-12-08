@@ -104,11 +104,13 @@ import cryptography,cffi,pypdf,chromadb,pypdfium2,keyring
 from zotero_research import VERSION
 from zotero_research.mcp_server import create_server
 from zotero_research.tool_client import ToolClient
+from zotero_research.client_adapters import RUNNERS
 from importlib.metadata import version
 from pathlib import Path
 from pypdf import PdfWriter,PdfReader
 assert version('mcp') == version('mcp-types') == '2.3.0'
 create_server(ToolClient(root=Path(sys.argv[1])))
+assert set(RUNNERS) == {'codex', 'claude', 'antigravity'}
 w=PdfWriter();w.add_blank_page(120,180);w.encrypt('',algorithm='AES-256')
 b=io.BytesIO();w.write(b);r=PdfReader(b);out=PdfWriter();out.add_page(r.pages[0]);out.write(io.BytesIO())
 assert VERSION==sys.argv[2]
@@ -356,6 +358,9 @@ raise SystemExit(pytest.main(sys.argv[5:]))
         "tests/test_update_manifest.py",
         "tests/test_mcp_cli.py",
         "tests/test_research_tools.py",
+        "tests/test_client_process.py",
+        "tests/test_client_adapters.py",
+        "tests/test_client_workspace.py",
     ]
     subprocess.run(
         [

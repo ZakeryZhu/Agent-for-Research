@@ -615,7 +615,6 @@ var ZRAChatView = (() => {
         'zra-latest',
         'latest'
       );
-      this.latest.append(this.el('span', zraT('回到最新')));
       this.latest.hidden = true;
       this.quoteAction = this.button(
         zraT('引用提问'),
@@ -1431,7 +1430,9 @@ var ZRAChatView = (() => {
             this.el('span', this.app.chatModelName(choice)),
             this.el(
               'small',
-              (connection?.name || choice.connection) +
+              (choice.backend
+                ? zraT('本机客户端')
+                : connection?.name || choice.connection) +
                 (choice.name !== choice.model ? ' · ' + choice.model : '')
             )
           );
@@ -1670,15 +1671,19 @@ var ZRAChatView = (() => {
         (preparing && submission.cancelled);
       const canStop = active || preparing;
       this.onlineLabel.hidden = !this.app.settings;
+      const clientMode = !!this.app.selectedModelChoice()?.backend;
       this.onlineSearch.disabled =
-        !this.app.onlineReady() || active || !!this.app.submitting;
-      this.onlineSearch.checked = !!this.app.getPref(
-        'onlineSearchEnabled',
-        false
-      );
-      this.onlineLabel.title = this.app.onlineReady()
-        ? zraT('开启后可在问题中指定网站，自动使用已连接网页；再次点击关闭')
-        : zraT('在设置中连接网站或配置公网检索');
+        clientMode ||
+        !this.app.onlineReady() ||
+        active ||
+        !!this.app.submitting;
+      this.onlineSearch.checked =
+        !clientMode && !!this.app.getPref('onlineSearchEnabled', false);
+      this.onlineLabel.title = clientMode
+        ? zraT('客户端模式使用已同步的本地文献')
+        : this.app.onlineReady()
+          ? zraT('开启后可在问题中指定网站，自动使用已连接网页；再次点击关闭')
+          : zraT('在设置中连接网站或配置公网检索');
       if (this.sending !== canStop) {
         this.sending = canStop;
         this.send.replaceChildren(icon(this.doc, canStop ? 'stop' : 'send'));
@@ -2442,9 +2447,11 @@ var ZRAChatView = (() => {
         ],
         [
           zraT('输入 / 输出 Token'),
-          d.input_tokens != null
-            ? `${d.input_tokens} / ${d.output_tokens ?? zraT('未知')}`
-            : null
+          d.usage_source === 'client'
+            ? zraT('用量以客户端统计为准')
+            : d.input_tokens != null
+              ? `${d.input_tokens} / ${d.output_tokens ?? zraT('未知')}`
+              : null
         ]
       ]) {
         if (v == null) continue;

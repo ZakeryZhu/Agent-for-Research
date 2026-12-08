@@ -16,6 +16,8 @@ def connection_config(client: ToolClient, target: str) -> str:
     namespace = client.selected_profile()
     command = str(Path(sys.executable).resolve())
     args = ["-m", "zotero_research.cli", "--profile", namespace, "mcp", "serve"]
+    if client.task_id:
+        args[4:4] = ["--task", client.task_id]
     environment = {"ZRA_HOME": str(client.root.resolve()), "PYTHONUTF8": "1"}
     if target == "codex":
         return "\n".join(
@@ -55,6 +57,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument(
         "--profile", help="Zotero profile ID; required when more than one exists"
     )
+    parser.add_argument("--task", help="Restrict tool access to an active Zotero task")
     parser.add_argument(
         "--json",
         action="store_true",
@@ -156,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
         os.environ["ZRA_HOME"] = str(args.home.expanduser().resolve())
     try:
         if args.command in {"rag", "research", "chunk"}:
-            if args.profile or args.home:
+            if args.profile or args.home or args.task:
                 raise ValueError(
                     "standalone_commands_use_their_own_configuration: --profile and --home apply to Zotero library commands"
                 )
@@ -166,7 +169,7 @@ def main(argv: list[str] | None = None) -> int:
 
             launch()
             return 0
-        client = ToolClient(args.profile)
+        client = ToolClient(args.profile, task_id=args.task)
         if args.command == "mcp":
             if args.operation == "config":
                 print(connection_config(client, args.client))

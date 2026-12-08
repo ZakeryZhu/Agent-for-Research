@@ -1,8 +1,10 @@
 """Expose existing authorized, published literature without starting an agent."""
 
 from typing import TYPE_CHECKING
+import re
 
 from .channels import catalogue_id
+from .client_history import record
 from .scopes import ScopedRAG
 from .tool_contracts import validate_arguments
 
@@ -44,19 +46,60 @@ def evidence(row: dict, offset: int = 0, max_chars: int = 6000) -> dict:
 
 
 class ResearchTools:
-    def __init__(self, runtime: "ProfileRuntime"):
+    def __init__(self, runtime: "ProfileRuntime", task_id: str | None = None):
         self.runtime = runtime
+        self.task_id = task_id
 
     def call(self, name: str, arguments: dict) -> dict:
+        value = self._call(name, arguments)
+        if self.task_id:
+            chunks = (
+                [value]
+                if "chunk_id" in value
+                else value.get("chunks", value.get("fulltext_hits", []))
+            )
+            for chunk in chunks:
+                if chunk.get("text"):
+                    record(self.runtime.store, self.task_id, chunk)
+            self.runtime.store.record_event(
+                self.task_id,
+                "客户端",
+                "客户端工具",
+                {"tool": name, "chunks": len(chunks)},
+            )
+        return value
+
+    def _call(self, name: str, arguments: dict) -> dict:
         args = validate_arguments(name, arguments)
         rt = self.runtime
         # Refresh authorization and publication state for every invocation.
-        snapshot = rt.registry.snapshot({"mode": "all"})
+        scope = None
+        if self.task_id:
+            if not re.fullmatch(r"research_[0-9a-f]{16}", self.task_id):
+                raise ValueError("invalid_client_task")
+            task = rt.store.get_task(self.task_id)
+            scope = rt.registry.task_scope(self.task_id)
+            with rt.chat.lock:
+                turn = rt.chat.jobs.get(self.task_id)
+            if (
+                not task
+                or task["status"] != "running"
+                or not scope
+                or not turn
+                or turn.cancelled.is_set()
+            ):
+                raise ValueError("client_task_not_active")
+        snapshot = rt.registry.snapshot(
+            scope["selection"] if scope else {"mode": "all"}
+        )
         rows = [
             row
             for row in snapshot["attachments"]
             if rt.registry.visible(row, snapshot["selection"])
         ]
+        if scope:
+            allowed = {(r["source_id"], r["sha256"]) for r in scope["attachments"]}
+            rows = [r for r in rows if (r["source_id"], r["sha256"]) in allowed]
         document_id = args.get("document_id")
         if document_id:
             rows = [row for row in rows if catalogue_id(row) == document_id]
@@ -67,7 +110,45 @@ class ResearchTools:
         snapshot["sources"] = [
             r for r in snapshot["sources"] if r["source_id"] in source_ids
         ]
+        if self.task_id:
+            rt.registry.extend_scope(self.task_id, snapshot)
         coverage = snapshot["coverage"]
+        if scope:
+            coverage = {
+                "paused": coverage["paused"],
+                "queues": coverage["queues"],
+                "total": len(rows),
+                **{
+                    key: sum(bool(r.get(key)) for r in rows)
+                    for key in (
+                        "metadata_ready",
+                        "text_ready",
+                        "lexical_ready",
+                        "vector_ready",
+                    )
+                },
+                "pending": sum(
+                    r["status"]
+                    in {
+                        "queued",
+                        "indexing",
+                        "lexing",
+                        "parsed",
+                        "lexical_ready",
+                        "vectorizing",
+                        "waiting_config",
+                    }
+                    for r in rows
+                ),
+                "failed": sum(r["status"].endswith("failed") for r in rows),
+                "unavailable": sum(r["status"] == "unavailable" for r in rows),
+            }
+            coverage.update(
+                ready=coverage["vector_ready"],
+                text_pending=len(rows) - coverage["text_ready"],
+                vector_pending=len(rows) - coverage["vector_ready"],
+            )
+            snapshot["coverage"] = coverage
         if name == "library_status":
             return {"coverage": coverage, "model_calls": False, "read_only": True}
         if name == "library_list":

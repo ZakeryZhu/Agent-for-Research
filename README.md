@@ -51,11 +51,14 @@ The reader supports native search forms, JavaScript forms and labelled search co
 
 ## Troubleshooting and development
 
-The current source also provides an external-client MCP bridge and a unified
-`agent-for-research` CLI. Codex, Claude Code and Antigravity can use local
-literature search, cached text and citation metadata through the same read-only
-tools. This requires the updated backend and is not included in the 0.3.60
-download above. See [MCP and CLI setup](docs/MCP_AND_CLI.md).
+The current source supports selecting **Codex, Claude Code or Antigravity inside
+Zotero chat**, as well as connecting those clients directly to its read-only MCP
+literature tools. Configure **External clients** in plugin settings, check the
+connection, then select the client in the chat model menu. The official local
+client handles sign-in, model usage and conversation context. A unified
+`agent-for-research` CLI exposes the same literature tools. Both the plugin and
+backend need this update; it is not included in the 0.3.60 download above.
+See [client, MCP and CLI setup](docs/MCP_AND_CLI.md).
 
 If the first download fails, check access to GitHub Releases and available disk space, then use **Retry connection**. Settings shows the runtime and data locations for the current computer. Asking another question can incur provider charges. Cache figures in the research log use the provider's reported input-token usage.
 

@@ -5,10 +5,60 @@ and indexed by Agent for Research. Codex, Claude Code and Antigravity can start
 the same local MCP server. The external agent manages the conversation, model
 context and answer generation. Agent for Research supplies the literature tools.
 
-This is the **external client → research tools** direction. It does not start
-Codex, Claude Code or Antigravity from the Zotero chat window. That direction
-requires a separate runtime adapter and session mapping. Existing Zotero chat
-history is not automatically copied into an external client's conversation.
+Both directions are available:
+
+- **External client → research tools:** configure the MCP server in your client.
+- **Zotero chat → official client → research tools:** choose the client in the
+  Zotero chat model menu. The plugin starts its official local interface, streams
+  the answer and supplies a task-scoped MCP server.
+
+## Ask a client from Zotero
+
+1. Install and sign in to the official [Codex CLI](https://developers.openai.com/codex/cli/),
+   [Claude Code](https://code.claude.com/docs/en/setup), or
+   [Antigravity CLI](https://antigravity.google/docs/cli/). The CLI must be available
+   on the same computer as the Zotero backend. A desktop app without its callable
+   CLI is insufficient.
+2. Open plugin **Settings → External clients**. Leave the executable path blank
+   for automatic detection, or enter its absolute path. On Windows select the
+   native `.exe`, without command-line arguments. On macOS GUI apps may not inherit
+   your shell PATH; common user/Homebrew locations are also checked.
+3. Click **Save and check connection**. A detected executable alone does not mean
+   the client is signed in. This check does not send a model prompt.
+4. Leave the model blank to use the client's default, or select an available model.
+   Choose a default answer provider if desired. Then select the client in the chat
+   model menu and ask a question.
+
+Zotero retains its displayed chat history and evidence links. Context management
+and compaction belong to the chosen client. A persistent mapping resumes the same
+client session for the same Zotero conversation and literature scope. Switching
+clients or changing the selected sources/versions starts a separate context;
+existing API chats are not silently copied into it. Stopping a turn interrupts
+the owned client process and revokes that task's research-tool access.
+
+The adapters use Codex `app-server --stdio`, Claude Code's `--print` streaming
+interface, and Antigravity `agy acp`. They do not read, copy or proxy subscription
+credentials, and do not pass backend API-key environment variables to the clients.
+The client's actual account, model availability, terms and usage limits apply;
+choosing a client does not guarantee free or unlimited usage. Separately enabled
+indexing/OCR/embedding still follows the backend's settings.
+
+Client mode currently uses synchronized local literature. The plugin's browser
+online-search workflow remains available in API mode. The supplied MCP tools
+cannot execute commands or modify files. Codex and Claude adapters disable their
+built-in command tools for these sessions; Antigravity runs with the official
+client's permission policies and the adapter rejects non-literature approval
+requests. This is not a general-purpose security sandbox for a third-party client.
+
+Each reverse-mode tool call rechecks the live authorization and the task's original
+source versions. Newly added documents are not silently added to an ongoing task.
+Read receipts preserve the delivered character spans for citation previews. A
+resumed session can retain previously audited citations, subject to a fresh
+scope/version/hash check; it does not count those sources as freshly read.
+
+Windows and macOS share these adapters and have CI coverage. The packaged backend
+currently targets Windows x64 and Apple Silicon with macOS 15+. Source installation
+and a compatible Python 3.12 environment are separate from packaged platform support.
 
 ## Install and prepare
 
@@ -143,6 +193,14 @@ credits. The release builder installs the pinned SDK and its missing dependencie
 into both native runtimes, checks server imports, and runs the same MCP/CLI tests
 with the packaged Python interpreter before accepting an archive.
 
-Native-client acceptance remains a separate check: connect each client,
-list tools, search a fixture document and read a returned page before claiming
-that a particular installed client version has been tested end to end.
+Offline tests also exercise the real subprocess transport, Unicode, deadlines,
+process-tree cancellation, Codex/Claude/ACP protocol transcripts, resumed-session
+mapping, settings validation, task-scoped access and citation history. They run on
+Windows, Linux and macOS without model credentials.
+
+Native-client acceptance remains a separate check. Codex CLI
+`0.171.0-alpha.13.2` was checked on Windows with a real signed-in account: a model
+read a synthetic chunk through MCP, returned a verified page citation, and recalled
+the prior turn after its session resumed. Claude Code `2.1.332` and Antigravity
+`1.5.26` were installed and their command interfaces checked; live answer validation
+requires the user's sign-in. Native macOS client/UI acceptance remains to be run.
