@@ -1,9 +1,52 @@
 import hashlib
 import json
+import re
+import subprocess
 import zipfile
 
 import pytest
 from test_release_packaging import module, SCRIPTS
+
+
+@pytest.mark.parametrize("builder", ["assemble_release", "rebuild_release_runtime"])
+@pytest.mark.parametrize("multiline", [True, False])
+def test_runtime_pins_survive_formatted_installer(
+    tmp_path, monkeypatch, builder, multiline
+):
+    monkeypatch.syspath_prepend(str(SCRIPTS))
+    template = (SCRIPTS.parent / "plugin/runtime-installer.js").read_text("utf8")
+    if not multiline:
+        template = re.sub(r"(sha256|launcherHash|manifestHash):\s+", r"\1: ", template)
+    path = tmp_path / "plugin/runtime-installer.js"
+    path.parent.mkdir()
+    path.write_text(template, encoding="utf8")
+    pins = {
+        host: dict(
+            asset=f"fixture-{host}.zip",
+            size=123,
+            sha256="a" * 64,
+            payload=f"fixture-{host}",
+            launcherHash="b" * 64,
+            manifestHash="c" * 64,
+        )
+        for host in ("win", "mac")
+    }
+    script = module(builder)
+    if builder == "assemble_release":
+        script.apply_pins(path, "0.3.61", pins)
+    else:
+        monkeypatch.setattr(script, "ROOT", tmp_path)
+        for host, pin in pins.items():
+            script.update_pin(host, pin)
+    # Evaluate the real installer object to check both syntax and every pin value.
+    code = "const fs=require('node:fs'),vm=require('node:vm');console.log(vm.runInNewContext(fs.readFileSync(process.argv[1],'utf8')+';JSON.stringify(ZRARuntime.packages)'));"
+    installed = json.loads(
+        subprocess.check_output(
+            ["node", "-e", code, str(path)], text=True, encoding="utf8"
+        )
+    )
+    for host, pin in pins.items():
+        assert {key: installed[host][key] for key in pin} == pin
 
 
 @pytest.fixture

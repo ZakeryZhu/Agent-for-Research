@@ -12,7 +12,6 @@ import os
 from pathlib import Path
 import platform
 import plistlib
-import re
 import shutil
 import subprocess
 import sys
@@ -81,18 +80,11 @@ def copy_tree(source, target):
 
 
 def update_pin(which, pin):
+    from assemble_release import replace_platform_pin
+
     path = ROOT / "plugin/runtime-installer.js"
     text = path.read_text("utf8")
-    match = re.search(r"    " + which + r": \{(.*?)\n    \}", text, re.S)
-    block = match[0]
-    for name in ("asset", "sha256", "payload", "launcherHash", "manifestHash"):
-        block = re.sub(
-            r"\b" + name + r": '[^']+'", name + ": '" + pin[name] + "'", block
-        )
-    block = re.sub(r"\bsize: \d+", "size: " + str(pin["size"]), block)
-    path.write_text(
-        text[: match.start()] + block + text[match.end() :], encoding="utf8"
-    )
+    path.write_text(replace_platform_pin(text, which, pin), encoding="utf8")
 
 
 def check_runtime(python, resources):

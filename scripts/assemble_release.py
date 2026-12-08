@@ -128,25 +128,44 @@ def verified_pins(out, version, commit):
     return pins
 
 
+def replace_platform_pin(source, platform, pin):
+    match = re.search(
+        r"    " + re.escape(platform) + r": \{(.*?)\n    \}", source, re.S
+    )
+    if not match:
+        raise ValueError("Installer platform block missing")
+    block = match[0]
+    for key in ("asset", "sha256", "payload", "launcherHash", "manifestHash"):
+        if not isinstance(pin[key], str) or not re.fullmatch(
+            r"[A-Za-z0-9 ._-]+", pin[key]
+        ):
+            raise ValueError("Invalid runtime pin")
+        # Preserve the formatter's spaces/newlines between a key and its value.
+        block, count = re.subn(
+            r"(\b" + key + r"\s*:\s*)'[^']+'",
+            lambda found: found[1] + "'" + pin[key] + "'",
+            block,
+        )
+        if count != 1:
+            raise ValueError("Installer pin field missing or duplicated")
+    if (
+        not isinstance(pin["size"], int)
+        or isinstance(pin["size"], bool)
+        or pin["size"] <= 0
+    ):
+        raise ValueError("Invalid runtime size")
+    block, count = re.subn(
+        r"(\bsize\s*:\s*)\d+", lambda found: found[1] + str(pin["size"]), block
+    )
+    if count != 1:
+        raise ValueError("Installer size missing or duplicated")
+    return source[: match.start()] + block + source[match.end() :]
+
+
 def apply_pins(path, version, pins):
     source = path.read_text("utf8")
     for platform, pin in pins.items():
-        match = re.search(r"    " + platform + r": \{(.*?)\n    \}", source, re.S)
-        if not match:
-            raise ValueError("Installer platform block missing")
-        block = match[0]
-        for key in ("asset", "sha256", "payload", "launcherHash", "manifestHash"):
-            if not isinstance(pin[key], str) or not re.fullmatch(
-                r"[A-Za-z0-9 ._-]+", pin[key]
-            ):
-                raise ValueError("Invalid runtime pin")
-            block, count = re.subn(
-                r"\b" + key + r": '[^']+'", key + ": '" + pin[key] + "'", block
-            )
-            if count != 1:
-                raise ValueError("Installer pin field missing or duplicated")
-        block = re.sub(r"\bsize: \d+", "size: " + str(pin["size"]), block)
-        source = source[: match.start()] + block + source[match.end() :]
+        source = replace_platform_pin(source, platform, pin)
     source, count = re.subn(
         r"  version: '[^']+'", "  version: '" + version + "'", source
     )

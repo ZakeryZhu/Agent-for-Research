@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import re
 
 from thesis_research.config import ResearchConfig
 from thesis_research.service import ResearchService
@@ -146,7 +147,7 @@ def test_ui_has_no_path_selection_and_keeps_readable_style(tmp_path: Path):
         and "data-history" in chat["html_template"]
     )
     assert "历史研究任务" not in chat["html_template"]
-    assert "#library-documents { max-height: 360px" in APP_CSS
+    assert re.search(r"#library-documents\s*\{[^}]*\bmax-height\s*:\s*360px\b", APP_CSS)
     assert "已入库文献（点击展开或收起）" in labels
     assert "清空待入库列表" in [
         item.get("props", {}).get("value") for item in components
