@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -21,15 +22,23 @@ def main():
             [sys.executable, 'scripts/build_i18n.py', '--check'],
         ])
     if args.only != 'static':
-        (ROOT / 'work').mkdir(exist_ok=True)
+        scratch = ROOT / 'work'
+        scratch.mkdir(exist_ok=True)
+        # A fresh, short directory avoids shared temp ACLs and Windows MAX_PATH.
+        # Pytest may clear --basetemp, so pass only this newly-created directory.
+        test_temp = Path(tempfile.mkdtemp(prefix='pt-', dir=scratch))
+        assert test_temp.resolve().is_relative_to(scratch.resolve())
+        temp_path = str(test_temp.resolve())
+        if sys.platform == 'win32' and not temp_path.startswith('\\\\?\\'):
+            # A deep checkout can still exceed MAX_PATH in nested test fixtures.
+            temp_path = ('\\\\?\\UNC\\' + temp_path[2:] if temp_path.startswith('\\\\')
+                         else '\\\\?\\' + temp_path)
         commands.extend([
             ['node', 'scripts/run_js_tests.cjs'],
-            [sys.executable, '-m', 'pytest', 'tests', '--import-mode=prepend', '--junitxml=work/pytest.xml'],
+            [sys.executable, '-m', 'pytest', 'tests', '--import-mode=prepend',
+             '--basetemp=' + temp_path, '--junitxml=work/pytest.xml'],
         ])
-    # Keep pytest's numbered directories separate from other local projects.
-    test_temp = ROOT / 'work' / 'pytest-tmp'
-    test_temp.mkdir(parents=True, exist_ok=True)
-    environment = {**os.environ, 'PYTHONUTF8': '1', 'PYTEST_DEBUG_TEMPROOT': str(test_temp)}
+    environment = {**os.environ, 'PYTHONUTF8': '1'}
     for command in commands:
         print('Running: ' + ' '.join(command), flush=True)
         result = subprocess.run(command, cwd=ROOT, env=environment)
