@@ -139,11 +139,12 @@ class RetrievalAdapter:
         if not hasattr(self.rag, "metadata"):
             return [row | {"retrieval_method":"semantic"} for row in self.rag.search(query,top_k,document_id)]
         if document_id and hasattr(self.rag,'quick_hits'):
-            quick=self.rag.quick_hits(document_id,query,top_k)
+            quick=getattr(self.rag,'quick_hits')(document_id,query,top_k)
             if quick is not None:
                 self.last_method='pdf_text'
                 return quick
-        if self.lexical is None:self.lexical=self.rag.lexical_search() if hasattr(self.rag,"lexical_search") else LocalLexicalSearch(self.rag)
+        if self.lexical is None:self.lexical=getattr(self.rag,'lexical_search')() if hasattr(self.rag,"lexical_search") else LocalLexicalSearch(self.rag)
+        assert self.lexical is not None, 'Lexical search factory did not return a search service'
         lexical=self.lexical.search(query,max(30,top_k*8),document_id)
         try:
             semantic=self.rag.search(query,max(30,top_k*8),document_id)
@@ -164,9 +165,9 @@ class RetrievalAdapter:
     def _with_direct_fallback(self,rows,query,top_k,document_id):
         if document_id or not hasattr(self.rag,'read_matching_candidates'):
             return rows
-        if rows and self.rag.has_literal_evidence(rows,query):
+        if rows and getattr(self.rag,'has_literal_evidence')(rows,query):
             return rows
-        direct=self.rag.read_matching_candidates(query,top_k)
+        direct=getattr(self.rag,'read_matching_candidates')(query,top_k)
         if not direct:return rows
         if not rows:
             self.last_method='pdf_text'

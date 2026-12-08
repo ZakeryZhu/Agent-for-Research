@@ -19,8 +19,9 @@ from rag_chunking.docling_parser import file_sha256, stable_document_id
 _CHUNK_REFERENCE = r"(?:doc_[0-9a-f]{16}_)?chunk_\d{4,}"
 
 def display_status(payload: dict[str, Any]) -> str:
+    status:str = payload['status']
     return {"tool_failures": "工具错误（tool_failures）",
-            "tool_batch_limit": "单轮工具批次超限（tool_batch_limit）"}.get(payload.get("end_reason"), payload["status"])
+            "tool_batch_limit": "单轮工具批次超限（tool_batch_limit）"}.get(str(payload.get("end_reason") or ''), status)
 
 
 def queue_pdf_uploads(existing: list[str] | None, uploaded: list[str] | None) -> tuple[list[str], str]:

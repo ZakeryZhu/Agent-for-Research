@@ -7,9 +7,11 @@ from fastapi import FastAPI,HTTPException,Request
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel,Field,StrictBool
 from starlette.concurrency import run_in_threadpool
+from starlette.background import BackgroundTask
 
 from . import VERSION,PROTOCOL,SERVICE_ID
 from .paths import profile
+from .upgrade import UpgradeGate,UpgradeMiddleware,UpgradeRejected
 
 
 class NativeMatch(BaseModel):
@@ -36,10 +38,16 @@ class TaskInput(BaseModel):
     browser_tab:int|None=Field(default=None,ge=0)
 
 
-def create_app(token,runtime_factory=None):
+class UpgradeInput(BaseModel):
+    expected_version:str=Field(min_length=5,max_length=32)
+    target_version:str=Field(min_length=5,max_length=32)
+
+
+def create_app(token,runtime_factory=None,shutdown=None):
     from .browser_bridge import BrowserBridge
     browsers=BrowserBridge()
     runtimes={};lock=threading.RLock()
+    upgrade=UpgradeGate()
     @asynccontextmanager
     async def lifespan(app):
         from .ocr_components import start_background
@@ -50,6 +58,7 @@ def create_app(token,runtime_factory=None):
             if installer: installer.close()
             for runtime in runtimes.values():runtime.worker.close()
     app=FastAPI(title=SERVICE_ID,version=VERSION,docs_url=None,redoc_url=None,openapi_url=None,lifespan=lifespan)
+    app.add_middleware(UpgradeMiddleware,gate=upgrade)
 
     @app.middleware('http')
     async def authenticate(request:Request,call_next):
@@ -76,7 +85,30 @@ def create_app(token,runtime_factory=None):
             return runtimes[namespace]
 
     @app.get('/v1/health')
-    def health():return {'service':SERVICE_ID,'version':VERSION,'protocol':PROTOCOL,'capabilities':['model_connections_v1','model_discovery_v1','direct_reading_notes_v1','request_usage_v2']}
+    def health():return {'service':SERVICE_ID,'version':VERSION,'protocol':PROTOCOL,
+        'capabilities':['model_connections_v1','model_discovery_v1','direct_reading_notes_v1','request_usage_v2']+(['runtime_upgrade_v1'] if shutdown else []),
+        'upgrading':upgrade.draining}
+
+    def upgrade_busy():
+        with lock:
+            for rt in runtimes.values():
+                # All Zotero profiles must have released their leases. Workers
+                # then pause automatically; never change persistent pause flags.
+                if not rt.registry.lifecycle_status()['auto_paused']:return True
+                with rt.chat.lock:
+                    if rt.chat.jobs:return True
+                if rt.registry.controls()['vector_inflight']:return True
+                status=rt.worker.pdf_runtime()
+                if status['active_jobs'] or status['ocr_active']:return True
+        return False
+
+    @app.post('/v1/update/prepare')
+    def prepare_upgrade(payload:UpgradeInput):
+        if shutdown is None:raise HTTPException(409,'upgrade_unavailable')
+        try:upgrade.begin(VERSION,payload.expected_version,payload.target_version,upgrade_busy)
+        except UpgradeRejected as exc:raise HTTPException(exc.status,exc.code) from None
+        # Shutdown happens after the acknowledgement has reached the client.
+        return JSONResponse({'state':'stopping','version':VERSION},background=BackgroundTask(shutdown))
 
     @app.get('/v1/browser')
     def browser_status():return browsers.public()

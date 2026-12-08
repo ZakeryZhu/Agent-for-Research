@@ -10,7 +10,23 @@ from .paths import atomic_json
 from .pdf_job import PdfPaused, PdfProcess
 
 
+from typing import TYPE_CHECKING
+if TYPE_CHECKING:
+    from collections.abc import Callable
+    from contextlib import AbstractContextManager
+    from sqlite3 import Connection
+    from typing import Any
+
+
 class EnhancementRegistry:
+    # Requirements supplied by SourceRegistry / StageRegistry in the mixin MRO.
+    if TYPE_CHECKING:
+        connect:Callable[[],AbstractContextManager[Connection]]
+        lock:threading.RLock
+        wake:threading.Event
+        authorization:Callable[[],dict[str,Any]|None]
+        controls:Callable[[],dict[str,Any]]
+        automatically_paused:Callable[[],bool]
     def init_enhancement(self, db):
         first = not db.execute("SELECT 1 FROM sqlite_master WHERE name='ocr_controls'").fetchone()
         db.executescript('''
@@ -146,6 +162,7 @@ class EnhancementWorker:
     def close(self):
         self.closed.set(); self.registry.wake.set()
         self.process.close()
+        if self.thread is not None and self.thread is not threading.current_thread():self.thread.join()
 
     def cancelled(self, row):
         control = self.registry.ocr_controls()
@@ -219,6 +236,7 @@ class EnhancementWorker:
                     result = {str(batch[0]): json.loads((dest / 'result.json').read_text('utf-8'))}
                 else:
                     dest = root / mode / ('batch-' + '-'.join(map(str, batch)))
+                    assert client is not None
                     result = client.parse(row['path'], batch, dest, **({'refresh': True} if retry_pages.intersection(batch) else {}))
                     for number, value in result.items():
                         target = root / mode / number; target.mkdir(parents=True, exist_ok=True)

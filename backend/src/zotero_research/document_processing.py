@@ -44,10 +44,10 @@ def table_layout_pages(path, candidates, cancelled):
                 for i,obj in enumerate(page.get_objects()):
                     if i>=10000:break
                     x0,y0,x1,y1=obj.get_bounds();width=x1-x0;height=y1-y0
-                    if obj.type==pdfium.raw.FPDF_PAGEOBJ_PATH:
+                    if getattr(obj,'type')==pdfium.raw.FPDF_PAGEOBJ_PATH:
                         if width>60 and height<=3:horizontal.append((x0,y0,x1,y1))
                         if height>15 and width<=3:vertical.append((x0,y0,x1,y1))
-                    elif obj.type==pdfium.raw.FPDF_PAGEOBJ_TEXT and height>2:
+                    elif getattr(obj,'type')==pdfium.raw.FPDF_PAGEOBJ_TEXT and height>2:
                         cy=(y0+y1)/2
                         row=next((r for y,r in lines if abs(y-cy)<4),None)
                         if row is None:row=[];lines.append((cy,row))

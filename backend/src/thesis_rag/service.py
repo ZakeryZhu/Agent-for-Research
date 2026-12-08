@@ -292,7 +292,9 @@ class RAGService:
             kwargs["where"] = {"document_id": document_id}
         result = self.collection.query(**kwargs)
         rows: list[dict[str, Any]] = []
-        for chunk_id, distance in zip(result["ids"][0], result["distances"][0]):
+        distances=result['distances']
+        if distances is None:raise RuntimeError('Vector query did not return requested distances')
+        for chunk_id, distance in zip(result["ids"][0], distances[0]):
             chunk = self.metadata.get_chunk(chunk_id)
             if chunk is None:
                 continue

@@ -174,7 +174,7 @@ class DoclingPdfParser:
             AcceleratorOptions,
         )
         from docling.datamodel.base_models import InputFormat
-        from docling.datamodel.pipeline_options import PdfPipelineOptions, RapidOcrOptions
+        from docling.datamodel.pipeline_options import OcrMode, PdfPipelineOptions, RapidOcrOptions
         from docling.document_converter import DocumentConverter, PdfFormatOption
 
         from .accelerator import parser_device
@@ -195,7 +195,7 @@ class DoclingPdfParser:
             num_threads=num_threads,
             device=AcceleratorDevice(selected_device),
         )
-        self.accelerator_device = options.accelerator_options.device.value
+        self.accelerator_device = AcceleratorDevice(options.accelerator_options.device).value
         self.ocr_backend = None
         if enable_ocr:
             backend = "onnxruntime"
@@ -215,7 +215,7 @@ class DoclingPdfParser:
                 # fail in cuDNN's ReduceMean kernel; a single crop still runs on GPU.
                 params["Rec.rec_batch_num"] = 1
             options.ocr_options = RapidOcrOptions(backend=backend, rapidocr_params=params,
-                                                 force_full_page_ocr=force_full_page_ocr, **(ocr_files or {}))
+                                                 mode=OcrMode.FULL_PAGE if force_full_page_ocr else OcrMode.DEFAULT, **(ocr_files or {}))
             self.ocr_backend = options.ocr_options.backend
         self.converter = DocumentConverter(
             format_options={

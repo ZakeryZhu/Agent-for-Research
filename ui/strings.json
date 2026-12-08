@@ -1,4 +1,11 @@
 {
+  "正在准备更新本地运行组件…": "Preparing the local runtime update…",
+  "本地组件版本较新，请先更新 Zotero 插件。": "The local runtime is newer. Update the Zotero plugin first.",
+  "本地运行组件版本无效，请更新运行组件。": "The local runtime version is invalid. Update the runtime.",
+  "新版运行组件已准备好。旧版后台不支持自动退出，请完成任务后重启电脑，再打开 Zotero。聊天和索引会保留。": "The new runtime is ready. This older service cannot exit automatically. Finish your tasks, restart your computer, then open Zotero. Chats and indexes are preserved.",
+  "运行组件升级协商失败，请重试连接。": "Runtime update handover failed. Retry the connection.",
+  "后台仍在使用中。请等待任务完成并关闭其他 Zotero 窗口，然后在设置中重试连接。": "The runtime is still in use. Wait for tasks to finish and close other Zotero windows, then retry the connection in Settings.",
+  "正在等待后台空闲，聊天和索引数据会保留…": "Waiting for the runtime to become idle. Chats and indexes will be preserved…",
   "复制扩展文件夹路径": "Copy extension folder path",
   "本地 OCR 组件已就绪。开启 OCR 后才处理文献。": "Local OCR components are ready. Documents are processed only after you enable OCR.",
   "本地 OCR 组件后台下载中 · {0}%；可以正常聊天。": "Downloading local OCR in the background · {0}%; chat is available.",

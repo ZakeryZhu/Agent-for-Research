@@ -4,6 +4,7 @@ Only numeric calibration is shared, keyed by TokenEstimator's provider, endpoint
 model and tokenizer identity. No conversation content or credentials are stored.
 """
 import json
+from typing import Any
 
 
 class TokenCalibrations:
@@ -34,7 +35,7 @@ class TokenCalibrations:
             ON CONFLICT(identity) DO UPDATE SET calibration_json=excluded.calibration_json,
             updated_at=CURRENT_TIMESTAMP''', (value['identity'], json.dumps(value)))
 
-    def load(self, estimator):
+    def load(self, estimator) -> dict[str,Any]|None:
         with self.store.connect() as conn:
             conn.execute('BEGIN IMMEDIATE')
             saved = self._get(conn, estimator)

@@ -1,18 +1,5 @@
 {
-  "include": [
-    "backend/src/rag_chunking/models.py",
-    "backend/src/thesis_rag/config.py",
-    "backend/src/thesis_research/config.py",
-    "backend/src/thesis_research/record_schema.py",
-    "backend/src/thesis_research/cache_policy.py",
-    "backend/src/thesis_research/reasoning_capabilities.py",
-    "backend/src/thesis_research/model_protocol.py",
-    "backend/src/thesis_research/model_capacity.py",
-    "backend/src/thesis_research/chat_model.py",
-    "backend/src/zotero_research/settings.py",
-    "backend/src/zotero_research/scopes.py",
-    "backend/src/zotero_research/paths.py"
-  ],
+  "include": ["backend/src"],
   "exclude": ["**/__pycache__", "work", "dist", "build", ".runtime", "node_modules"],
   "extraPaths": ["backend/src"],
   "pythonVersion": "3.12",

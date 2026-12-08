@@ -113,6 +113,7 @@ def export_mac_extension(source, public_key):
 
 
 def install(root=None):
+    if sys.platform!='win32' and sys.platform!='darwin':raise ValueError('浏览器组件仅支持 Windows 和 macOS')
     root = bundle_root(root)
     extension = root/'browser-extension'
     manifest = json.loads((extension/'manifest.json').read_text('utf-8'))
@@ -138,6 +139,7 @@ def install(root=None):
 
 
 def uninstall(root=None):
+    if sys.platform!='win32' and sys.platform!='darwin':raise ValueError('浏览器组件仅支持 Windows 和 macOS')
     root = bundle_root(root)
     if sys.platform=='darwin':
         for path in mac_manifest_paths():

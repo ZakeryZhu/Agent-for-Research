@@ -71,7 +71,7 @@ def append_verified_bibliography(message, session, rag, store, task_id, *, resum
                     unavailable.append(cid)
         from zotero_research.bibliography import BibliographyResolver
         resolver = BibliographyResolver(rag.registry) if permitted else None
-        resolved = resolver.resolve_many(list(permitted.values())) if permitted else {}
+        resolved = resolver.resolve_many(list(permitted.values())) if resolver is not None else {}
         if resolver and hasattr(resolver, 'resolve_citations'):
             by_citation = resolver.resolve_citations(list(permitted.values()), located, resolved)
         else:

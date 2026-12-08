@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import json
 import re
+from pydantic import SecretStr
 from typing import Any
 
 import tiktoken
@@ -45,7 +46,7 @@ class LegacyContextManager:
             # Even the same service URL can represent two different accounts.
             key = config.context_manager_api_key
             if key:
-                model = ChatOpenAI(model=config.context_manager_model, api_key=key,
+                model = ChatOpenAI(model=config.context_manager_model, api_key=SecretStr(key),
                                    base_url=config.context_manager_api_base,
                                    timeout=40, max_retries=0, max_completion_tokens=1000,
                                    **chat_options(config.context_manager_provider, temperature=0))

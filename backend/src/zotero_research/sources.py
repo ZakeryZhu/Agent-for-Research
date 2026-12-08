@@ -53,6 +53,18 @@ def local_pdf(path, *, verify=True):
     return info
 
 
+@contextmanager
+def database_connection(path):
+    db = sqlite3.connect(path, timeout=30)
+    db.row_factory = sqlite3.Row
+    try:
+        db.execute("PRAGMA journal_mode=WAL")
+        with db:
+            yield db
+    finally:
+        db.close()
+
+
 class SourceRegistry:
     def __init__(self, directory):
         self.path = directory / "sources.sqlite3"
@@ -61,16 +73,8 @@ class SourceRegistry:
             db.executescript(SCHEMA)
             db.execute("UPDATE attachments SET status='queued',reason='后端重启，恢复未完成任务' WHERE status='indexing'")
 
-    @contextmanager
     def connect(self):
-        db = sqlite3.connect(self.path, timeout=30)
-        db.row_factory = sqlite3.Row
-        try:
-            db.execute("PRAGMA journal_mode=WAL")
-            with db:
-                yield db
-        finally:
-            db.close()
+        return database_connection(self.path)
 
     def authorization(self):
         with self.connect() as db:
@@ -179,6 +183,7 @@ class SourceRegistry:
             if current['revision']!=row['revision']:
                 db.execute("UPDATE attachments SET status='queued',reason='条目已变化，重新核对' WHERE source_id=?",(row['source_id'],));return
             if document_id:
+                if stat is None:raise ValueError('Indexed documents require a file stat')
                 db.execute("INSERT OR IGNORE INTO versions VALUES(?,?,?,?,?)",(row['source_id'],digest,document_id,row['path'],time.time()))
                 db.execute("UPDATE attachments SET document_id=?,sha256=?,size=?,mtime=? WHERE source_id=?",(document_id,digest,stat.st_size,stat.st_mtime_ns,row['source_id']))
             elif stat is not None:

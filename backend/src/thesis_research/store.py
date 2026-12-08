@@ -298,7 +298,8 @@ class ResearchStore:
                  json.dumps(source_chunk_ids or [], ensure_ascii=False)),
             )
             conn.execute("UPDATE conversations SET updated_at=CURRENT_TIMESTAMP WHERE conversation_id=?", (conversation_id,))
-            return int(cursor.lastrowid)
+            assert cursor.lastrowid is not None, 'INSERT did not return a message ID'
+            return cursor.lastrowid
 
     def update_conversation_display(self, task_id: str, display_content: str) -> None:
         with self.connect() as conn:

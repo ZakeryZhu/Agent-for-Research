@@ -3,27 +3,27 @@ var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s
 /* Install only the platform archives pinned in this XPI. User data lives outside
  * the versioned runtime directory and is never unpacked into or replaced. */
 var ZRARuntime = {
-  version: '0.3.60',
+  version: '0.3.61',
   packages: {
     mac: {
-      asset: 'Agent-for-Research-0.3.60-macOS-arm64.zip',
-      size: 232670402,
-      sha256: '56bfd5210a2f956d4b71fe1624a19ea6c73a336260ea8e9f8c39de57d9db3777',
+      asset: 'Agent-for-Research-0.3.61-macOS-arm64.zip',
+      size: 232689728,
+      sha256: 'd360851669c5532a52a732a9b98b4b91e31619a81aca6d73cef6a9310924c501',
       payload: 'Agent for Research.app',
       launcher: ['Contents', 'MacOS', 'zra-launcher'],
       launcherHash: '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
       manifest: ['Contents', 'Resources', 'runtime-manifest.json'],
-      manifestHash: 'a80999333c3aa492fdf23378eef1818ea91b94607859c904fcc03abbd079418f'
+      manifestHash: '826cae2df2520aef3189a95830f074b23922eb108d6b3e8023da0f36748d7b46'
     },
     win: {
-      asset: 'Agent-for-Research-0.3.60-Windows-x64.zip',
-      size: 222092237,
-      sha256: 'd8568a27b23f80b918a496529622fa58e20db7930bf427f1fa585d48fb525252',
-      payload: 'Agent-for-Research-0.3.60-Windows-x64',
+      asset: 'Agent-for-Research-0.3.61-Windows-x64.zip',
+      size: 222100694,
+      sha256: 'c9689edf830f4cce6aefbab84a22df413d1927b41aafea02e0a9e1e3b2c00ad6',
+      payload: 'Agent-for-Research-0.3.61-Windows-x64',
       launcher: ['启动科研助手.exe'],
       launcherHash: '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
       manifest: ['runtime-manifest.json'],
-      manifestHash: '48f80fb52bc6cb14e426386db22d22895fb049d178bdc6a72637e0d64437f940'
+      manifestHash: '5dacf033caf7085a764190baff264a6211929c25f26fec925d93a7880c15a90d'
     }
   },
 
@@ -232,10 +232,65 @@ var ZRARuntime = {
     }
   },
 
-  async start(app) {
+  compareVersions(a,b) {
+    const stable=/^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$/;
+    if(typeof a!=='string'||typeof b!=='string'||!stable.test(a)||!stable.test(b)){
+      const error=Error(zraT('本地运行组件版本无效，请更新运行组件。'));error.code='unsupported_backend';throw error;
+    }
+    const left=a.split('.').map(Number),right=b.split('.').map(Number);
+    for(let i=0;i<3;i++){if(left[i]!==right[i])return left[i]<right[i]?-1:1;}
+    return 0;
+  },
+
+  async prepare(app) {
     const pkg = this.packageForHost();
     const previous = await this.recordedLauncher(app.home, pkg);
-    const path = previous || await this.install(app, pkg);
+    return previous || await this.install(app, pkg);
+  },
+
+  async upgrade(app) {
+    // Download and verify first. A network/integrity failure must leave the old
+    // service and all running research tasks untouched.
+    app.runtimeStatus(zraT('正在准备更新本地运行组件…'));
+    const path=await this.prepare(app);
+    const deadline=Date.now()+120000;
+    let stopping=false;
+    while(!app.destroyed){
+      let connection;
+      try{connection=await app.readBackend();}
+      catch(error){
+        if(error.code==='unsupported_backend')throw error;
+        if(stopping)break;
+        // The old process may have exited independently while downloading.
+        return this.start(app,path);
+      }
+      const {base,token,health}=connection;
+      if(health.version===this.version)return;
+      if(this.compareVersions(health.version,this.version)>0)throw Error(zraT('本地组件版本较新，请先更新 Zotero 插件。'));
+      if(!health.capabilities.includes('runtime_upgrade_v1')){
+        throw Error(zraT('新版运行组件已准备好。旧版后台不支持自动退出，请完成任务后重启电脑，再打开 Zotero。聊天和索引会保留。'));
+      }
+      if(!stopping){
+        const win=Zotero.getMainWindow(),controller=new win.AbortController();
+        this.handover=controller;
+        const timer=win.setTimeout(()=>controller.abort(),5000);
+        try{
+          const response=await win.fetch(base+'/v1/update/prepare',{method:'POST',headers:{Authorization:'Bearer '+token,'Content-Type':'application/json'},
+            body:JSON.stringify({expected_version:health.version,target_version:this.version}),signal:controller.signal});
+          const result=await response.json();
+          if(response.ok&&result.state==='stopping')stopping=true;
+          else if(response.status!==409||result.detail!=='runtime_busy')throw Error(zraT('运行组件升级协商失败，请重试连接。'));
+        }finally{win.clearTimeout(timer);this.handover=null;}
+      }
+      if(Date.now()>=deadline)throw Error(zraT('后台仍在使用中。请等待任务完成并关闭其他 Zotero 窗口，然后在设置中重试连接。'));
+      app.runtimeStatus(zraT('正在等待后台空闲，聊天和索引数据会保留…'));
+      await Zotero.Promise.delay(1000);
+    }
+    if(!app.destroyed)await this.start(app,path);
+  },
+
+  async start(app,preparedPath) {
+    const path = preparedPath || await this.prepare(app);
     if (app.destroyed) return;
     app.runtimeStatus(zraT('正在启动本地运行组件…'));
     const process = Components.classes['@mozilla.org/process/util;1'].createInstance(Components.interfaces.nsIProcess);
@@ -260,5 +315,5 @@ var ZRARuntime = {
     }));
   },
 
-  cancel() { this.transfer?.abort(); }
+  cancel() { this.transfer?.abort();this.handover?.abort(); }
 };

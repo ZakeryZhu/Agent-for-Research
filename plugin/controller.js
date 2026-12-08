@@ -147,7 +147,7 @@ var ZRA={
     if(this.runtimeFeedback?.isConnected)this.runtimeFeedback.textContent=message;
     this.refreshStatus();
   },
-  async probeBackend(){
+  async readBackend(){
     const endpoint=await IOUtils.readJSON(this.homeFile('endpoint.json'));
     const pairing=await IOUtils.readJSON(this.homeFile('pairing.json'));
     if(endpoint.service!=='zotero-research-agent'||endpoint.protocol!==1||pairing.protocol!==1||typeof pairing.token!=='string'||!Number.isInteger(endpoint.port)||endpoint.port<1||endpoint.port>65535)throw Error(zraT('本地组件发现记录无效。'));
@@ -161,8 +161,19 @@ var ZRA={
       if(health.service!=='zotero-research-agent'||health.protocol!==1||!health.capabilities?.includes('model_discovery_v1')){
         const mismatch=Error(zraT('本地运行组件不兼容，请结束当前任务并更新运行组件。'));mismatch.code='unsupported_backend';throw mismatch;
       }
-      this.base=base;this.token=pairing.token;
+      return {base,token:pairing.token,health,endpoint};
     }finally{win.clearTimeout(timer);}
+  },
+  async probeBackend(){
+    const connection=await this.readBackend();
+    const actual=connection.health.version;
+    if(actual!==ZRARuntime.version){
+      this.base=null;this.token=null;
+      const comparison=ZRARuntime.compareVersions(actual,ZRARuntime.version);
+      const mismatch=Error(comparison<0 ? zraT('正在准备更新本地运行组件…') : zraT('本地组件版本较新，请先更新 Zotero 插件。'));
+      mismatch.code=comparison<0?'backend_upgrade':'unsupported_backend';throw mismatch;
+    }
+    this.base=connection.base;this.token=connection.token;
   },
   connect(launch=false){
     if(!this.connectionTask)this.connectionTask=this.connectBackend(launch).finally(()=>{this.connectionTask=null;});
@@ -176,7 +187,8 @@ var ZRA={
         if(this.destroyed)return false;
         if(first.code==='unsupported_backend' || !launch)throw first;
         this.uiError='';
-        await ZRARuntime.start(this);
+        if(first.code==='backend_upgrade')await ZRARuntime.upgrade(this);
+        else await ZRARuntime.start(this);
         const deadline=Date.now()+60000;
         for(;;){
           if(this.destroyed)return false;
@@ -219,9 +231,7 @@ var ZRA={
     const timer=win.setTimeout(()=>controller.abort(),5000);
     try{
       // Rediscover after a backend restart; a stale port must not stop recovery.
-      const endpoint=JSON.parse(await IOUtils.readUTF8(this.homeFile('endpoint.json')));
-      if(endpoint.service!=='zotero-research-agent'||endpoint.protocol!==1||!Number.isInteger(endpoint.port)||endpoint.port<1||endpoint.port>65535)throw new Error(zraT('本地组件发现记录无效'));
-      this.base='http://127.0.0.1:'+endpoint.port;
+      await this.probeBackend();
       await this.api(this.path('/lifecycle'),'POST',{client_id:this.clientID,state:'active'},controller.signal);
       if(this.lifecycleLost){this.fullSyncPending=true;this.scheduleSync();}
       this.lifecycleLost=false;

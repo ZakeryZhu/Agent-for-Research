@@ -6,8 +6,9 @@ import sys
 import threading
 import time
 from contextlib import contextmanager
+from collections.abc import Callable
 
-from .sources import SourceRegistry
+from .sources import database_connection
 from .pdf_models import PdfModelsUnavailable, pdf_artifacts
 
 
@@ -18,7 +19,7 @@ class PdfPaused(Exception):
 class PageCache:
     # Share only the connection implementation. Constructing a new registry
     # would run startup recovery against jobs the parent service is still using.
-    connect = SourceRegistry.connect
+    def connect(self):return database_connection(self.path)
 
     def __init__(self, database):
         self.path = database
@@ -30,9 +31,10 @@ class PdfParsers:
         self.parsers={}
         self.modes={}
         self.cached={}
-        self.completed=None
+        self.completed:Callable[[int,list],None]|None=None
 
     def record_page(self,page,cells):
+        assert self.completed is not None, 'A page callback requires an active parser session'
         self.completed(page,cells)
 
     @contextmanager
@@ -182,6 +184,7 @@ class PdfProcess:
                 if self.process is None or not self.process.is_alive():
                     self._discard()
                     self._start()
+                assert self.pipe is not None and self.process is not None
                 self.pipe.send((target,arguments))
                 while not self.pipe.poll(.15):
                     if cancelled():raise PdfPaused()

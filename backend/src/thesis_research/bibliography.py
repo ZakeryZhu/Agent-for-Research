@@ -1,6 +1,7 @@
 """Conservative, evidence-backed front-matter metadata. No model calls."""
 import re
 import unicodedata
+from typing import Any
 
 VERSION = 5
 YEAR = r'(?:18|19|20)\d{2}'
@@ -167,7 +168,7 @@ def _recommended_citation(pages):
     return records
 
 
-def extract_frontmatter(pages, title):
+def extract_frontmatter(pages:list[dict[str,Any]], title):
     """Return only explicit author/year evidence associated with this work.
 
     Pages contain physical page numbers and native/OCR text. Edition information

@@ -179,6 +179,13 @@ class Handler(BaseHTTPRequestHandler):
         a=self.server.fixture;path=urlparse(self.path).path
         length=int(self.headers.get('Content-Length',0));body=json.loads(self.rfile.read(length)) if length else {}
         if path.startswith('/fixture/'):
+            if path=='/fixture/updates.json' and hasattr(a,'update_feed'):return self.json(a.update_feed)
+            if path=='/fixture/update.xpi' and hasattr(a,'update_xpi'):
+                raw=a.update_xpi+(b'fixture-corruption' if getattr(a,'update_tampered',False) else b'')
+                self.send_response(200);self.send_header('Content-Type','application/x-xpinstall')
+                self.send_header('Content-Length',str(len(raw)));self.end_headers();self.wfile.write(raw);return
+            if path=='/fixture/update-tamper' and hasattr(a,'update_xpi'):
+                a.update_tampered=bool(body.get('enabled'));return self.json({'ok':True})
             if path=='/fixture/clear-authorization':
                 a.sync_authorization=None;return self.json({'ok':True})
             if path=='/fixture/sync-mode':
@@ -225,7 +232,9 @@ class Handler(BaseHTTPRequestHandler):
                 a.conversations[MAIN]['messages'][:2]=base_data();return self.json({'ok':True})
         if self.headers.get('Authorization')!='Bearer ui-test':return self.json({},401)
         a.requests.append({'method':self.command,'path':path,'body':body})
-        if path=='/v1/health':return self.json({'service':'zotero-research-agent','protocol':1,'version':'0.3.0','capabilities':['model_connections_v1','model_discovery_v1']})
+        if path=='/v1/health':
+            from zotero_research import VERSION
+            return self.json({'service':'zotero-research-agent','protocol':1,'version':VERSION,'capabilities':['model_connections_v1','model_discovery_v1']})
         parts=path.removeprefix('/v1/'+NS+'/').split('/')
         if parts==['lifecycle'] and self.command=='POST':
             if getattr(a,'lifecycle_registry',None) is not None:return self.json(a.lifecycle_registry.lifecycle(body.get('client_id'),body.get('state')))

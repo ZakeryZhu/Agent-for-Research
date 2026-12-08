@@ -44,7 +44,7 @@ class _TableText(HTMLParser):
         if tag=='tr':self.row+=1;self.column=0
         if tag in ('td','th'):
             self.cell=[];self.tag=tag;attrs=dict(attrs)
-            try:self.rowspan=max(1,int(attrs.get('rowspan',1)));self.colspan=max(1,int(attrs.get('colspan',1)))
+            try:self.rowspan=max(1,int(attrs.get('rowspan') or '1'));self.colspan=max(1,int(attrs.get('colspan') or '1'))
             except ValueError:raise MinerUError('MinerU 表格合并单元格信息无效') from None
     def handle_data(self, data):
         if self.cell is not None: self.cell.append(data)

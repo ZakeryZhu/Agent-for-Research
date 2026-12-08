@@ -10,12 +10,12 @@ Use Python 3.12 and Node.js 24. From the repository root, create and activate a
 Python virtual environment, then install the development dependencies:
 
 ```sh
-python -m pip install -e './backend[test,ocr]' -r requirements-quality.txt
+python -m pip install -e './backend[test,ocr,debug-ui]' -r requirements-quality.txt
 npm ci --ignore-scripts --no-audit --no-fund
 npm run check
 ```
 
-The same entry point runs in CI. `npm run check:static` runs Ruff, the scoped
+The same entry point runs in CI. `npm run check:static` runs Ruff, the full-backend
 Pyright gate, ESLint and the generated-translation consistency check.
 `npm test` runs all offline JavaScript regression scripts and the Python suite.
 These tests use fixtures and temporary runtime homes, not model API credentials.
@@ -24,9 +24,9 @@ release checks; the VM/DOM tests do not replace native application testing.
 The complete Python suite requires the `ocr` dependencies. CI installs them on
 all three systems, using CPU-only PyTorch wheels on Linux and Windows. GPU/MPS
 selection tests mock device availability; they do not require a GPU or model
-weights. The legacy Gradio UI tests require `debug-ui` and explicitly skip when
-that optional development interface is absent. Static checks alone only need
-the base `test` dependencies, without `ocr`.
+weights. Both static checks and the complete regression suite install `ocr` and
+`debug-ui`, so optional backend modules are checked against their real dependency
+interfaces too. These development dependencies do not change the user's runtime.
 
 Ruff currently gates Python correctness rules (`E9`, `F`) across the backend,
 scripts and tests. A repository-wide formatting migration is not part of this
@@ -34,15 +34,17 @@ gate. ESLint checks Zotero scripts, JXA, browser-extension scripts, Node scripts
 and the i18n source with their actual host globals. Generated locale bundles
 are checked through `scripts/build_i18n.py --check` instead.
 
-Pyright's required `basic` gate covers the 12 configuration, schema, model-wire,
-capacity, settings, scope and path modules explicitly listed in
-`pyrightconfig.json`. It does **not** claim that the entire backend is type-clean.
-`npm run typecheck:all` scans all backend modules using `pyright-all.json` and
-currently reports existing diagnostics outside this first scope. Expand the
-required scope module by module as those diagnostics are resolved; do not add
-blanket `Any`, ignore directives or disabled diagnostics just to obtain a pass.
-The initial unmodified full-backend scan reported 208 diagnostics with the
-existing Windows runtime; counts depend on optional dependencies and their types.
+Pyright's required `basic` gate covers every Python module under `backend/src`,
+including OCR, browser adapters and the optional Gradio interface. New backend
+files enter the gate automatically. `npm run typecheck` and `npm run typecheck:all`
+now check the same complete scope. Use a Python 3.12 environment with all the
+development extras above; `npm run check` selects the active interpreter.
+The required static entry point runs Pyright for Linux, Windows and Darwin
+separately so platform-specific imports are checked on their supported paths.
+The gate requires zero errors. Keep API boundaries and optional values accurately
+typed; do not silence diagnostics or exclude modules to obtain a pass. `basic`
+coverage of every file does not imply that every dynamic JSON field has a strict
+schema; extend those schemas as their contracts become stable.
 
 The `Engineering quality` workflow runs static checks on Linux and the regression
 suite on Linux, Windows and macOS. Its final **Quality gate** check fails if any

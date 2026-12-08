@@ -257,7 +257,7 @@ class StageRegistry(EnhancementRegistry, SourceRegistry):
     def snapshot(self,selection,*,allow_online_only=False):
         from .pdf_pages import QUICK_TEXT_REVISION
         if allow_online_only and not self.authorization():
-            snap={'selection':{'mode':'all'},'created':time.time(),'sources':[],'attachments':[]}
+            snap:dict={'selection':{'mode':'all'},'created':time.time(),'sources':[],'attachments':[]}
         else:
             snap=super().snapshot(selection)
         rows=snap['attachments']
@@ -274,7 +274,8 @@ class StageRegistry(EnhancementRegistry, SourceRegistry):
             for stage in ('text','lexical','vector'):
                 r[stage+'_ready']=available and bool(r[stage+'_id'] or (stage=='text' and r.get('fast_id')))
         snap['sources']=[r for r in rows if r['text_ready']]
-        snap['coverage']={k:sum(bool(r[k]) for r in rows) for k in ('metadata_ready','text_ready','lexical_ready','vector_ready')}
+        coverage:dict = {k:sum(bool(r[k]) for r in rows) for k in ('metadata_ready','text_ready','lexical_ready','vector_ready')}
+        snap['coverage']=coverage
         snap['coverage'].update(total=len(rows),ready=snap['coverage']['vector_ready'],
             pending=sum(r['status'] in ('queued','indexing','lexing','parsed','lexical_ready','vectorizing','waiting_config') for r in rows),
             failed=sum(r['status'].endswith('failed') for r in rows),unavailable=sum(r['status']=='unavailable' for r in rows),paused=self.paused)

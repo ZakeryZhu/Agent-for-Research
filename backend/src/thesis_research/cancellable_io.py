@@ -6,9 +6,10 @@ actual async request, rather than abandoning a synchronous request in a thread.
 import asyncio
 import concurrent.futures
 from contextvars import ContextVar
+from collections.abc import Callable
 import threading
 
-request_check = ContextVar('research_request_check', default=None)
+request_check:ContextVar[Callable[[],None]|None] = ContextVar('research_request_check', default=None)
 _lock = threading.Lock()
 _loop = None
 
