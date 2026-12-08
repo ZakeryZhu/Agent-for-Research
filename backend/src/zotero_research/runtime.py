@@ -306,9 +306,33 @@ class HistoryFacade:
 
 class PluginWorkspace(ChatWorkspace):
     def __init__(self, runtime):
+        from .client_requests import ClientRequests
+
         self.runtime = runtime
         super().__init__(runtime.facade)
         self.start_lock = threading.Lock()
+        self.client_requests = ClientRequests()
+
+    def _events(self, conversation, task_id):
+        previous = None
+        for event in super()._events(conversation, task_id):
+            pending = self.client_requests.current(task_id)
+            if pending != previous:
+                previous = pending
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "type": "client_request",
+                            "conversation_id": conversation,
+                            "task_id": task_id,
+                            "request": pending,
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n\n"
+                )
+            yield event
 
     def _quote_for_scope(self, conversation, quote, scope):
         if not quote or quote.get("source_type", "assistant") in {"user", "assistant"}:

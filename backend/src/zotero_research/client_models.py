@@ -92,15 +92,6 @@ def claude_models(executable, cwd) -> dict:
         "stream-json",
         "--verbose",
         "--no-session-persistence",
-        "--strict-mcp-config",
-        "--tools",
-        "",
-        "--permission-mode",
-        "dontAsk",
-        "--setting-sources",
-        "",
-        "--settings",
-        '{"disableAllHooks":true}',
     ]
     result: dict = {"models": []}
     try:

@@ -726,6 +726,79 @@
   flex-wrap: wrap;
   gap: 8px;
 }
+.zra-client-request {
+  max-height: min(42vh, 380px);
+  overflow: auto;
+  padding: 12px;
+  margin-bottom: 8px;
+  border: 1px solid #8ba5b4;
+  border-radius: 8px;
+  background: #f6f8fa;
+  color: #243641;
+}
+.zra-client-request pre {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  max-height: 180px;
+  overflow: auto;
+  font-size: 12px;
+}
+.zra .zra-client-request button {
+  padding: 6px 12px;
+  border: 1px solid #b6c5d0;
+  border-radius: 6px;
+  background: #fff;
+  color: inherit;
+  min-height: 32px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.zra .zra-client-request button:hover {
+  background: #e8eff4;
+}
+.zra .zra-client-request button:disabled {
+  opacity: 0.5;
+}
+.zra .zra-client-request :is(button, input, textarea):focus-visible {
+  outline: 2px solid #476b80;
+  outline-offset: 2px;
+}
+.zra-client-request fieldset {
+  min-width: 0;
+  margin: 10px 0;
+  border: 0;
+  padding: 0;
+}
+.zra-client-request legend {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.zra-client-answer-option {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 5px 0;
+}
+.zra-client-answer-option small {
+  color: #637586;
+}
+.zra-client-request input:not([type='radio']):not([type='checkbox']),
+.zra-client-request textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border: 1px solid #b6c5d0;
+  border-radius: 5px;
+  background: #fff;
+  color: inherit;
+}
+.zra-client-answer-result {
+  margin: 6px 0 0;
+  white-space: pre-wrap;
+}
 .zra-model-services > .zra-settings-section {
   margin: 14px 0;
 }

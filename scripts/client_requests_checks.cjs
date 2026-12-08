@@ -1,0 +1,123 @@
+const fs = require('node:fs');
+const vm = require('node:vm');
+const assert = require('node:assert/strict');
+const { parseHTML } = require('linkedom');
+const { window } = parseHTML('<html><body></body></html>');
+const context = vm.createContext({ ZRAI18n: { t: (text) => text } });
+for (const file of ['controller.js', 'chat-view.js'])
+  vm.runInContext(
+    fs.readFileSync(
+      require('node:path').join(__dirname, '../plugin', file),
+      'utf8'
+    ),
+    context
+  );
+const app = context.ZRA;
+const view = Object.create(context.ZRAChatView.prototype);
+view.doc = window.document;
+view.app = app;
+view.el = (tag, text, cls) => app.el(window.document, tag, text, cls);
+view.clientRequest = window.document.body.appendChild(view.el('section'));
+app.conversation = 'chat-1';
+app.active = 'task-1';
+app.render = () => view.renderClientRequest();
+const calls = [];
+app.api = async (url, method, payload) => {
+  calls.push({ url, method, payload });
+  return { ok: true };
+};
+const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
+function question(id) {
+  app.clientRequests.set(app.active, {
+    id,
+    client: 'Codex',
+    title: 'Choose sources',
+    questions: [
+      {
+        id: 'scope',
+        question: 'Which sources?',
+        options: [
+          { label: 'Local' },
+          { label: 'Web', description: 'Current sources' }
+        ]
+      }
+    ],
+    options: [
+      { id: 'submit', label: 'Submit' },
+      { id: 'cancel', label: 'Cancel' }
+    ]
+  });
+  app.render();
+}
+(async () => {
+  question('q1');
+  assert.equal(view.clientRequest.hidden, false);
+  const radios = view.clientRequest.querySelectorAll('input[type=radio]');
+  assert.equal(radios.length, 2);
+  assert.equal(
+    [...radios].some((input) => input.checked),
+    false
+  );
+  assert.equal(calls.length, 0);
+  radios[1].checked = true;
+  radios[1].dispatchEvent(new window.Event('change'));
+  app.render();
+  assert.equal(
+    view.clientRequest.querySelectorAll('input[type=radio]')[1],
+    radios[1]
+  );
+  view.clientRequest.querySelector('[data-client-answer=submit]').click();
+  await tick();
+  assert.equal(calls.length, 1);
+  assert.ok(
+    calls[0].url.endsWith(
+      '/conversations/chat-1/tasks/task-1/client-requests/q1'
+    )
+  );
+  assert.equal(calls[0].payload.answers.scope, 'Web');
+  assert.equal(view.clientRequest.hidden, true);
+  question('q2');
+  const custom = view.clientRequest.querySelector('[data-question-id=scope]');
+  custom.value = 'Compare both';
+  custom.dispatchEvent(new window.Event('input'));
+  app.render();
+  assert.equal(
+    view.clientRequest.querySelector('[data-question-id=scope]').value,
+    'Compare both'
+  );
+  app.api = async () => {
+    throw Error('temporary connection failure');
+  };
+  view.clientRequest.querySelector('[data-client-answer=submit]').click();
+  await tick();
+  assert.ok(
+    view.clientRequest.textContent.includes('temporary connection failure')
+  );
+  assert.equal(custom.value, 'Compare both');
+  assert.equal(view.clientRequest.querySelector('button').disabled, false);
+  app.active = 'task-2';
+  app.clientRequests.set(app.active, {
+    id: 'permission',
+    title: 'Native command',
+    detail: '<img src=x onerror=alert(1)>',
+    options: [
+      { id: 'allow', label: 'Allow once' },
+      { id: 'reject', label: 'Reject' }
+    ]
+  });
+  app.render();
+  assert.equal(view.clientRequest.querySelector('img'), null);
+  assert.ok(
+    view.clientRequest.querySelector('pre').textContent.includes('<img')
+  );
+  app.active = null;
+  app.render();
+  assert.equal(view.clientRequest.hidden, true);
+  assert.equal(view.clientRequest.textContent, '');
+  console.log(
+    'PASS: explicit choices, custom answers, drafts, retries, task routing and escaped action details'
+  );
+})().catch((error) => {
+  console.error(error);
+  process.exitCode = 1;
+});

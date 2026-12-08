@@ -128,6 +128,7 @@ def create_app(token, runtime_factory=None, shutdown=None):
                 "research_tools_v1",
                 "client_chat_v1",
                 "client_login_v1",
+                "client_interaction_v1",
             ]
             + (["runtime_upgrade_v1"] if shutdown else []),
             "upgrading": upgrade.draining,
@@ -519,6 +520,20 @@ def create_app(token, runtime_factory=None, shutdown=None):
     @app.post("/v1/{ns}/conversations/{cid}/tasks/{tid}/stop")
     def stop(ns: str, cid: str, tid: str):
         return runtime(ns).chat.stop(cid, tid)
+
+    @app.post("/v1/{ns}/conversations/{cid}/tasks/{tid}/client-requests/{rid}")
+    def answer_client(ns: str, cid: str, tid: str, rid: str, payload: dict):
+        chat = runtime(ns).chat
+        task = chat._task(cid, tid)
+        if task["status"] != "running":
+            raise HTTPException(409, "客户端问题已结束。")
+        try:
+            chat.client_requests.answer(tid, rid, payload)
+        except KeyError:
+            raise HTTPException(409, "客户端问题已结束。") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"ok": True}
 
     @app.get("/v1/{ns}/conversations/{cid}/tasks/{tid}/source/{chunk_id}")
     def source(ns: str, cid: str, tid: str, chunk_id: str):

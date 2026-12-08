@@ -486,9 +486,13 @@ def test_first_run_is_neutral_without_disk_mutation_or_credential_lookup(
         "model": "",
         "follow_main": True,
     }
+    # Installed direct clients (including DeepSeek Harness) are discoverable;
+    # that must not preconfigure any API service or select a client by default.
+    api_settings = {k: v for k, v in public.items() if k != "external_clients"}
     assert not any(
-        name in json.dumps(public).lower() for name in ("deepseek", "siliconflow")
+        name in json.dumps(api_settings).lower() for name in ("deepseek", "siliconflow")
     )
+    assert public["external_clients"]["default"] == "api"
     snapshot = store.snapshot()
     for role in set(DEFAULT["roles"]) - {"memory"}:
         assert snapshot[role] == {

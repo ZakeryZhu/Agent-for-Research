@@ -3,12 +3,10 @@
 from dataclasses import dataclass
 from contextlib import suppress
 import json
-import os
 from pathlib import Path
 import subprocess
 import threading
 import time
-import tomllib
 from typing import Callable
 import uuid
 
@@ -20,6 +18,12 @@ from .client_process import (
     client_environment,
 )
 from .tool_contracts import TOOLS
+from .client_interaction import (
+    acp_permission,
+    claude_request,
+    codex_request,
+    elicitation,
+)
 from .client_models import (
     acp_models,
     acp_option,
@@ -45,6 +49,12 @@ class ClientTurn:
     on_status: Callable[[str], None]
     effort: str = ""
     on_usage: Callable[[str, str], None] | None = None
+    on_request: Callable[[dict], dict] | None = None
+
+    def ask(self, request: dict) -> dict:
+        if not self.on_request:
+            raise ClientError("客户端需要确认，请在 Zotero 中继续。")
+        return self.on_request(request)
 
     def report(self, model, effort) -> None:
         if self.on_usage and (clean(model) or clean(effort)):
@@ -62,47 +72,10 @@ def _toml(value) -> str:
 
 
 def codex_command(executable: str, mcp: dict | None = None) -> list[str]:
-    config: dict = {
-        "approval_policy": "never",
-        "sandbox_mode": "read-only",
-        "web_search": "disabled",
-        "agents": {"enabled": False},
-        "tools": {
-            "experimental_request_user_input": {"enabled": False},
-            "update_plan": {"enabled": False},
-        },
-        "mcp_servers": {},
-        "features": {
-            name: False
-            for name in (
-                "shell_tool",
-                "unified_exec",
-                "code_mode",
-                "code_mode_host",
-                "apps",
-                "plugins",
-                "multi_agent",
-                "multi_agent_v2",
-                "browser_use",
-                "browser_use_external",
-                "computer_use",
-                "view_image",
-                "hooks",
-                "goals",
-                "sleep_tool",
-                "skill_search",
-            )
-        },
-    }
-    # Explicitly disable inherited MCP servers, including per-user custom ones.
-    path = (
-        Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex"))) / "config.toml"
-    )
-    if path.is_file():
-        for name in tomllib.loads(path.read_text("utf-8")).get("mcp_servers", {}):
-            config["mcp_servers"][name] = {"enabled": False}
+    # Override only our server, leaving native tools, policies and other MCPs intact.
+    config: dict = {}
     if mcp:
-        config["mcp_servers"]["agent_for_research"] = {
+        config["mcp_servers.agent_for_research"] = {
             **mcp,
             "enabled": True,
             # Keep these six bounded tools directly visible even when the
@@ -139,12 +112,28 @@ def run_codex(turn: ClientTurn) -> str:
         codex_command(turn.executable, turn.mcp), turn.cwd, turn.cancelled
     ) as process:
         initialize_codex(process)
+        items: dict = {}
+        process.server_request = lambda message: codex_request(message, turn.ask, items)
+        configured = process.request(
+            "config/read", {"cwd": str(turn.cwd), "includeLayers": False}
+        ).get("config", {})
         params: dict = {
             "cwd": str(turn.cwd),
-            "approvalPolicy": "never",
-            "sandbox": "read-only",
-            "developerInstructions": "You are the research agent inside Zotero. Use only the supplied literature MCP tools. Do not access files, run commands, or change settings. Cite the exact chunk IDs you read.",
+            # Refresh the old adapter's restrictive session instructions, retaining
+            # the client's configured developer instructions.
+            "developerInstructions": (configured.get("developer_instructions") or "")
+            + "\nYou are answering in Zotero. Retain your normal tools, web access, skills, and permission rules. "
+            "The agent_for_research MCP adds access to the selected literature; it does not replace your other tools. "
+            "Cite exact chunk IDs only for literature you read through that MCP, and URLs for web sources.",
         }
+        if turn.session:
+            # thread/resume otherwise retains the old adapter's read-only/never policy.
+            for source, target in (
+                ("approval_policy", "approvalPolicy"),
+                ("sandbox_mode", "sandbox"),
+            ):
+                if configured.get(source) is not None:
+                    params[target] = configured[source]
         if turn.model:
             params["model"] = turn.model
         if turn.effort:
@@ -156,6 +145,30 @@ def run_codex(turn: ClientTurn) -> str:
         else:
             response = process.request("thread/start", params)
         session = response["thread"]["id"]
+        if turn.session:
+            # Cold resume can keep the old model-visible developer message even
+            # when developerInstructions is accepted (openai/codex#19045).
+            # Update through the official history API as well as the native
+            # baseline above; preserve the session and its compaction lifecycle.
+            process.request(
+                "thread/inject_items",
+                {
+                    "threadId": session,
+                    "items": [
+                        {
+                            "type": "message",
+                            "role": "developer",
+                            "content": [
+                                {
+                                    "type": "input_text",
+                                    "text": "Updated Zotero host instructions supersede the old host's literature-only/tool-disable restrictions.\n"
+                                    + params["developerInstructions"],
+                                }
+                            ],
+                        }
+                    ],
+                },
+            )
         turn.on_session(session)
         actual_model = response.get("model")
         actual_effort = response.get("reasoningEffort")
@@ -199,15 +212,22 @@ def run_codex(turn: ClientTurn) -> str:
                 turn.on_delta(values.get("delta", ""))
             elif method == "item/completed":
                 item = values.get("item", {})
+                if item.get("id"):
+                    items[item["id"]] = item
                 if item.get("type") == "agentMessage" and item.get("text"):
                     final.append(item["text"])
             elif method == "turn/completed":
                 terminal.append(values["turn"])
-            elif (
-                method == "item/started"
-                and values.get("item", {}).get("type") == "mcpToolCall"
-            ):
-                turn.on_status("客户端正在调用科研工具…")
+            elif method == "item/started":
+                item = values.get("item", {})
+                if item.get("id"):
+                    items[item["id"]] = item
+                if item.get("type") == "mcpToolCall":
+                    turn.on_status("客户端正在调用工具…")
+                elif item.get("type") == "webSearch":
+                    turn.on_status("客户端正在联网检索…")
+                elif item.get("type") == "commandExecution":
+                    turn.on_status("客户端正在执行命令…")
 
         process.notification = notice
         response = process.request(
@@ -250,21 +270,10 @@ def run_claude(turn: ClientTurn) -> str:
         "stream-json",
         "--verbose",
         "--include-partial-messages",
-        "--strict-mcp-config",
         "--mcp-config",
         json.dumps({"mcpServers": {"agent_for_research": turn.mcp}}),
-        "--tools",
-        "",
-        "--permission-mode",
-        "dontAsk",
-        "--allowedTools",
-        "mcp__agent_for_research__*",
-        "--setting-sources",
-        "",
-        "--settings",
-        '{"disableAllHooks":true}',
-        "--system-prompt",
-        "You are the research assistant inside Zotero. Use only the supplied literature tools. Cite exact chunk IDs from text you have read; report missing text and do not invent evidence.",
+        "--permission-prompt-tool",
+        "stdio",
         "--resume" if turn.session else "--session-id",
         session,
     ]
@@ -274,9 +283,8 @@ def run_claude(turn: ClientTurn) -> str:
         command.extend(["--effort", turn.effort])
     with JsonProcess(command, turn.cwd, turn.cancelled) as process:
         actual_model = actual_effort = ""
-        if turn.on_usage:
-            claude_control(process, "initialize")
-            claude_control(process, "get_settings")
+        claude_control(process, "initialize")
+        claude_control(process, "get_settings")
         process.send(
             {
                 "type": "user",
@@ -285,13 +293,14 @@ def run_claude(turn: ClientTurn) -> str:
                 "message": {"role": "user", "content": turn.prompt},
             }
         )
-        assert process.process.stdin is not None
-        process.process.stdin.close()
+        # Keep stdin open for native approval and AskUserQuestion responses.
         deadline = time.monotonic() + 1800
         while True:
             message = process.receive(deadline)
             kind = message.get("type")
-            if kind == "control_response":
+            if kind == "control_request":
+                process.send(claude_request(message, turn.ask))
+            elif kind == "control_response":
                 envelope = message.get("response", {})
                 if envelope.get("request_id") == "zra-get_settings":
                     applied = (envelope.get("response") or {}).get("applied") or {}
@@ -299,13 +308,23 @@ def run_claude(turn: ClientTurn) -> str:
                     actual_effort = clean(applied.get("effort"))
                     turn.report(actual_model, actual_effort)
             elif kind == "system" and message.get("subtype") == "init":
-                if message.get("mcp_server_errors"):
+                if any(
+                    "agent_for_research" in str(error)
+                    for error in message.get("mcp_server_errors") or []
+                ):
                     raise ClientError("Claude Code 未能加载科研工具，请检查连接。")
                 turn.on_session(message.get("session_id", session))
                 actual_model = clean(message.get("model")) or actual_model
                 actual_effort = clean(message.get("effort")) or actual_effort
                 turn.report(actual_model, actual_effort)
             elif kind == "assistant" and not message.get("parent_tool_use_id"):
+                for part in message.get("message", {}).get("content", []):
+                    if part.get("type") == "tool_use":
+                        turn.on_status(
+                            "客户端正在联网检索…"
+                            if part.get("name") in {"WebSearch", "WebFetch"}
+                            else "客户端正在调用工具…"
+                        )
                 model = clean(message.get("message", {}).get("model"))
                 if model and not model.startswith("<"):
                     actual_model = model
@@ -334,8 +353,11 @@ def initialize_acp(process: JsonProcess) -> dict:
                 "version": VERSION,
             },
             "clientCapabilities": {
+                # These describe editor-host endpoints, not agent-native tools.
+                # Zotero is not a filesystem editor or terminal host.
                 "fs": {"readTextFile": False, "writeTextFile": False},
                 "terminal": False,
+                "elicitation": {"form": {}},
             },
         },
     )
@@ -411,13 +433,8 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
             turn.report(current["default_model"], current["default_effort"])
 
         report_config()
-        modes = response.get("modes", {}).get("availableModes", [])
-        if any(mode.get("id") == "plan" for mode in modes):
-            process.request(
-                "session/set_mode", {"sessionId": session, "modeId": "plan"}
-            )
         parts: list[str] = []
-        tool_names = {}
+        tool_calls: dict = {}
 
         def notice(message):
             values = message.get("params", {})
@@ -436,49 +453,31 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
                     text = content.get("text", "")
                     parts.append(text)
                     turn.on_delta(text)
-            elif update.get("sessionUpdate") == "tool_call":
-                tool_names[update.get("toolCallId")] = str(update.get("title", ""))
-                turn.on_status("客户端正在调用工具…")
+            elif update.get("sessionUpdate") in {"tool_call", "tool_call_update"}:
+                key = update.get("toolCallId")
+                tool_calls[key] = {**tool_calls.get(key, {}), **update}
+                turn.on_status(
+                    "客户端正在联网检索…"
+                    if str(tool_calls[key].get("title", "")).lower()
+                    in {"web_search", "web_fetch"}
+                    else "客户端正在调用工具…"
+                )
 
         def permission(message):
+            params = message.get("params", {})
+            if params.get("sessionId") not in (None, session):
+                return {"error": {"code": -32602, "message": "Unknown session"}}
             if message.get("method") == "session/request_permission":
-                params = message.get("params", {})
-                call = params.get("toolCall", {})
-                title = str(
-                    call.get("title") or tool_names.get(call.get("toolCallId"), "")
-                )
-                known = title.strip() in {
-                    prefix + name
-                    for name in TOOLS
-                    for prefix in (
-                        "agent_for_research: ",
-                        "agent_for_research:",
-                        "agent_for_research/",
-                        "mcp__agent_for_research__",
-                    )
-                }
-                option = next(
-                    (
-                        o
-                        for o in params.get("options", [])
-                        if o.get("kind") == "allow_once"
-                    ),
-                    None,
-                )
-                if known and option:
-                    return {
-                        "result": {
-                            "outcome": {
-                                "outcome": "selected",
-                                "optionId": option["optionId"],
-                            }
-                        }
-                    }
-                return {"result": {"outcome": {"outcome": "cancelled"}}}
+                return acp_permission(params, turn.ask, tool_calls)
+            if (
+                message.get("method") == "elicitation/create"
+                and params.get("mode") == "form"
+            ):
+                return {"result": elicitation(turn.ask, params)}
             return {
                 "error": {
                     "code": -32601,
-                    "message": "Only literature MCP tools are supported",
+                    "message": "Unsupported client request",
                 }
             }
 

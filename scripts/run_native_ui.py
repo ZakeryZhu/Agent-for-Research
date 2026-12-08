@@ -177,6 +177,8 @@ def run():
             if os.environ.get("ZRA_LIFECYCLE_UI_ONLY") == "1"
             else "settings_layout_ui_checks.js"
             if os.environ.get("ZRA_SETTINGS_LAYOUT_UI_ONLY") == "1"
+            else "client_interaction_ui_checks.js"
+            if os.environ.get("ZRA_CLIENT_INTERACTION_UI_ONLY") == "1"
             else "model_search_ui_checks.js"
             if os.environ.get("ZRA_MODEL_SEARCH_UI_ONLY") == "1"
             else "capacity_ui_checks.js"

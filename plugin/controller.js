@@ -17,6 +17,8 @@ var ZRA = {
   draft: '',
   active: null,
   streams: new Map(),
+  clientRequests: new Map(),
+  clientReplies: new Set(),
   sourceRows: [],
   settings: null,
   destroyed: false,
@@ -1894,6 +1896,12 @@ var ZRA = {
             this.adoptContextUsage(cid, e.context_usage);
             continue;
           }
+          if (e.type === 'client_request') {
+            if (e.request) this.clientRequests.set(tid, e.request);
+            else this.clientRequests.delete(tid);
+            if (cid === this.conversation) this.render();
+            continue;
+          }
           if (cid !== this.conversation) continue;
           if (e.type === 'client_run') {
             const m = this.messages.find((m) => m.id === e.message_id);
@@ -1915,6 +1923,7 @@ var ZRA = {
             }
           }
           if (['completed', 'stopped', 'error'].includes(e.type)) {
+            this.clientRequests.delete(tid);
             if (e.browser_returned && this.active === tid)
               this.returnFromBrowser();
             const terminal = (this.terminalMessages ??= new Map());
@@ -1946,6 +1955,25 @@ var ZRA = {
         );
     } finally {
       this.streams.delete(tid);
+    }
+  },
+  async replyToClient(cid, tid, rid, payload) {
+    if (this.clientReplies.has(rid)) return;
+    this.clientReplies.add(rid);
+    this.render();
+    try {
+      await this.api(
+        this.path(
+          '/conversations/' + cid + '/tasks/' + tid + '/client-requests/' + rid
+        ),
+        'POST',
+        payload
+      );
+      if (this.clientRequests.get(tid)?.id === rid)
+        this.clientRequests.delete(tid);
+    } finally {
+      this.clientReplies.delete(rid);
+      this.render();
     }
   },
   returnFromBrowser() {

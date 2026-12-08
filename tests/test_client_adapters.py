@@ -83,6 +83,14 @@ def test_codex_stream_and_session(transport, resumed):
     def request(method, params):
         if method == "account/read":
             return {"account": {"type": "chatgpt"}}
+        if method == "config/read":
+            return {
+                "config": {
+                    "approval_policy": "on-request",
+                    "sandbox_mode": "workspace-write",
+                    "developer_instructions": "Personal client instructions",
+                }
+            }
         if method.startswith("thread/"):
             return {
                 "thread": {"id": "saved-thread"},
@@ -125,14 +133,28 @@ def test_codex_stream_and_session(transport, resumed):
     assert adapters.run_codex(turn) == "回答"
     assert reports == [("resolved", "high"), ("fallback", "high")]
     assert dict(process.calls)["turn/start"]["effort"] == "high"
-    assert process.calls[2][1]["model"] == "preferred"
-    assert process.calls[2][1]["config"]["model_reasoning_effort"] == "high"
+    assert process.calls[3][1]["model"] == "preferred"
+    assert process.calls[3][1]["config"]["model_reasoning_effort"] == "high"
     assert deltas == ["回答"] and sessions == ["saved-thread"] and process.closed
-    method, args = process.calls[2]
+    method, args = process.calls[3]
     assert method == ("thread/resume" if resumed else "thread/start")
-    assert args["approvalPolicy"] == "never" and args["sandbox"] == "read-only"
+    assert args["developerInstructions"].startswith("Personal client instructions")
+    if resumed:
+        update = dict(process.calls)["thread/inject_items"]
+        assert update["threadId"] == turn.session
+        assert update["items"][0]["role"] == "developer"
+        assert (
+            "Personal client instructions" in update["items"][0]["content"][0]["text"]
+        )
+        assert (
+            args["approvalPolicy"] == "on-request"
+            and args["sandbox"] == "workspace-write"
+        )
+    else:
+        assert "thread/inject_items" not in dict(process.calls)
+        assert "approvalPolicy" not in args and "sandbox" not in args
     overrides = tomllib.loads("\n".join(commands[0][4::2]))
-    assert not overrides["features"]["shell_tool"]
+    assert set(overrides) == {"mcp_servers"}
     assert overrides["mcp_servers"]["agent_for_research"]["enabled"]
 
 
@@ -155,18 +177,19 @@ def test_codex_cancellation_interrupts_and_closes(transport):
     assert process.sent[-1]["method"] == "turn/interrupt" and process.closed
 
 
-def test_codex_honors_custom_home_and_disables_inherited_servers(tmp_path, monkeypatch):
+def test_codex_preserves_client_config_and_inherited_servers(tmp_path, monkeypatch):
     monkeypatch.setenv("CODEX_HOME", str(tmp_path))
     (tmp_path / "config.toml").write_text(
         '[mcp_servers.private]\ncommand="private"\n', encoding="utf-8"
     )
     command = adapters.codex_command("codex")
     config = tomllib.loads("\n".join(command[4::2]))
-    assert config["mcp_servers"]["private"]["enabled"] is False
+    assert config == {}
+    assert (tmp_path / "config.toml").read_text().startswith("[mcp_servers.private]")
 
 
 @pytest.mark.parametrize("resumed", [False, True])
-def test_claude_only_supplied_tools_and_stream(transport, resumed):
+def test_claude_preserves_native_tools_settings_and_stream(transport, resumed):
     process, turn, commands, deltas, sessions = transport
     reports = []
     turn.on_usage = lambda m, e: reports.append((m, e))
@@ -196,10 +219,12 @@ def test_claude_only_supplied_tools_and_stream(transport, resumed):
     ]
     assert adapters.run_claude(turn) == "回答"
     args = commands[0]
-    assert args[args.index("--tools") + 1] == ""
-    assert args[args.index("--permission-mode") + 1] == "dontAsk"
+    assert "--tools" not in args and "--permission-mode" not in args
+    assert "--setting-sources" not in args and "--settings" not in args
+    assert "--system-prompt" not in args and "--allowedTools" not in args
+    assert args[args.index("--permission-prompt-tool") + 1] == "stdio"
     assert ("--resume" if resumed else "--session-id") in args
-    assert "--strict-mcp-config" in args
+    assert "--strict-mcp-config" not in args and not process.process.stdin.closed
     assert process.sent[-1]["message"]["content"] == "中文问题"
     assert args[args.index("--effort") + 1] == "high"
     assert args[args.index("--model") + 1] == "opus"
@@ -234,6 +259,13 @@ def test_acp_session_stream_permissions_and_replay(
     reports = []
     turn.on_usage = lambda model, level: reports.append((model, level))
     rejected = []
+    approvals = []
+
+    def choose(request):
+        approvals.append(request)
+        return {"option": "yes", "answers": {}}
+
+    turn.on_request = choose
 
     def request(method, params):
         if method == "initialize":
@@ -262,6 +294,10 @@ def test_acp_session_stream_permissions_and_replay(
             assert params["mcpServers"][0]["env"] == [{"name": "UTF8", "value": "1"}]
             return {
                 "sessionId": "saved",
+                "modes": {
+                    "availableModes": [{"id": "plan"}, {"id": "agent"}],
+                    "currentModeId": "agent",
+                },
                 "configOptions": [
                     {"id": "model", "category": "model", "currentValue": "previous"}
                 ],
@@ -328,11 +364,13 @@ def test_acp_session_stream_permissions_and_replay(
         + {"new": "new", "resume": "resume", "load": "load"}[resume_capability]
     )
     assert [r["result"]["outcome"]["outcome"] for r in rejected] == [
-        "cancelled",
-        "cancelled",
-        "cancelled",
+        "selected",
+        "selected",
+        "selected",
         "selected",
     ]
+    assert len(approvals) == 3
+    assert not any(method == "session/set_mode" for method, _ in process.calls)
     assert process.closed
 
 

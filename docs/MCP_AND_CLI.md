@@ -64,12 +64,22 @@ The client's actual account, model availability, terms and usage limits apply;
 choosing a client does not guarantee free or unlimited usage. Separately enabled
 indexing/OCR/embedding still follows the backend's settings.
 
-Client mode currently uses synchronized local literature. The plugin's browser
-online-search workflow remains available in API mode. The supplied MCP tools
-cannot execute commands or modify files. Codex and Claude adapters disable their
-built-in command tools for these sessions; Antigravity runs with the official
-client's permission policies and the adapter rejects non-literature approval
-requests. This is not a general-purpose security sandbox for a third-party client.
+Direct-client sessions retain the client's native tools, web search, configured
+MCP servers, and permission policies. The research MCP is added to that setup;
+its six tools remain read-only and scoped to the selected literature. Native web
+search needs no plugin online-search toggle. The plugin's separate browser/search
+workflow and its toggle remain available for API-mode conversations.
+
+Client questions and permission requests appear inside the Zotero composer.
+Users can select an offered answer, type their own answer, accept or reject an
+action, or cancel the question. Nothing is approved by the presence of a card:
+the response must target the live conversation, task and request. Stopping a task
+also cancels its pending interaction. Codex requestUserInput, Claude
+AskUserQuestion, native action approvals, and ACP/MCP form elicitation are
+supported when the client exposes those protocols. Resumed Codex sessions receive
+an explicit host-instruction update through the official protocol, so an older
+literature-only instruction cannot silently survive the upgrade. Native tool availability
+still depends on the chosen client's version, configuration and account.
 
 Each reverse-mode tool call rechecks the live authorization and the task's original
 source versions. Newly added documents are not silently added to an ongoing task.
@@ -224,6 +234,18 @@ Native-client acceptance remains a separate check. Codex CLI
 read a synthetic chunk through MCP, returned a verified page citation, and recalled
 the prior turn after its session resumed. The installed Zotero interface also passed
 a two-turn Codex conversation, remembered the first turn's test word, and showed a
-successful connection check in Settings. Claude Code `2.1.332` and Antigravity
-`1.5.26` were installed and their command interfaces checked; live answer validation
-requires the user's sign-in. Native macOS client/UI acceptance remains to be run.
+successful connection check in Settings.
+
+On 2026-12-09, Codex `0.171.0-alpha.13.2` and DeepSeek Harness `0.2.0-rc.2`
+both used native web search and the research MCP in the same synthetic test,
+returned public-source URLs and verified local citations, and recalled the
+previous turn after resume. An additional Codex test created a session with the
+old restricted adapter, then resumed it with the new adapter: native web search
+worked and the earlier test word was retained. An isolated native Zotero profile
+passed 15 interaction checks, including choices, free text, retry, cancellation,
+approval/rejection, narrow-panel layout and hiding the API web toggle in client mode.
+
+Claude Code `2.1.332` returned an unauthenticated state in the current environment,
+and Antigravity `1.5.26` did not establish an authenticated session. Their protocol
+and interaction paths passed offline checks; live completion remains unverified
+until sign-in. Native macOS client/UI acceptance remains to be run.

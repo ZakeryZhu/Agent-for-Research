@@ -1058,6 +1058,10 @@ var ZRAChatView = (() => {
       this.box.append(footer);
       this.composer = this.el('div', undefined, 'zra-composer');
       footer.append(this.composer);
+      this.clientRequest = this.el('section', undefined, 'zra-client-request');
+      this.clientRequest.hidden = true;
+      this.clientRequest.setAttribute('aria-label', zraT('客户端交互'));
+      this.composer.append(this.clientRequest);
       const handle = this.el('div', undefined, 'zra-resize-input');
       handle.tabIndex = 0;
       handle.setAttribute('role', 'separator');
@@ -1709,8 +1713,8 @@ var ZRAChatView = (() => {
         ) ||
         (preparing && submission.cancelled);
       const canStop = active || preparing;
-      this.onlineLabel.hidden = !this.app.settings;
       const clientMode = !!this.app.selectedModelChoice()?.backend;
+      this.onlineLabel.hidden = !this.app.settings || clientMode;
       this.onlineSearch.disabled =
         clientMode ||
         !this.app.onlineReady() ||
@@ -1719,10 +1723,11 @@ var ZRAChatView = (() => {
       this.onlineSearch.checked =
         !clientMode && !!this.app.getPref('onlineSearchEnabled', false);
       this.onlineLabel.title = clientMode
-        ? zraT('客户端模式使用已同步的本地文献')
+        ? ''
         : this.app.onlineReady()
           ? zraT('开启后可在问题中指定网站，自动使用已连接网页；再次点击关闭')
           : zraT('在设置中连接网站或配置公网检索');
+      this.renderClientRequest();
       if (this.sending !== canStop) {
         this.sending = canStop;
         this.send.replaceChildren(icon(this.doc, canStop ? 'stop' : 'send'));
@@ -1832,6 +1837,124 @@ var ZRAChatView = (() => {
       if (this.progress.hidden !== !notice) this.progress.hidden = !notice;
       this.refreshIndex();
       this.renderContextUsage();
+    }
+    renderClientRequest() {
+      if (!this.clientRequest) return;
+      const tid = this.app.active;
+      const request = this.app.clientRequests?.get(tid);
+      this.clientRequest.hidden = !request;
+      if (!request) {
+        this.clientRequestId = null;
+        this.clientRequest.replaceChildren();
+        return;
+      }
+      if (this.clientRequestId !== request.id) {
+        this.clientRequestId = request.id;
+        const cid = this.app.conversation;
+        this.clientRequest.replaceChildren(
+          this.el(
+            'strong',
+            (request.client ? request.client + ' · ' : '') + zraT(request.title)
+          )
+        );
+        if (request.detail) {
+          const details = this.el('details');
+          details.open = true;
+          details.append(
+            this.el('summary', zraT('查看操作内容')),
+            this.el('pre', request.detail)
+          );
+          this.clientRequest.append(details);
+        }
+        const fields = [];
+        for (const question of request.questions || []) {
+          const group = this.el('fieldset');
+          group.append(this.el('legend', question.question));
+          if (question.description)
+            group.append(this.el('p', question.description));
+          const choices = [];
+          for (const option of question.options || []) {
+            const label = this.el(
+              'label',
+              undefined,
+              'zra-client-answer-option'
+            );
+            const input = this.el('input');
+            input.type = question.multiple ? 'checkbox' : 'radio';
+            input.name = request.id + '-' + question.id;
+            input.value = option.label;
+            label.append(input, this.el('span', option.label));
+            if (option.description)
+              label.append(this.el('small', option.description));
+            group.append(label);
+            choices.push(input);
+          }
+          const input = this.el(
+            question.type === 'json' ||
+              ['object', 'array'].includes(question.type)
+              ? 'textarea'
+              : 'input'
+          );
+          if (input.localName === 'input')
+            input.type = question.secret ? 'password' : 'text';
+          input.autocomplete = 'off';
+          input.setAttribute('aria-label', question.question);
+          input.placeholder = zraT(
+            choices.length ? '也可以输入自己的回答' : '输入回答'
+          );
+          input.dataset.questionId = question.id;
+          if (!question.multiple) {
+            input.addEventListener('input', () => {
+              if (input.value)
+                for (const choice of choices) choice.checked = false;
+            });
+            for (const choice of choices)
+              choice.addEventListener('change', () => {
+                if (choice.checked) input.value = '';
+              });
+          }
+          group.append(input);
+          fields.push([
+            question.id,
+            () =>
+              [
+                ...choices
+                  .filter((choice) => choice.checked)
+                  .map((choice) => choice.value),
+                input.value.trim()
+              ]
+                .filter(Boolean)
+                .join(' / ')
+          ]);
+          this.clientRequest.append(group);
+        }
+        const result = this.el('p', '', 'zra-client-answer-result');
+        result.setAttribute('role', 'status');
+        const actions = this.el('div', undefined, 'zra-client-actions');
+        for (const option of request.options || []) {
+          const button = this.button(zraT(option.label), async () => {
+            result.textContent = '';
+            try {
+              await this.app.replyToClient(cid, tid, request.id, {
+                option: option.id,
+                answers: Object.fromEntries(
+                  fields.map(([id, value]) => [id, value()])
+                )
+              });
+            } catch (error) {
+              result.textContent = zraT(error.message);
+            }
+          });
+          button.dataset.clientAnswer = option.id;
+          actions.append(button);
+        }
+        this.clientRequest.append(actions, result);
+      }
+      const busy = !!this.app.clientReplies?.has(request.id);
+      for (const control of this.clientRequest.querySelectorAll(
+        'button,input,textarea'
+      ))
+        control.disabled = busy;
     }
     renderContextUsage() {
       if (!this.contextMeter) return;
