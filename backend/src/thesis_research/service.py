@@ -48,12 +48,12 @@ class ResearchService:
             raise KeyError(conversation_id)
         messages = self.store.conversation_messages(conversation_id)
         tasks = self.store.conversation_tasks(conversation_id)
-        from .ui import display_status
+        from .presentation import display_status
         tool_stops = {task["task_id"]: display_status(task) for task in tasks
                       if task.get("end_reason") in {"tool_failures", "tool_batch_limit"}}
         for message in messages:
             if message["role"] == "assistant" and not message.get("display_content") and message.get("task_id"):
-                from .ui import format_response
+                from .presentation import format_response
                 message["display_content"] = format_response(self.get_task(message["task_id"]))
             elif message["role"] == "assistant" and message.get("display_content") and message.get("task_id") in tool_stops:
                 message["display_content"] = message["display_content"].replace(
@@ -68,7 +68,7 @@ class ResearchService:
 
     def _save_conversation_answer(self, conversation_id: str, payload: dict[str, Any],
                                   source_ids: list[str], context_text: str) -> None:
-        from .ui import format_response
+        from .presentation import format_response
         display = format_response(payload)
         self.store.add_conversation_message(
             conversation_id, "assistant", payload.get("result") or "", task_id=payload["task_id"],
@@ -141,7 +141,7 @@ class ResearchService:
                 from .conversation_context import finalize_context_turn
                 finalize_context_turn(self.store, task_id, result, history_refs, status)
                 return
-            from .ui import format_response
+            from .presentation import format_response
             # Search candidates and failures belong to source/process details.
             # Never append a second bibliography to the model's answer, even
             # when a follow-up is not classified as a literature review.
@@ -335,7 +335,7 @@ class ResearchService:
                 audited += "\n\n检索方式：SiliconFlow Embedding 不可用，本次使用本地 BM25 词项检索。"
             self.store.finish_task(task_id, outcome["status"], outcome["end_reason"], audited)
             if task.get('conversation_id'):
-                from .ui import format_response
+                from .presentation import format_response
                 saved_task = self.store.get_task(task_id)
                 assert saved_task is not None, 'Task disappeared during resume'
                 payload = saved_task | {'references': refs}

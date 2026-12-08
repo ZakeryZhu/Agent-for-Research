@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),path=require('path');
 const source=fs.readFileSync(path.join(__dirname,'../browser-extension/background.js'),'utf8');
-const build=source.match(/const BUILD='([^']+)'/)[1];
+const build=source.match(/const\s+BUILD\s*=\s*['"]([^'"]+)['"]/)[1];
 function event(){return {handlers:[],addListener(f){this.handlers.push(f);}};}
 const messages=[],scripts=[],navigations=[],created=[],approvedSites=new Set(['https://*/*']),map=new Map([[21,{id:21,url:'https://kns.cnki.net/search',title:'CNKI',status:'complete'}]]);
 const port={onDisconnect:event(),onMessage:event(),postMessage(m){messages.push(m)},disconnect(){}};

@@ -1,9 +1,11 @@
 """Per-turn cancellation and the public portion of the model output protocol."""
 
-from contextvars import ContextVar
-from typing import TYPE_CHECKING
-if TYPE_CHECKING:
-    from .workspace import ChatTurn
+from research_core.cancellation import (
+    active_turn as active_turn,
+    current_turn as current_turn,
+    check_cancelled as check_cancelled,
+    TurnCancelled as TurnCancelled,
+)
 import json
 import re
 
@@ -13,10 +15,6 @@ STREAM_PROTOCOL_ERRORS = frozenset({
     'model_stream_length', 'model_stream_content_filter',
 })
 UNCONFIRMED_ANSWER_REASONS = STREAM_PROTOCOL_ERRORS | {'cancelled','interrupted','model_request_failed'}
-
-
-class TurnCancelled(RuntimeError):
-    pass
 
 
 TOOL_FINISH_REASONS = frozenset({'tool_calls', 'function_call'})
@@ -92,20 +90,6 @@ def validate_tool_stream(answer, finish_reason, *, require_finish=True):
             raise IncompleteToolStream('invalid_arguments', finish_reason) from None
         if not isinstance(args, dict):
             raise IncompleteToolStream('invalid_arguments', finish_reason)
-
-
-active_turn:ContextVar['ChatTurn | None'] = ContextVar('active_research_turn', default=None)
-
-
-def current_turn(task_id):
-    turn = active_turn.get()
-    return turn if turn is not None and turn.task_id == task_id else None
-
-
-def check_cancelled(task_id):
-    turn = current_turn(task_id)
-    if turn is not None and turn.cancelled.is_set():
-        raise TurnCancelled('cancelled')
 
 
 def recognizable_answer(text):

@@ -16,10 +16,15 @@ def main():
     commands = []
     if args.only != 'tests':
         commands.extend([
+            [sys.executable, 'scripts/check_architecture.py'],
+            ['node', 'scripts/check_js_architecture.mjs'],
+            [sys.executable, 'scripts/check_unused.py'],
+            ['node', 'node_modules/knip/bin/knip.js', '--config', 'knip.config.mjs', '--no-progress'],
+            [sys.executable, 'scripts/check_format.py'],
             [sys.executable, '-m', 'ruff', 'check', 'backend/src', 'tests', 'scripts'],
             *[['node', 'node_modules/pyright/index.js', '--pythonpath', sys.executable,'--pythonplatform',platform]
               for platform in ('Linux','Windows','Darwin')],
-            ['node', 'node_modules/eslint/bin/eslint.js', 'plugin', 'browser-extension', 'ui', 'scripts', 'eslint.config.mjs', '--max-warnings=0'],
+            ['node', 'node_modules/eslint/bin/eslint.js', 'plugin', 'browser-extension', 'ui', 'backend/src/thesis_research/chat_assets', 'scripts', 'eslint.config.mjs', 'knip.config.mjs', '--max-warnings=0'],
             [sys.executable, 'scripts/build_i18n.py', '--check'],
         ])
     if args.only != 'static':

@@ -6,7 +6,7 @@ const readonly = names => Object.fromEntries(names.map(name => [name, 'readonly'
 export default [
   { ignores: ['node_modules/**', 'work/**', 'dist/**', 'build/**', '.runtime/**', '**/i18n.js'] },
   {
-    files: ['plugin/**/*.js', 'browser-extension/**/*.js', 'ui/**/*.js', 'scripts/**/*.{js,cjs,mjs}', 'eslint.config.mjs'],
+    files: ['plugin/**/*.js', 'browser-extension/**/*.js', 'ui/**/*.js', 'scripts/**/*.{js,cjs,mjs}', 'backend/src/thesis_research/chat_assets/*.js', 'eslint.config.mjs', 'knip.config.mjs'],
     rules: {
       ...js.configs.recommended.rules,
       'no-unused-vars': ['error', { argsIgnorePattern: '^_', caughtErrors: 'none' }],
@@ -36,9 +36,10 @@ export default [
     languageOptions: { globals: { ...globals.serviceworker, researchPage: 'readonly' } },
   },
   {
-    files: ['scripts/**/*.{cjs,mjs}', 'eslint.config.mjs'],
+    files: ['scripts/**/*.{cjs,mjs}', 'eslint.config.mjs', 'knip.config.mjs'],
     languageOptions: { globals: globals.node },
   },
+  { files: ['backend/src/thesis_research/chat_assets/chat.js'], languageOptions: { globals: globals.browser } },
   // These script exports are loaded by Zotero, JXA or the i18n builder.
   ...Object.entries({
     'plugin/chat-view.js': 'ZRAChatView',

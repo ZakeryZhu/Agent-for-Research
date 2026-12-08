@@ -584,7 +584,7 @@ class ChatWorkspace:
                     context_usage=conversation_context_usage(self.store, conversation))
 
     def detail(self, conversation, task_id) -> dict[str,Any]:
-        from .ui import format_work_log
+        from .presentation import format_work_log
         self._task(conversation, task_id)
         with self.lock:
             active_job = task_id in self.jobs
@@ -668,7 +668,7 @@ class ChatWorkspace:
 def create_app(service=None):
     import gradio as gr  # Optional developer UI, never imported by the plugin service.
     from .service import ResearchService
-    from .ui import APP_CSS, build_app
+    from .debug_ui import APP_CSS, build_app
     service = service or ResearchService()
     chat = ChatWorkspace(service)
     app = FastAPI()

@@ -1,6 +1,6 @@
 const fs=require('fs'),vm=require('vm'),assert=require('node:assert/strict'),path=require('path');
 const source=fs.readFileSync(path.join(__dirname,'../browser-extension/popup.js'),'utf8');
-const BUILD=source.match(/const BUILD='([^']+)'/)[1];
+const BUILD=source.match(/const\s+BUILD\s*=\s*['"]([^'"]+)['"]/)[1];
 const flush=async()=>{for(let n=0;n<8;n++)await new Promise(setImmediate)};
 function setup(state={build:BUILD,enabled:true,connected:true,tabs:[{id:7}]},saved={},locale=null){
   const elements=Object.fromEntries(['status','connect','disconnect'].map(k=>[k,{textContent:'',disabled:false}]));

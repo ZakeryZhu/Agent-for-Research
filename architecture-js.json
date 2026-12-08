@@ -1,0 +1,31 @@
+{
+  "roots": ["plugin", "browser-extension", "ui", "backend/src/thesis_research/chat_assets"],
+  "entries": ["plugin/bootstrap.js", "plugin/shot-ocr-macos.js", "ui/runtime.js", "backend/src/thesis_research/chat_assets/chat.js"],
+  "modules": ["backend/src/thesis_research/chat_assets/chat.js"],
+  "htmlEntries": ["browser-extension/popup.html", "backend/src/thesis_research/chat_assets/chat.html"],
+  "manifests": ["browser-extension/manifest.json"],
+  "globals": {
+    "plugin": {
+      "ZRA": "plugin/controller.js",
+      "ZRAI18n": "plugin/i18n.js",
+      "ZRAChatPresentation": "plugin/chat-presentation.js",
+      "ZRAChatView": "plugin/chat-view.js",
+      "ZRARuntime": "plugin/runtime-installer.js",
+      "ZRAShots": "plugin/screenshot.js"
+    },
+    "browser-extension": {
+      "ZRAI18n": "browser-extension/i18n.js",
+      "researchPage": "browser-extension/adapter.js"
+    },
+    "backend/src/thesis_research/chat_assets": {
+      "ZRAI18n": "backend/src/thesis_research/chat_assets/i18n.js"
+    }
+  },
+  "forbidden": [
+    {"from": "plugin/controller.js", "to": ["plugin/bootstrap.js"]},
+    {"from": "plugin/chat-presentation.js", "to": ["plugin/controller.js", "plugin/chat-view.js", "plugin/runtime-installer.js", "plugin/screenshot.js", "plugin/bootstrap.js"]},
+    {"from": "plugin/chat-view.js", "to": ["plugin/controller.js", "plugin/runtime-installer.js", "plugin/screenshot.js", "plugin/bootstrap.js"]},
+    {"from": "plugin/runtime-installer.js", "to": ["plugin/controller.js", "plugin/chat-view.js", "plugin/chat-presentation.js", "plugin/bootstrap.js"]},
+    {"from": "browser-extension/adapter.js", "to": ["browser-extension/background.js", "browser-extension/popup.js"]}
+  ]
+}

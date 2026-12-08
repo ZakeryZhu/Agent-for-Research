@@ -185,7 +185,7 @@ class EnhancementWorker:
             self.registry.wake.wait(1); self.registry.wake.clear()
 
     def publish_pages(self, row, native, enhanced):
-        from .indexing import store_text
+        from .text_store import store_text
         chunks, doc, info, tables, images = assemble(row['path'], row['sha256'], native['pages'], native['pending'], enhanced)
         if not doc or not self.registry.current(row): return
         if file_sha256(Path(row['path'])) != row['sha256']: return

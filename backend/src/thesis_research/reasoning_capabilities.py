@@ -10,7 +10,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from .model_protocol import ChatOptions, resolve_protocol
+from .protocol_types import ChatOptions, resolve_protocol
 
 LEVEL = re.compile(r'^[a-z][a-z0-9_-]{0,31}$')
 WIRES = {'effort', 'thinking', 'enable_thinking'}

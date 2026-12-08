@@ -9,7 +9,7 @@ import tomllib
 import zipfile
 
 ROOT = Path(__file__).resolve().parents[1]
-EXCLUDED = {'work', 'outputs', '.local', 'dist', 'build', '.venv', '.runtime', '.git', '__pycache__', '.pytest_cache', 'node_modules', '.ruff_cache'}
+EXCLUDED = {'work', 'outputs', '.local', 'dist', 'build', '.venv', '.runtime', '.git', '__pycache__', '.pytest_cache', 'node_modules', '.ruff_cache', '.import_linter_cache'}
 
 
 def release_versions(root):

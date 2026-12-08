@@ -15,8 +15,9 @@ npm ci --ignore-scripts --no-audit --no-fund
 npm run check
 ```
 
-The same entry point runs in CI. `npm run check:static` runs Ruff, the full-backend
-Pyright gate, ESLint and the generated-translation consistency check.
+The same entry point runs in CI. `npm run check:static` runs architecture and
+cycle checks, unused-code analysis, formatting, Ruff, the full-backend Pyright
+gate, ESLint and the generated-translation consistency check.
 `npm test` runs all offline JavaScript regression scripts and the Python suite.
 These tests use fixtures and temporary runtime homes, not model API credentials.
 Native Zotero UI/installation tests and real OCR model acceptance remain separate
@@ -28,11 +29,55 @@ weights. Both static checks and the complete regression suite install `ocr` and
 `debug-ui`, so optional backend modules are checked against their real dependency
 interfaces too. These development dependencies do not change the user's runtime.
 
-Ruff currently gates Python correctness rules (`E9`, `F`) across the backend,
-scripts and tests. A repository-wide formatting migration is not part of this
-gate. ESLint checks Zotero scripts, JXA, browser-extension scripts, Node scripts
-and the i18n source with their actual host globals. Generated locale bundles
+Ruff gates Python correctness rules (`E9`, `F`) across the backend, scripts and
+tests. ESLint checks Zotero scripts, JXA, browser-extension scripts, the optional
+web chat, Node scripts and the i18n source with their actual host globals. Generated locale bundles
 are checked through `scripts/build_i18n.py --check` instead.
+
+### Architecture, cycles, unused code and formatting
+
+| Command | Required behavior |
+| --- | --- |
+| `npm run check:architecture` | Reject forbidden dependencies and Python/JavaScript import cycles. |
+| `npm run check:unused` | Reject unused JS files/exports/dependencies and high-confidence Python findings; save uncertain Python candidates for review. |
+| `npm run format:check` | Check Ruff formatting for Python and Prettier formatting for JS, JSON, CSS and YAML; verify generated dictionaries. |
+| `npm run format` | Apply those formatters and regenerate all three dictionaries locally. |
+
+`.importlinter` enforces five Python boundaries, including indirect and lazy
+imports. Shared `research_core` transport cannot depend on application packages;
+chunking cannot depend on retrieval or orchestration; retrieval cannot depend on
+the research/Zotero application. Storage and shared presentation/model protocols
+cannot import UI or application bootstrap modules. The two application packages
+still collaborate; this does not claim a complete clean-architecture migration.
+Every backend package must be declared in this file. `check_architecture.py`
+discovers all backend modules and rejects runtime import cycles. Imports guarded
+by `TYPE_CHECKING` do not execute and are excluded from this runtime graph; Pyright
+still checks their types.
+
+`architecture-js.json` describes the actual Zotero, browser and web-chat hosts.
+`scripts/quality/js_graph.mjs` parses standard imports, `importScripts`, Zotero's
+`loadSubScript`, HTML/manifest entries and references to declared host globals.
+It rejects imports between different hosts and reverse dependencies from view
+helpers into the controller/bootstrap layer. Scope analysis distinguishes a
+local variable from a host global. Nonliteral loader paths fail for review;
+callback objects and arbitrary computed property access are not a complete
+runtime call graph. New host entries/globals must be declared explicitly.
+
+Knip uses that host graph plus native/Node test entry points to find unused JS
+files, exports and dependencies. Do not mark every production file as an entry:
+that would hide abandoned files. Classic scripts expose some interfaces through
+globals, so ESLint also checks unused local variables and imports. Vulture scans
+the **entire** Python backend: confidence >= 90 fails CI; lower-confidence
+findings, including framework callbacks and serialized fields, go to
+`work/quality/unused-python.json`, uploaded as the `unused-code-review` artifact.
+Review these candidates before removal; neither analyzer proves all runtime code
+is reachable. There is no blanket suppression list or automatic deletion step.
+
+Formatting uses pinned Ruff/Prettier versions and LF line endings. CI checks
+without rewriting or committing code. Generated `i18n.js` files are formatted
+through their source `ui/runtime.js` and regenerated, never edited directly.
+Negative fixture tests intentionally introduce forbidden imports, cycles,
+orphan files, unused exports and invalid syntax to verify that the gates fail.
 
 Pyright's required `basic` gate covers every Python module under `backend/src`,
 including OCR, browser adapters and the optional Gradio interface. New backend

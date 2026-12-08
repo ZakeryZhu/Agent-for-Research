@@ -10,6 +10,7 @@ from pathlib import Path
 from rag_chunking.docling_parser import file_sha256, stable_document_id
 from thesis_rag.embedding import EmbeddingConfigurationError
 from thesis_research.retrieval import query_terms_full
+from .text_store import store_text as store_text
 from .stages import VectorPaused
 from .pdf_pages import VERSION, quick_plan, fast_chunks
 from .pdf_job import PdfPaused, PdfProcess, convert_pdf
@@ -24,15 +25,6 @@ _LOCKS = [threading.Lock() for _ in range(32)]
 def stamp(path):
     st=path.stat()
     return st.st_size,st.st_mtime_ns
-
-
-def store_text(rag,rows,tables=(),images=()):
-    first=rows[0]
-    doc={k:first[k] for k in ('document_id','source_sha256','source_path','document_name','chunking_version')}
-    doc.update(normalization_version='safe-normalization-v1',embedding_model=rag.config.embedding_model,
-               ingestion_fingerprint=rag._fingerprint(rows))
-    if not rag.metadata.get_document(doc['document_id']):
-        rag.metadata.replace_document(doc,rows,list(tables),list(images))
 
 
 def create_fts(rag,doc,cancelled=None):

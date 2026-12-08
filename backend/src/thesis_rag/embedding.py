@@ -63,9 +63,9 @@ class SiliconFlowEmbedding(BaseEmbedding):
                 options = {}
                 # Background indexing keeps its existing transport. A research
                 # query must release its socket immediately when the user stops.
-                from thesis_research.streaming import active_turn
+                from research_core.cancellation import active_turn
                 if active_turn.get() is not None and not self._custom_client:
-                    from thesis_research.cancellable_io import post
+                    from research_core.http import post
                     options['timeout'] = self.timeout_seconds
                 response = post(
                     url,
