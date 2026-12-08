@@ -9,8 +9,18 @@ import sys
 from .paths import atomic_json
 from .client_process import ClientError
 
-CLIENTS = {"codex": "Codex", "claude": "Claude Code", "antigravity": "Antigravity"}
-COMMANDS = {"codex": "codex", "claude": "claude", "antigravity": "agy"}
+CLIENTS = {
+    "codex": "Codex",
+    "claude": "Claude Code",
+    "antigravity": "Antigravity",
+    "deepseek": "DeepSeek Harness",
+}
+COMMANDS = {
+    "codex": "codex",
+    "claude": "claude",
+    "antigravity": "agy",
+    "deepseek": "dsh",
+}
 
 
 def executable(kind: str, override: str = "") -> str | None:
@@ -28,6 +38,10 @@ def executable(kind: str, override: str = "") -> str | None:
         if found:
             candidates.append(Path(found))
         user = Path.home()
+        if kind == "deepseek":
+            from .client_harness import candidates as harness_candidates
+
+            candidates.extend(harness_candidates())
         if sys.platform == "win32":
             local = Path(os.environ.get("LOCALAPPDATA", user / "AppData/Local"))
             candidates.extend(
@@ -72,9 +86,12 @@ def executable(kind: str, override: str = "") -> str | None:
                 )
     for path in candidates:
         if path.is_file() and (
-            path.suffix.lower() == ".exe"
-            if sys.platform == "win32"
-            else os.access(path, os.X_OK)
+            (kind == "deepseek" and path.suffix == ".js" and shutil.which("node"))
+            or (
+                path.suffix.lower() == ".exe"
+                if sys.platform == "win32"
+                else os.access(path, os.X_OK)
+            )
         ):
             return str(path.resolve())
     return None

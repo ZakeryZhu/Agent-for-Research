@@ -159,7 +159,7 @@ def start(workspace, conversation, request) -> dict:
     command = executable(kind, cfg["executable"])
     if not command:
         raise HTTPException(
-            422, "未找到客户端，请在设置的“外部客户端”中安装并检查连接。"
+            422, "未找到客户端，请在设置的“客户端直连”中安装并检查连接。"
         )
     if not request.question.strip():
         raise HTTPException(422, "请输入问题")

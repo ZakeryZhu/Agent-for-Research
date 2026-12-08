@@ -110,7 +110,7 @@ from pathlib import Path
 from pypdf import PdfWriter,PdfReader
 assert version('mcp') == version('mcp-types') == '2.3.0'
 create_server(ToolClient(root=Path(sys.argv[1])))
-assert set(RUNNERS) == {'codex', 'claude', 'antigravity'}
+assert set(RUNNERS) == {'codex', 'claude', 'antigravity','deepseek'}
 w=PdfWriter();w.add_blank_page(120,180);w.encrypt('',algorithm='AES-256')
 b=io.BytesIO();w.write(b);r=PdfReader(b);out=PdfWriter();out.add_page(r.pages[0]);out.write(io.BytesIO())
 assert VERSION==sys.argv[2]

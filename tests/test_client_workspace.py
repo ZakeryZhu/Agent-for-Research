@@ -240,6 +240,7 @@ def test_windows_background_backend_uses_stdio_python(tmp_path, monkeypatch):
         ("darwin", "codex", ".local/bin/codex"),
         ("darwin", "claude", ".local/bin/claude"),
         ("darwin", "antigravity", ".local/bin/agy"),
+        ("darwin", "deepseek", ".local/bin/dsh"),
         ("win32", "antigravity", "local/agy/bin/agy.exe"),
     ],
 )
@@ -276,7 +277,12 @@ def test_settings_validation_and_authenticated_routes(client_runtime):
             json=client_settings.read(rt.directory),
         )
         assert response.status_code == 200
-        assert set(response.json()["clients"]) == {"codex", "claude", "antigravity"}
+        assert set(response.json()["clients"]) == {
+            "codex",
+            "claude",
+            "antigravity",
+            "deepseek",
+        }
 
 
 @pytest.mark.parametrize(

@@ -2274,7 +2274,18 @@ var ZRA = {
       root.append(node);
       return node;
     };
-    const services = section(zraT('模型服务'), 'zra-service-settings');
+    const modelServices = section(zraT('模型服务'), 'zra-model-services');
+    modelServices.open = true;
+    const services = this.el(
+      doc,
+      'details',
+      undefined,
+      'zra-settings-section zra-service-settings'
+    );
+    services.append(this.el(doc, 'summary', zraT('API连接')));
+    services.open = true;
+    modelServices.append(services);
+    let attachPicker;
     services.append(
       this.el(
         doc,
@@ -2431,6 +2442,8 @@ var ZRA = {
         invalidateConnections(c.id);
       };
       const entry = {
+        card,
+        row,
         get: () => ({
           id: c.id,
           name: name.value.trim() || presets[preset.value]?.name || '',
@@ -2506,11 +2519,13 @@ var ZRA = {
     const addConnection = action(zraT('添加平台'), async () => {
       renderConnection(blankConnection());
       refreshConnections();
+      attachPicker?.([...connections.keys()].at(-1));
       serviceList.lastElementChild.querySelector('[data-field=preset]').focus();
     });
     addConnection.dataset.action = 'add-connection';
     services.append(addConnection);
-    const modelSection = section(zraT('聊天模型'), 'zra-model-catalog');
+    const modelSection = this.el(doc, 'div', undefined, 'zra-model-catalog');
+    services.append(modelSection);
     modelSection.append(
       this.el(
         doc,
@@ -2937,10 +2952,17 @@ var ZRA = {
       }
       feedback.textContent = zraT('模型已加入聊天列表，保存后可在聊天中切换。');
     };
-    const makePicker = (parent, role, kind, onChoose, selected) => {
+    const makePicker = (
+      parent,
+      role,
+      kind,
+      onChoose,
+      selected,
+      fixedConnection
+    ) => {
       const box = this.el(doc, 'section', undefined, 'zra-model-browser');
       box.dataset.pickerFor = role;
-      box.hidden = true;
+      box.hidden = !fixedConnection;
       parent.append(box);
       const toolbar = this.el(
           doc,
@@ -2956,7 +2978,10 @@ var ZRA = {
           Object.assign(this.el(doc, 'option', e.get().name), { value: id })
         );
       connectionSelects.add(connection);
-      connection.value = selected()?.connection || roleValues.main.connection;
+      connection.value =
+        fixedConnection || selected()?.connection || roleValues.main.connection;
+      connection.hidden = !!fixedConnection;
+      if (fixedConnection) connectionSelects.delete(connection);
       const status = this.el(doc, 'p', '', 'zra-model-browser-status');
       status.setAttribute('role', 'status');
       status.setAttribute('aria-live', 'polite');
@@ -3140,7 +3165,7 @@ var ZRA = {
           const choices = available.filter((m) => selectedIDs.has(m.id));
           if (!choices.length) return;
           onChoose(connection.value, choices);
-          box.hidden = true;
+          box.hidden = !fixedConnection;
           clearSearchTimer();
           sequence++;
         }
@@ -3148,14 +3173,18 @@ var ZRA = {
       apply.dataset.action = 'apply-model-selection';
       apply.disabled = true;
       const closePicker = () => {
-        box.hidden = true;
+        box.hidden = !fixedConnection;
         invalidate('');
       };
       const close = action(zraT('取消'), async () => closePicker());
       close.dataset.action = 'close-model-picker';
+      close.hidden = !!fixedConnection;
       toolbar.append(connection, fetch);
       controls.append(apply, close);
       box.append(toolbar, status, search, list, controls);
+      status.textContent = zraT(
+        '输入模型名称即可检索，或点击“获取模型”查看全部。'
+      );
       const searchChanged = () => {
         clearSearchTimer();
         paintList();
@@ -3210,6 +3239,7 @@ var ZRA = {
       });
       const picker = {
         connection,
+        fixed: !!fixedConnection,
         invalidate,
         open: () => {
           box.hidden = false;
@@ -3303,18 +3333,19 @@ var ZRA = {
       details.append(grid, add);
       parent.append(details);
     };
-    const chooseChat = action(zraT('搜索并添加模型'), async () =>
-      chatPicker.open()
-    );
-    chooseChat.dataset.action = 'choose-chat-models';
-    modelSection.append(chooseChat);
-    const chatPicker = makePicker(
-      modelSection,
-      'chat',
-      'chat',
-      addChatModels,
-      () => models.get(defaultId)?.get()
-    );
+    attachPicker = (id) => {
+      const entry = connections.get(id);
+      const picker = makePicker(
+        entry.card,
+        'chat',
+        'chat',
+        addChatModels,
+        () => models.get(defaultId)?.get(),
+        id
+      );
+      entry.row.after(picker.box);
+    };
+    for (const id of connections.keys()) attachPicker(id);
     makeManual(modelSection, 'chat', addChatModels, () =>
       models.get(defaultId)?.get()
     );
@@ -3488,7 +3519,7 @@ var ZRA = {
       // settings save is committing a different connection configuration.
       for (const picker of pickers) {
         picker.invalidate('');
-        picker.box.hidden = true;
+        picker.box.hidden = !picker.fixed;
       }
       busy = true;
       const controls = [services, modelSection, advanced, saveRow]
@@ -3518,6 +3549,8 @@ var ZRA = {
         'zra-note'
       )
     );
+    if (data.external_clients)
+      ZRAClientSettings.render(this, win, modelServices);
     return { processing: advanced, vectorField, persist };
   },
   selectScopeCheck(choices, selected) {
@@ -3942,8 +3975,6 @@ var ZRA = {
       warning.setAttribute('role', 'alert');
       root.append(warning);
     }
-    if (this.settings.external_clients)
-      ZRAClientSettings.render(this, win, root);
     const modelForm = await this.renderModelSettings(
       win,
       root,

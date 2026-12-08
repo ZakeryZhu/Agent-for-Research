@@ -53,6 +53,21 @@ class ClientLogins:
         self.jobs: dict[str, Login] = {}
 
     def start(self, directory: Path, ns: str, kind: str) -> dict:
+        if kind == "deepseek":
+            command = executable(kind, read(directory)["clients"][kind]["executable"])
+            if command and Path(command).stem == "DeepSeek Harness":
+                try:
+                    subprocess.Popen(
+                        [command],
+                        env=client_environment(),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                    )
+                except OSError:
+                    raise ClientError("无法启动登录，请检查客户端安装。") from None
+                return {"state": "opened", "id": ""}
+            raise ClientError("请打开 DeepSeek Harness 完成登录，然后保存并连接。")
         if kind not in LOGIN_ARGS:
             raise ClientError("不支持的客户端。")
         with self.lock:

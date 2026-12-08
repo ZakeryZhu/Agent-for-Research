@@ -20,7 +20,7 @@ class ClientCancelled(Exception):
     pass
 
 
-def client_environment() -> dict[str, str]:
+def client_environment(executable: str = "") -> dict[str, str]:
     # Use the official client's own login. Backend API credentials must never
     # turn a subscription-client selection into an unrelated API request.
     excluded = {
@@ -33,11 +33,20 @@ def client_environment() -> dict[str, str]:
         "OPENAI_BASE_URL",
         "ANTHROPIC_BASE_URL",
         "CLAUDECODE",
+        "ELECTRON_RUN_AS_NODE",
     }
-    return {k: v for k, v in os.environ.items() if k not in excluded} | {
-        "PYTHONUTF8": "1",
-        "PYTHONIOENCODING": "utf-8",
-    }
+    return (
+        {k: v for k, v in os.environ.items() if k not in excluded}
+        | {
+            "PYTHONUTF8": "1",
+            "PYTHONIOENCODING": "utf-8",
+        }
+        | (
+            {"ELECTRON_RUN_AS_NODE": "1"}
+            if Path(executable).stem == "DeepSeek Harness"
+            else {}
+        )
+    )
 
 
 class JsonProcess:
@@ -53,7 +62,7 @@ class JsonProcess:
         self.process = subprocess.Popen(
             command,
             cwd=cwd,
-            env=client_environment(),
+            env=client_environment(command[0]),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

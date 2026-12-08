@@ -117,7 +117,9 @@ def build_parser() -> argparse.ArgumentParser:
         "config", help="Print connection configuration; does not edit client settings"
     )
     config.add_argument(
-        "--client", choices=("codex", "claude", "antigravity"), required=True
+        "--client",
+        choices=("codex", "claude", "antigravity", "deepseek"),
+        required=True,
     )
     for name, help_text in (
         (

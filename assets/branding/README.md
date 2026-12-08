@@ -1,10 +1,9 @@
 # Agent artwork
 
-The project owner supplied `agent-source.jpeg` for use as the Agent icon on
-2026-11-26. The generated icons retain the complete square image.
+The project owner supplied `agent-source.webp` for use as the Agent icon on
+2026-12-09. The generated icons retain the complete square image.
 
-To regenerate on macOS using the project's Python environment, Pillow, and the
-system `sips` / `iconutil` tools:
+To regenerate on Windows or macOS using the project's Python environment and Pillow:
 
 ```sh
 .venv/bin/python scripts/build_brand_icons.py

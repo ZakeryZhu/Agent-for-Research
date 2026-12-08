@@ -22,9 +22,9 @@ app.settings = {
   roles: {},
   chat_models: [],
   external_clients: {
-    default: 'api',
+    default: 'codex',
     clients: Object.fromEntries(
-      ['codex', 'claude', 'antigravity'].map((kind) => [
+      ['codex', 'claude', 'antigravity', 'deepseek'].map((kind) => [
         kind,
         {
           name: kind,
@@ -73,18 +73,19 @@ app.api = async (url, method, body) => {
   };
 };
 const root = window.document.querySelector('main');
+const saveApi = app.api;
 context.ZRAClientSettings.render(app, window, root);
-assert.equal(root.querySelectorAll('[data-client]').length, 3);
-assert.equal(app.chatModelChoices().length, 3);
+assert.equal(root.querySelectorAll('[data-client]').length, 4);
+assert.equal(app.chatModelChoices().length, 4);
 assert.equal(app.chatModelChoices()[0].backend, 'codex');
 assert.equal(
   app.chatModelTitle(app.chatModelChoices()[0]),
   'codex · 客户端默认模型'
 );
 
-// linkedom exposes selected options rather than a writable select.value.
-const defaults = root.querySelector('[data-field="default-client"]');
-Object.defineProperty(defaults, 'value', { value: 'codex', writable: true });
+assert.equal(root.querySelector('[data-field="default-client"]'), null);
+assert.ok(root.textContent.includes('登陆Agent客户端，保存并连接'));
+app.modelChoice = 'client:codex';
 const card = root.querySelector('[data-client="codex"]');
 card.querySelector('[data-field="client-executable"]').value =
   '/Applications/Codex.app/Contents/Resources/codex';
@@ -134,7 +135,7 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
     'Claude Code · opus · 强度未报告'
   );
   assert.equal(app.modelChoice, 'client:codex');
-  assert.equal(root.querySelectorAll('[data-action="login-client"]').length, 3);
+  assert.equal(root.querySelectorAll('[data-action="login-client"]').length, 4);
   const claude = root.querySelector('[data-client="claude"]');
   assert.equal(claude.querySelector('details').hasAttribute('open'), false);
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -238,6 +239,18 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   app.setClientModel('');
   assert.equal(app.selectedModelChoice().model, '');
   assert.equal(app.selectedReasoning(), 'default');
+  app.api = saveApi;
+  card.querySelector('input[type=checkbox]').checked = false;
+  [...root.querySelectorAll('button')]
+    .find((button) => button.textContent === '保存客户端设置')
+    .click();
+  await tick();
+  assert.equal(
+    calls.filter((call) => call.method === 'PUT').at(-1).body.default,
+    'api'
+  );
+  assert.equal(app.settings.external_clients.clients.codex.enabled, false);
+  assert.equal(app.settings.external_clients.default, 'api');
   console.log(
     'PASS: client settings save/probe, native paths, model choices and default selection'
   );

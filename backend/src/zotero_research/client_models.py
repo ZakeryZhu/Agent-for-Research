@@ -1,5 +1,6 @@
 """Translate client-reported model menus into the Zotero settings contract."""
 
+import json
 import threading
 import time
 
@@ -13,6 +14,18 @@ def clean(value) -> str:
 
 
 def entry(model, name, efforts, default=None) -> dict:
+    if isinstance(model, str) and model.startswith("["):
+        try:
+            route = json.loads(model)
+            if len(route) == 2 and route[0] in {
+                "deepseek-official",
+                "deepseek-account",
+            }:
+                name = (name or route[1]) + (
+                    " · API" if route[0] == "deepseek-official" else " · Account"
+                )
+        except (ValueError, TypeError, IndexError):
+            pass
     return {
         "id": clean(model),
         "name": clean(name) or clean(model),

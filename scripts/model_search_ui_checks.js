@@ -1,7 +1,9 @@
 /* exported startup, shutdown, install, uninstall */
 /* Model-menu layout regression in a fresh, synthetic Zotero profile only. */
 function startup() {
-  void runChecks();
+  void runChecks().catch((error) => {
+    Zotero.logError(error);
+  });
 }
 async function runChecks() {
   const env = Components.classes[
@@ -19,6 +21,11 @@ async function runChecks() {
     sleep = (ms) => new Promise((r) => win.setTimeout(r, ms));
   const report = { checks: [], geometry: [], phase: 'init' };
   async function wait(fn, label) {
+    report.phase = label;
+    await IOUtils.writeUTF8(
+      PathUtils.join(dir, 'progress.json'),
+      JSON.stringify(report)
+    );
     for (let i = 0; i < 250; i++) {
       if (fn()) return;
       await sleep(60);
@@ -30,9 +37,16 @@ async function runChecks() {
     if (!ok) throw Error(name);
   }
   const frame = () =>
-    new Promise((resolve) =>
-      win.requestAnimationFrame(() => win.requestAnimationFrame(resolve))
-    );
+    new Promise((resolve) => {
+      // Hidden native test windows may stop delivering animation frames.
+      const timer = win.setTimeout(resolve, 100);
+      win.requestAnimationFrame(() =>
+        win.requestAnimationFrame(() => {
+          win.clearTimeout(timer);
+          resolve();
+        })
+      );
+    });
   async function click(node) {
     node.scrollIntoView({ block: 'nearest' });
     await frame();
@@ -93,7 +107,7 @@ async function runChecks() {
     win.document.documentElement.append(root);
     await a.renderSettings(win, root);
     for (const panel of root.querySelectorAll(
-      ':scope > .zra-service-settings,:scope > .zra-model-catalog,:scope > .zra-online-settings'
+      '.zra-model-services,.zra-service-settings,.zra-online-settings'
     ))
       panel.open = true;
     const fx = async (path, body) => {
@@ -111,11 +125,8 @@ async function runChecks() {
       (await fx('state')).requests.filter((r) =>
         r.path.endsWith('/settings/models')
       );
-    const open = async () => {
-      await click(root.querySelector('[data-action=choose-chat-models]'));
-      return root.querySelector('[data-picker-for=chat]');
-    };
-    const picker = await open(),
+    const service = root.querySelector('[data-connection-id=search-a]'),
+      picker = service.querySelector('[data-picker-for=chat]'),
       search = picker.querySelector('[data-field=model-search]'),
       connection = picker.querySelector('[data-field=connection]'),
       fetch = picker.querySelector('[data-action=fetch-models]');
@@ -123,9 +134,10 @@ async function runChecks() {
       search.value = value;
       search.dispatchEvent(new win.Event('input', { bubbles: true }));
     };
-    const change = (id) => {
-      connection.value = id;
-      connection.dispatchEvent(new win.Event('change', { bubbles: true }));
+    const change = () => {
+      const credential = service.querySelector('[data-field=api_key]');
+      credential.value += 'x';
+      credential.dispatchEvent(new win.Event('input', { bubbles: true }));
     };
     const shown = (id) => {
       const el = picker.querySelector('[data-model-id="' + id + '"]');
@@ -133,6 +145,11 @@ async function runChecks() {
       return !!b && b.width > 0 && b.height > 0;
     };
     async function requests(n) {
+      report.phase = 'request count ' + n;
+      await IOUtils.writeUTF8(
+        PathUtils.join(dir, 'progress.json'),
+        JSON.stringify(report)
+      );
       for (let i = 0; i < 120; i++) {
         if ((await req()).length >= n) return;
         await sleep(25);
@@ -140,7 +157,12 @@ async function runChecks() {
       throw Error('request count ' + n);
     }
     const base = (await req()).length;
-    change('search-a');
+    check(
+      'Model discovery is bound to its API connection',
+      connection.hidden &&
+        connection.value === 'search-a' &&
+        win.getComputedStyle(connection).display === 'none'
+    );
     check(
       'Search is visible and usable before fetching',
       !search.hidden &&
@@ -196,19 +218,18 @@ async function runChecks() {
       JSON.stringify(a.settings) === original &&
         !(await fx('state')).requests.some((r) => r.path.endsWith('/tasks'))
     );
-    await open();
+    check('Adding models keeps the inline picker visible', !picker.hidden);
     type('');
-    change('search-b');
+    change();
     type('shared');
-    await click(picker.querySelector('[data-action=close-model-picker]'));
+    await key(search, 'Escape');
     await sleep(550);
     check(
-      'Cancel before debounce suppresses network',
+      'Escape before debounce suppresses network',
       (await req()).length === base + 1
     );
-    await open();
     type('');
-    change('search-b');
+    change();
     search.dispatchEvent(
       new win.CompositionEvent('compositionstart', { bubbles: true })
     );
@@ -231,7 +252,7 @@ async function runChecks() {
       (await req()).length === base + 2
     );
     type('');
-    change('search-a');
+    change();
     await fx('models-delay', { connection: 'search-a', milliseconds: 700 });
     type('Shared');
     await requests(base + 3);
@@ -244,33 +265,34 @@ async function runChecks() {
         (await req()).length === base + 3
     );
     type('');
-    change('search-a');
+    change();
     type('shared');
     await requests(base + 4);
-    change('search-b');
+    change();
+    type('shared');
     await requests(base + 5);
     await wait(() => shown('shared-chat') && !fetch.disabled, 'new connection');
     await sleep(750);
     check(
-      'Switching platform discards prior late response and uses new connection',
-      (await req()).at(-1).body.connection.id === 'search-b' &&
-        connection.value === 'search-b' &&
+      'Changing credentials discards prior late response and uses the latest configuration',
+      (await req()).at(-1).body.connection.api_key ===
+        service.querySelector('[data-field=api_key]').value &&
+        connection.value === 'search-a' &&
         shown('shared-chat')
     );
     type('');
-    change('search-a');
+    change();
     type('shared');
     await requests(base + 6);
-    await click(picker.querySelector('[data-action=close-model-picker]'));
+    await key(search, 'Escape');
     await sleep(750);
     check(
-      'Cancel discards an in-flight result',
-      picker.hidden && !picker.querySelector('[data-model-id]')
+      'Escape discards an in-flight result and keeps the inline picker visible',
+      !picker.hidden && !picker.querySelector('[data-model-id]')
     );
     await fx('models-delay', { connection: 'search-a', milliseconds: 0 });
-    await open();
     type('');
-    change('search-a');
+    change();
     type('compact');
     await key(search, 'Enter');
     await requests(base + 7);
@@ -281,7 +303,7 @@ async function runChecks() {
         JSON.stringify(a.settings) === original
     );
     type('');
-    change('search-a');
+    change();
     await fx('models-failure', { connection: 'search-a' });
     type('shared');
     await requests(base + 8);
@@ -295,18 +317,16 @@ async function runChecks() {
         !search.hidden &&
         !!root.querySelector('[data-manual-model=chat]')
     );
+    await fx('models-failure', { connection: 'search-a', failed: false });
     type('');
-    change('search-b');
+    change();
     type('shared');
     await requests(base + 9);
     await wait(
       () => shown('shared-chat') && !fetch.disabled,
-      'recover on another connection'
+      'recover after a transient failure'
     );
-    check(
-      'Changing platform after failure can search successfully',
-      shown('shared-chat')
-    );
+    check('Retry after failure can search successfully', shown('shared-chat'));
     for (const width of [320, 700]) {
       root.style.width = width + 'px';
       await frame();
@@ -329,12 +349,12 @@ async function runChecks() {
       .getContext('2d')
       .drawWindow(win, b.x, b.y, canvas.width, canvas.height, 'white');
     await IOUtils.write(
-      dir + '/typed-model-search.png',
+      PathUtils.join(dir, 'typed-model-search.png'),
       Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) =>
         c.charCodeAt(0)
       )
     );
-    await click(picker.querySelector('[data-action=close-model-picker]'));
+    await key(search, 'Escape');
     check(
       'All searches leave persisted model, credential and capacity configuration unchanged',
       JSON.stringify(await a.api(a.path('/settings'))) === original
@@ -344,7 +364,7 @@ async function runChecks() {
     report.error = String(e) + '\n' + e.stack;
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

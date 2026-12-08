@@ -1,7 +1,7 @@
 # MCP clients and the command line
 
 This integration lets an external agent use the literature already synchronized
-and indexed by Agent for Research. Codex, Claude Code and Antigravity can start
+and indexed by Agent for Research. Codex, Claude Code, Antigravity and DeepSeek Harness can start
 the same local MCP server. The external agent manages the conversation, model
 context and answer generation. Agent for Research supplies the literature tools.
 
@@ -19,7 +19,7 @@ Both directions are available:
    [Antigravity CLI](https://antigravity.google/docs/cli/). The CLI must be available
    on the same computer as the Zotero backend. A desktop app without its callable
    CLI is insufficient.
-2. Open plugin **Settings → External clients** and click **Sign in** on the
+2. Open plugin **Settings → Model services → Direct client connection** and click **Sign in** on the
    client card. An existing CLI session is checked first. If needed, finish
    authorization in your browser. The plugin rechecks the connection automatically.
    You can cancel a pending sign-in. It expires after five minutes.
@@ -28,7 +28,8 @@ Both directions are available:
    native `.exe`, without command-line arguments. On macOS GUI apps may not inherit
    your shell PATH; common user/Homebrew locations are also checked.
    Checking the connection does not send a model prompt.
-4. Choose **Client default** or pick a model and reasoning effort in settings.
+4. Under **Model services → Direct client connection**, choose **Client default**
+   or pick a model and reasoning effort in settings.
    Save the settings to change your defaults. In the chat model menu you can
    override them for the current conversation. Use **Save and check connection**
    to refresh a client's options. A custom model ID can still be entered in
@@ -40,6 +41,14 @@ reroute when reported. Older replies without this information remain unlabelled.
 Codex and Claude Code supply model-specific effort choices. Antigravity exposes
 the options supported by its ACP session. If its models incorporate thinking
 levels or it exposes no effort control, select the model directly.
+
+DeepSeek Harness also connects through ACP. The official desktop installation is
+detected on Windows and macOS. Its login button opens the desktop app, where you
+sign in using the client's own account flow, then return to **Save and connect**.
+Its model menu can include both account and API routes. Billing follows the
+selected Harness provider. The integration does not copy credentials between apps.
+The API platform and key editor, model discovery, and selected-model cards share
+the **Model services → API connection** section.
 
 Zotero retains its displayed chat history and evidence links. Context management
 and compaction belong to the chosen client. A persistent mapping resumes the same

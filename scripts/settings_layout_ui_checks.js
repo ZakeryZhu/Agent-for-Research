@@ -76,18 +76,39 @@ async function runChecks() {
       headings.length === 1 &&
         Number(win.getComputedStyle(headings[0]).fontWeight) >= 700
     );
-    const panels = [
-      '.zra-service-settings',
-      '.zra-model-catalog',
-      '.zra-online-settings'
-    ].map((s) => root.querySelector(s));
+    const modelServices = root.querySelector('.zra-model-services'),
+      api = modelServices.querySelector('.zra-service-settings'),
+      clients = modelServices.querySelector('.zra-client-settings'),
+      panels = [modelServices, api, root.querySelector('.zra-online-settings')];
     check(
-      'Three requested sections start collapsed',
-      panels.every((p) => p.localName === 'details' && !p.open)
+      'Model services contains API connection and direct client sections',
+      api.parentElement === modelServices &&
+        clients?.parentElement === modelServices &&
+        api.firstElementChild.textContent === 'API连接' &&
+        clients.firstElementChild.textContent === '客户端直连' &&
+        api.contains(root.querySelector('.zra-model-catalog'))
+    );
+    check(
+      'Each API connection has model discovery directly after credentials',
+      [...api.querySelectorAll('.zra-service-card')].every((card) =>
+        card
+          .querySelector('.zra-service-row')
+          .nextElementSibling?.classList.contains('zra-model-browser')
+      )
+    );
+    check(
+      'Direct clients include Harness and omit the default answer selector',
+      clients.querySelectorAll('.zra-client-card').length === 4 &&
+        clients.querySelector('[data-client=deepseek]') &&
+        !clients.querySelector('[data-field=client-default]') &&
+        clients.textContent.includes(
+          '登陆Agent客户端，保存并连接，可自行选择客户端模型也可跟随客户端默认选择，用量按客户端套餐计费。'
+        )
     );
     for (const panel of panels) {
       const summary = panel.querySelector(':scope > summary'),
         label = summary.textContent;
+      panel.open = false;
       await click(summary);
       check(label + ' opens with pointer', panel.open);
       await click(summary);
@@ -193,6 +214,15 @@ async function runChecks() {
       );
     }
     await screenshot('settings-collapsed.png');
+    modelServices.open = true;
+    api.open = true;
+    modelServices.scrollIntoView();
+    await frame();
+    await screenshot('settings-api-connection.png');
+    clients.open = true;
+    clients.scrollIntoView();
+    await frame();
+    await screenshot('settings-direct-clients.png');
     online.open = true;
     online.scrollIntoView();
     await frame();

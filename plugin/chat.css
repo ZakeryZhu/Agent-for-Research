@@ -118,7 +118,8 @@
   font-size: 15px;
   line-height: 1.5;
 }
-.zra [hidden] {
+.zra [hidden],
+.zra-settings [hidden] {
   display: none !important;
 }
 .zra button,
@@ -724,6 +725,18 @@
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
+}
+.zra-model-services > .zra-settings-section {
+  margin: 14px 0;
+}
+.zra-settings .zra-service-card > .zra-model-browser {
+  margin: 12px 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.zra-settings .zra-service-card .zra-model-browser-toolbar {
+  justify-content: flex-start;
 }
 .zra-client-selectors {
   display: grid;

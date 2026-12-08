@@ -222,8 +222,11 @@ def test_claude_failure_is_not_success(transport):
     assert "secret" not in str(error.value) and process.closed
 
 
+@pytest.mark.parametrize("client", ["antigravity", "deepseek"])
 @pytest.mark.parametrize("resume_capability", ["new", "resume", "load"])
-def test_acp_session_stream_permissions_and_replay(transport, resume_capability):
+def test_acp_session_stream_permissions_and_replay(
+    transport, resume_capability, client
+):
     process, turn, _, deltas, sessions = transport
     turn.session = None if resume_capability == "new" else "saved"
     turn.model = "gemini-test"
@@ -316,7 +319,7 @@ def test_acp_session_stream_permissions_and_replay(transport, resume_capability)
         return {}
 
     process.on_request = request
-    assert adapters.run_antigravity(turn) == "新回答"
+    assert adapters.RUNNERS[client](turn) == "新回答"
     assert reports == [("gemini-test", "high")]
     assert deltas == ["新回答"] and sessions == ["saved"]
     assert (

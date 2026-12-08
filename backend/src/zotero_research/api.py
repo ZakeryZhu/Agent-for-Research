@@ -24,7 +24,7 @@ class NativeMatch(BaseModel):
 
 
 class TaskInput(BaseModel):
-    agent_backend: Literal["api", "codex", "claude", "antigravity"] = "api"
+    agent_backend: Literal["api", "codex", "claude", "antigravity", "deepseek"] = "api"
     question: str = Field(min_length=1, max_length=30000)
     model: str | None = Field(default=None, max_length=180)
     model_choice: str | None = Field(default=None, max_length=180)

@@ -130,7 +130,7 @@ def initialize_codex(process: JsonProcess) -> dict:
     process.notify("initialized", {})
     account = process.request("account/read", {"refreshToken": False}).get("account")
     if not account:
-        raise ClientError("Codex 尚未登录，请在外部客户端设置中点击登录。")
+        raise ClientError("Codex 尚未登录，请在客户端直连设置中点击登录。")
     return account
 
 
@@ -342,7 +342,17 @@ def initialize_acp(process: JsonProcess) -> dict:
 
 
 def run_antigravity(turn: ClientTurn) -> str:
-    with JsonProcess([turn.executable, "acp"], turn.cwd, turn.cancelled) as process:
+    return run_acp(turn, [turn.executable, "acp"])
+
+
+def run_deepseek(turn: ClientTurn) -> str:
+    from .client_harness import command
+
+    return run_acp(turn, command(turn.executable, "acp"))
+
+
+def run_acp(turn: ClientTurn, command: list[str]) -> str:
+    with JsonProcess(command, turn.cwd, turn.cancelled) as process:
         initialized = initialize_acp(process)
         caps = initialized.get("agentCapabilities", {})
         mcp = {
@@ -359,7 +369,7 @@ def run_antigravity(turn: ClientTurn) -> str:
             elif caps.get("loadSession"):
                 method = "session/load"
             else:
-                raise ClientError("此 Antigravity 版本不支持会话续接，请升级客户端。")
+                raise ClientError("此客户端版本不支持会话续接，请升级客户端。")
             response = process.request(method, {**params, "sessionId": turn.session})
             session = turn.session
         else:
@@ -391,7 +401,7 @@ def run_antigravity(turn: ClientTurn) -> str:
                 response["models"]["currentModelId"] = turn.model
             else:
                 raise ClientError(
-                    "此 Antigravity 版本未提供模型选择接口，请留空以使用客户端默认模型。"
+                    "此客户端版本未提供模型选择接口，请留空以使用客户端默认模型。"
                 )
         if turn.effort:
             configure(acp_option(response, "effort"), turn.effort)
@@ -407,6 +417,7 @@ def run_antigravity(turn: ClientTurn) -> str:
                 "session/set_mode", {"sessionId": session, "modeId": "plan"}
             )
         parts: list[str] = []
+        tool_names = {}
 
         def notice(message):
             values = message.get("params", {})
@@ -426,13 +437,16 @@ def run_antigravity(turn: ClientTurn) -> str:
                     parts.append(text)
                     turn.on_delta(text)
             elif update.get("sessionUpdate") == "tool_call":
+                tool_names[update.get("toolCallId")] = str(update.get("title", ""))
                 turn.on_status("客户端正在调用工具…")
 
         def permission(message):
             if message.get("method") == "session/request_permission":
                 params = message.get("params", {})
                 call = params.get("toolCall", {})
-                title = str(call.get("title", ""))
+                title = str(
+                    call.get("title") or tool_names.get(call.get("toolCallId"), "")
+                )
                 known = title.strip() in {
                     prefix + name
                     for name in TOOLS
@@ -484,11 +498,16 @@ def run_antigravity(turn: ClientTurn) -> str:
                 process.notify("session/cancel", {"sessionId": session})
             raise
         if result.get("stopReason") != "end_turn":
-            raise ClientError("Antigravity 本轮未完成，请检查客户端用量和连接状态。")
+            raise ClientError("客户端本轮未完成，请检查用量和连接状态。")
         return "".join(parts)
 
 
-RUNNERS = {"codex": run_codex, "claude": run_claude, "antigravity": run_antigravity}
+RUNNERS = {
+    "codex": run_codex,
+    "claude": run_claude,
+    "antigravity": run_antigravity,
+    "deepseek": run_deepseek,
+}
 
 
 def probe(kind: str, executable: str, cwd: Path) -> dict:
@@ -527,9 +546,14 @@ def probe(kind: str, executable: str, cwd: Path) -> dict:
             "authentication": status.get("authMethod"),
             **claude_models(executable, cwd),
         }
-    with JsonProcess([executable, "acp"], cwd, cancelled) as process:
+    from .client_harness import command
+
+    launch = command(executable, "acp") if kind == "deepseek" else [executable, "acp"]
+    with JsonProcess(launch, cwd, cancelled) as process:
         initialize_acp(process)
-        session = process.request("session/new", {"cwd": str(cwd), "mcpServers": []})
+        session = process.request(
+            "session/new", {"cwd": str(cwd), "mcpServers": []}, timeout=20
+        )
         return {
             "ready": True,
             "authentication": "client",

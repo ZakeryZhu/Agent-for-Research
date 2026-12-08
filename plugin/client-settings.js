@@ -1,6 +1,26 @@
 /* exported ZRAClientSettings */
 var ZRAClientSettings = {
   modelName(id) {
+    if (id?.startsWith('[')) {
+      try {
+        const route = JSON.parse(id);
+        if (
+          Array.isArray(route) &&
+          route.length === 2 &&
+          route.every((v) => typeof v === 'string')
+        )
+          return (
+            route[1] +
+            (route[0] === 'deepseek-official'
+              ? ' · API'
+              : route[0] === 'deepseek-account'
+                ? ' · Account'
+                : '')
+          );
+      } catch {
+        // A non-JSON model ID is displayed as supplied by the client.
+      }
+    }
     return (
       id?.replace(
         /^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/i,
@@ -81,7 +101,9 @@ var ZRAClientSettings = {
       if (item.id && item.id !== 'default')
         items.push([
           item.id,
-          /^gpt-/.test(item.id) ? this.modelName(item.id) : item.name || item.id
+          /^gpt-/.test(item.id)
+            ? this.modelName(item.id)
+            : item.name || this.modelName(item.id)
         ]);
     }
     if (value && !items.some(([id]) => id === value))
@@ -135,41 +157,25 @@ var ZRAClientSettings = {
         undefined,
         'zra-settings-section zra-client-settings'
       );
-    section.open = data.default !== 'api' || !app.settings.configured;
+    section.open = true;
     section.append(
-      el('summary', t('外部客户端')),
+      el('summary', t('客户端直连')),
       el(
         'p',
         t(
-          '在聊天模型菜单选择客户端，即可直接提问。登录和用量沿用客户端，科研工具提供当前范围内的文献。'
-        ),
-        'zra-note'
-      ),
-      el(
-        'p',
-        t(
-          '同一聊天会续接客户端会话；切换客户端或改变文献范围时，会使用独立的客户端上下文。'
+          '登陆Agent客户端，保存并连接，可自行选择客户端模型也可跟随客户端默认选择，用量按客户端套餐计费。'
         ),
         'zra-note'
       )
     );
-    const defaultLabel = el('label', t('默认回答方式')),
-      defaultSelect = el('select');
-    defaultSelect.dataset.field = 'default-client';
-    for (const [value, label] of [
-      ['api', t('API 模型')],
-      ...Object.entries(data.clients).map(([kind, cfg]) => [kind, cfg.name])
-    ]) {
-      defaultSelect.append(Object.assign(el('option', label), { value }));
-    }
-    defaultSelect.value = data.default;
-    defaultLabel.append(defaultSelect);
-    section.append(defaultLabel);
     const fields = new Map(),
       result = el('p', '', 'zra-settings-result');
     result.setAttribute('role', 'status');
     const payload = () => ({
-      default: defaultSelect.value,
+      default: fields.get(app.settings.external_clients.default)?.enabled
+        .checked
+        ? app.settings.external_clients.default
+        : 'api',
       clients: Object.fromEntries(
         [...fields].map(([kind, row]) => [
           kind,
@@ -200,7 +206,8 @@ var ZRAClientSettings = {
     const links = {
       codex: 'https://developers.openai.com/codex/cli/',
       claude: 'https://code.claude.com/docs/en/setup',
-      antigravity: 'https://antigravity.google/docs/cli/'
+      antigravity: 'https://antigravity.google/docs/cli/',
+      deepseek: 'https://github.com/deepseek-ai/deepseek-harness'
     };
     for (const [kind, cfg] of Object.entries(data.clients)) {
       const card = el('fieldset', undefined, 'zra-client-card');
@@ -302,6 +309,12 @@ var ZRAClientSettings = {
           if (!signIn || status.ready || !status.installed || !card.isConnected)
             return;
           let job = await app.api(base + '/login', 'POST');
+          if (job.state === 'opened') {
+            notice.textContent = t(
+              '请在 DeepSeek Harness 中完成登录，然后点击保存并连接。'
+            );
+            return;
+          }
           pending = base + '/login/' + job.id;
           login.textContent = t('取消登录');
           login.disabled = false;
@@ -340,7 +353,7 @@ var ZRAClientSettings = {
         }
       });
       login.dataset.action = 'login-client';
-      const check = app.button(doc, t('保存并检查连接'), () => run(false));
+      const check = app.button(doc, t('保存并连接'), () => run(false));
       check.dataset.action = 'check-client';
       const help = app.button(doc, t('安装与登录说明'), () =>
         Zotero.launchURL(links[kind])
