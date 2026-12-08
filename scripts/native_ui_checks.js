@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Do not block Zotero from starting the application plugin when add-on order differs.
 function startup(){void runChecks();}
 async function runChecks(){
@@ -588,7 +589,7 @@ async function runChecks(){
       settingsRoot.scrollTop=0;await sleep(100);await snapshot(win,settingsRoot,'configured-custom-models.png');
     }finally{settingsRoot.remove();a.render();}
     report.phase='passed';
-  }catch(e){report.error=String(e)+'\n'+e.stack;try{report.pluginErrors=Services.console.getMessageArray().map(e=>e.message||'').filter(s=>s.includes('screenshot.js') || s.includes('chat-view.js')).slice(-6);}catch{}}
+  }catch(e){report.error=String(e)+'\n'+e.stack;try{report.pluginErrors=Services.console.getMessageArray().map(e=>e.message||'').filter(s=>s.includes('screenshot.js') || s.includes('chat-view.js')).slice(-6);}catch{/* Console diagnostics may be unavailable during shutdown. */}}
   await IOUtils.writeUTF8(dir+'/report.json',JSON.stringify(report,null,2));
   win.setTimeout(()=>Services.startup.quit(Components.interfaces.nsIAppStartup.eForceQuit),300);
 }

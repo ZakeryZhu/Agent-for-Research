@@ -62,7 +62,7 @@ def test_fresh_install_never_authorizes_or_starts_ocr_or_vectors(tmp_path,monkey
 def test_mixed_document_indexes_native_page_without_loading_any_ocr(tmp_path,monkeypatch):
     rt=runtime(tmp_path,monkeypatch);pdf=tmp_path/'mixed.pdf';mixed(pdf)
     with patch.object(rt.worker,'pdf_process',side_effect=AssertionError('Heavy parser on native path')):
-        row=add(rt,pdf)
+        add(rt,pdf)
         finish_vectors(rt)
     snap=rt.registry.snapshot({'mode':'all'})
     assert snap['coverage']['text_ready']==snap['coverage']['lexical_ready']==snap['coverage']['vector_ready']==1

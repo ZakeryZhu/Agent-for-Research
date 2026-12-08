@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 /* Test-only bootstrap. Never included in the release plugin. Synthetic isolated library only. */
 async function startup() {
   await Zotero.initializationPromise;

@@ -95,8 +95,6 @@ def test_optional_enrichment_failure_preserves_user_task(monkeypatch):
 
 def test_actual_agent_request_keeps_system_and_old_history_unchanged(monkeypatch,tmp_path):
     from test_prompt_cache_layout import CapturedModel, prepare, answer, CatalogueRAG
-    from thesis_research.agent import ResearchAgent
-    from thesis_research.conversation_context import ConversationContext
     session,rag,_,calls,_=setup(monkeypatch)
     class RAG(CatalogueRAG):
         registry=rag.registry

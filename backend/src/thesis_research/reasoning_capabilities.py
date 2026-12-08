@@ -10,7 +10,7 @@ import json
 import re
 from urllib.parse import urlsplit
 
-from .model_protocol import resolve_protocol
+from .model_protocol import ChatOptions, resolve_protocol
 
 LEVEL = re.compile(r'^[a-z][a-z0-9_-]{0,31}$')
 WIRES = {'effort', 'thinking', 'enable_thinking'}
@@ -180,7 +180,7 @@ def select_reasoning(cap, selected):
     return {'choice': selected, 'wire': cap['wire'], 'budget_tokens': budget}
 
 
-def wire_options(options, protocol):
+def wire_options(options, protocol) -> ChatOptions | None:
     """Return SDK effort plus vendor body, with enable/disable and effort aligned."""
     if options is None:
         return None  # old task snapshots retain the pre-upgrade behavior
@@ -189,8 +189,8 @@ def wire_options(options, protocol):
         return {}
     if protocol == 'responses' or wire == 'effort':
         return {'reasoning_effort': selected}
-    body = {'thinking': {'type': 'disabled' if selected == 'none' else 'enabled'}} if wire == 'thinking' else {'enable_thinking': selected != 'none'}
-    result = {'extra_body': body}
+    body: dict[str, object] = {'thinking': {'type': 'disabled' if selected == 'none' else 'enabled'}} if wire == 'thinking' else {'enable_thinking': selected != 'none'}
+    result: ChatOptions = {'extra_body': body}
     if options.get('budget_tokens') is not None:
         body['thinking_budget'] = options['budget_tokens']
     elif selected not in {'none', 'enabled'}:

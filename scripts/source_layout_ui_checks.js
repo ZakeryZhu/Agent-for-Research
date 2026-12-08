@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Verify real Gecko layout of multiline evidence cards in a disposable profile.
 function startup(){void runChecks();}
 async function runChecks(){

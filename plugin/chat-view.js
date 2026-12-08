@@ -1,3 +1,4 @@
+/* exported ZRAChatView */
 var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 /* The sidebar and expanded chrome window share this view. Keep the composer and
    message elements mounted while streaming; the adapter owns the research state. */

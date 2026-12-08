@@ -10,7 +10,7 @@ from langchain_core.messages import HumanMessage
 from langchain_openai import ChatOpenAI
 from openai import RateLimitError
 
-from test_connection_retries import clock
+from test_connection_retries import clock as clock  # Re-export the pytest fixture.
 from test_model_capacity_budget import setup
 from test_long_answers import response
 from thesis_research import safety as module

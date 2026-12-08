@@ -18,8 +18,12 @@ dependencies = [
   "llama-index-vector-stores-chroma==0.6.0",
   "python-dotenv==1.2.4",
   "langchain==1.4.7",
+  # These directly imported SDKs must match the validated release runtime.
+  "langchain-core==1.7.6",
   "langchain-openai==1.7.3",
+  "openai==3.46.0",
   "langgraph==1.2.18",
+  "langgraph-checkpoint==4.3.1",
   "langgraph-checkpoint-sqlite==3.1.2",
   "fastapi==0.162.0",
   "uvicorn==0.54.0",
@@ -31,7 +35,7 @@ dependencies = [
 
 [project.optional-dependencies]
 ocr = ["docling[rapidocr]==2.142.1"]
-test = ["pytest==9.0.2"]
+test = ["pytest==9.0.2", "psutil==7.2.2", "safetensors==0.8.0"]
 debug-ui = ["gradio==6.30.0"]
 
 [project.scripts]

@@ -16,7 +16,6 @@ from .token_calibration import TokenCalibrations
 from .model_protocol import output_options, normalize_completion, resolve_protocol
 
 RETRIEVAL_TOOLS = {'search', 'search_in_document', 'library_retrieve', 'read_online_paper', 'search_online_papers', 'open_online_source'}
-from typing import Any
 
 
 class SafetyStop(RuntimeError):

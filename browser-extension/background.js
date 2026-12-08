@@ -94,7 +94,7 @@ async function tabs(){
     if(size>700000||output.length>=500)break;
     output.push({id:t.id,title,url,active:t.active===true,suspended:t.discarded===true||t.frozen===true,
       last_accessed:Number.isFinite(t.lastAccessed)?t.lastAccessed:0});
-  }catch(_){}
+  }catch(_){/* Skip tabs whose URL is inaccessible or unsupported. */}
   return output;
 }
 async function state(){const target=port,list=await tabs();if(target&&target===port&&enabled)target.postMessage({type:'state',tabs:list});}
@@ -173,7 +173,7 @@ async function revealResearchTab(tabId,url,c,force=false){
   const pending=reveals.get(c.lease_id);pending.add(operation);
   try{return await operation;}finally{pending.delete(operation);if(!pending.size)reveals.delete(c.lease_id);}
 }
-async function revealResearchWindow(tabId,url,c,force=false){
+async function revealResearchWindow(tabId,url,c,_force=false){
   // Wake the task's chosen site in either browser. Publisher search and reader
   // pages can suspend rendering too; this is not limited to CNKI and WoS.
   checkCommand(c);
@@ -199,7 +199,7 @@ async function finishResearch(c){
   const waiting=needsUser.delete(c.lease_id);let minimized=0;
   for(const id of windows){
     if(waiting || [...researchWindows.values()].some(ids=>ids.has(id)))continue;
-    try{await chrome.windows.update(id,{state:'minimized'});minimized++;}catch(_){}
+    try{await chrome.windows.update(id,{state:'minimized'});minimized++;}catch(_){/* The user may already have closed this window. */}
   }
   // Commands live at most 80 seconds; retain recent tombstones for late work.
   setTimeout(()=>releasedLeases.delete(c.lease_id),120000);
@@ -433,7 +433,7 @@ async function run(c){
       if(terminal?.status==='needs_user'){
         needsUser.add(c.lease_id);
         const tabId=lastTab.get(c.tab_id)||c.tab_id;
-        try{await revealResearchTab(tabId,(await chrome.tabs.get(tabId)).url,c,true);}catch(_){}
+        try{await revealResearchTab(tabId,(await chrome.tabs.get(tabId)).url,c,true);}catch(_){/* A closed tab cannot be revealed; still send the terminal reply. */}
       }else needsUser.delete(c.lease_id);
     }
     busy.delete(c.tab_id);cancelled.delete(c.id);

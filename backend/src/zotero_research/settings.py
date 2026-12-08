@@ -73,7 +73,7 @@ def validated_connection(item):
     base = base.strip().rstrip("/")
     try:
         url = urlsplit(base)
-        port = url.port  # Reject malformed ports before any credential lookup.
+        url.port  # Reject malformed ports before any credential lookup.
         if url.username or url.password or url.query or url.fragment or not url.hostname:
             raise ValueError()
     except ValueError:
@@ -164,7 +164,7 @@ def with_chat_models(data):
     if choices is None:
         choices = []
         connection = next((c for c in data["connections"] if c["id"] == main["connection"]), None)
-        if configured and connection["provider"] == "deepseek":
+        if configured and connection is not None and connection["provider"] == "deepseek":
             for model, name in (("deepseek-flash", "DeepSeek Flash"), ("deepseek-v4-pro", "DeepSeek Pro")):
                 choices.append({"id": model_choice_id(connection["id"], model), "name": name,
                                 "connection": connection["id"], "model": model})

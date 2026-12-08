@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 /* Trusted pointer/keyboard regression in a disposable Zotero profile only. */
 
 // Do not block Zotero from starting the application plugin when add-on order differs.

@@ -7,7 +7,6 @@ import sys
 import uuid
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler,ThreadingHTTPServer
-from html import escape
 from urllib.parse import urlparse
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'backend/src'))

@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Real Zotero settings in a disposable profile. All service requests stay on loopback.
 function startup(){void runChecks();}
 async function runChecks(){

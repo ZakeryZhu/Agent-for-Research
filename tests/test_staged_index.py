@@ -1,5 +1,4 @@
 import json
-import sqlite3
 import threading
 from pathlib import Path
 from unittest.mock import patch
@@ -7,7 +6,7 @@ from unittest.mock import patch
 import httpx
 import pytest
 from zotero_research.runtime import ProfileRuntime,BoundEmbedding
-from zotero_research.indexing import StagedWorker,store_text,create_fts
+from zotero_research.indexing import StagedWorker,store_text
 from zotero_research.stages import StageRegistry,VectorPaused
 from zotero_research.scopes import ScopedRAG
 from zotero_research.channels import catalogue_id

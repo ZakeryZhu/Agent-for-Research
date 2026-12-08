@@ -1,5 +1,4 @@
 import io
-import json
 import struct
 import threading
 import time
@@ -226,7 +225,6 @@ def test_browser_api_stays_authenticated_and_rejects_arbitrary_web_origins():
 
 def test_retry_returns_existing_task_without_rebinding_browser():
     from zotero_research.runtime import PluginWorkspace
-    from thesis_research.store import ResearchStore
     # A small store stub checks ordering without creating an actual research job.
     class Connection:
         def __enter__(self):return self

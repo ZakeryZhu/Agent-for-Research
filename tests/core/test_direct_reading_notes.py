@@ -4,7 +4,7 @@ import tiktoken
 import pytest
 from langchain_core.messages import AIMessage
 from langchain_core.messages import ToolMessage
-from thesis_research.agent import ResearchAgent, audit_agent_result
+from thesis_research.agent import ResearchAgent
 from thesis_research.paper_evidence import PaperEvidence
 from thesis_research.records import ResearchRecords
 from test_execution_retrieval import setup

@@ -3,14 +3,12 @@ import json
 import threading
 import time
 from dataclasses import replace
-from pathlib import Path
 
 from fastapi import HTTPException
 from thesis_rag.config import RAGConfig
 from thesis_rag.service import RAGService
 from thesis_rag.embedding import SiliconFlowEmbedding
 from thesis_research.config import ResearchConfig
-from thesis_research.service import ResearchService
 from thesis_research.store import ResearchStore
 from thesis_research.workspace import ChatWorkspace,ChatTurn
 from thesis_research.streaming import active_turn

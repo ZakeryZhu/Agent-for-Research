@@ -1,3 +1,4 @@
+/* exported ZRAShots */
 var zraT = typeof ZRAI18n !== 'undefined' ? (...args) => ZRAI18n.t(...args) : (s, ...values) => s.replace(/\{(\d+)\}/g, (m, n) => values[n] == null ? m : String(values[n]));
 // Interaction is confined to the PDF viewer. No desktop capture or annotation is created.
 var ZRAShots = {
@@ -64,7 +65,7 @@ var ZRAShots = {
         const surface=node.querySelector('.canvasWrapper')||node.querySelector('canvas');if(!pv?.viewport||!surface)return;
         const bounds=surface.getBoundingClientRect();if(!bounds.width || e.clientX<bounds.left||e.clientX>bounds.right||e.clientY<bounds.top||e.clientY>bounds.bottom)return;
         drag={board,idx,pv,bounds,x:e.clientX,y:e.clientY,id:e.pointerId};
-        try{board.setPointerCapture(e.pointerId);}catch{}mark.hidden=false;draw(e);
+        try{board.setPointerCapture(e.pointerId);}catch{/* Some PDF surfaces do not support pointer capture. */}mark.hidden=false;draw(e);
       });
       listen(board,'pointermove',e=>{if(drag?.board===board && drag.id===e.pointerId)draw(e);});
       listen(board,'pointerup',async e=>{

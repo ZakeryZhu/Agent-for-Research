@@ -1,7 +1,19 @@
 """Explicit wire protocols shared by connection checks and research requests."""
 import json
 import re
+from typing import TypedDict
 from urllib.parse import urlsplit
+
+
+class ChatOptions(TypedDict, total=False):
+    use_responses_api: bool
+    output_version: str
+    store: bool
+    use_previous_response_id: bool
+    include: list[str]
+    extra_body: dict[str, object]
+    temperature: float
+    reasoning_effort: str
 
 PROTOCOLS = {'chat_completions', 'responses'}
 OUTPUT_PARAMETERS = {'max_tokens', 'max_completion_tokens'}
@@ -56,8 +68,9 @@ def output_options(provider: str, model, limit: int, **settings) -> dict:
     return {'max_completion_tokens': limit}
 
 
-def chat_options(provider: str, *, temperature=None, base_url='', api_protocol=None, reasoning_effort=None, reasoning_options=None, cache_options=None) -> dict:
+def chat_options(provider: str, *, temperature=None, base_url='', api_protocol=None, reasoning_effort=None, reasoning_options=None, cache_options=None) -> ChatOptions:
     protocol = resolve_protocol(provider, base_url, api_protocol)
+    options: ChatOptions
     if protocol == 'responses':
         options = {'use_responses_api': True, 'output_version': 'responses/v1',
                    'store': False, 'use_previous_response_id': False,
@@ -86,7 +99,9 @@ def chat_options(provider: str, *, temperature=None, base_url='', api_protocol=N
         # overrides, rather than secretly forcing thinking off for a provider.
         options.pop('extra_body', None)
         options.pop('reasoning_effort', None)
-        options.update(wire_options(reasoning_options, protocol))
+        reasoning = wire_options(reasoning_options, protocol)
+        if reasoning is not None:
+            options.update(reasoning)
     from .cache_policy import wire_body
     cache_body = wire_body(cache_options, protocol)
     if cache_body:
@@ -140,12 +155,14 @@ def connection_test_payload(cfg, *, tools=True, limit=1024):
                output_field(cfg['provider'], api_protocol=protocol,
                             output_token_parameter=cfg.get('output_token_parameter')): limit}
     if protocol == 'responses':
+        assert 'include' in options
         payload.update(input=[{'role': 'user', 'content': prompt}], store=False, include=options['include'])
         if tools:
             payload.update(tools=[{'type': 'function', **function}],
                            tool_choice={'type': 'function', 'name': function['name']})
-        if options.get('reasoning_effort'):
-            payload['reasoning'] = {'effort': options['reasoning_effort']}
+        effort = options.get('reasoning_effort')
+        if effort:
+            payload['reasoning'] = {'effort': effort}
         payload.update(options.get('extra_body', {}))
         return '/responses', payload
     payload.update(messages=[{'role': 'user', 'content': prompt}], **options.get('extra_body', {}))
@@ -154,8 +171,9 @@ def connection_test_payload(cfg, *, tools=True, limit=1024):
                        # DeepSeek thinking rejects forced function selection.
                        # Exercise the same automatic selection used by Agent.
                        tool_choice='auto')
-    if options.get('reasoning_effort'):
-        payload['reasoning_effort'] = options['reasoning_effort']
+    effort = options.get('reasoning_effort')
+    if effort:
+        payload['reasoning_effort'] = effort
     return '/chat/completions', payload
 
 

@@ -9,7 +9,7 @@ const context={Map,Uint8Array,URL,crypto,AbortController,atob,btoa,
   validURL:s=>new URL(s),permitted:async()=>true,active:()=>!cancelled,
   checkCommand:()=>{if(cancelled)throw Error('cancelled');},readingTabs:new Map([[1,2]]),
   openReading:async()=>({kind:'navigation',url:'https://publisher.example/reader'}),
-  page:async(tab,action,payload)=>{inlineRequests++;assert.equal(tab,2);assert.equal(action,'fetch_pdf');
+  page:async(tab,action,_payload)=>{inlineRequests++;assert.equal(tab,2);assert.equal(action,'fetch_pdf');
     return {pdf_base64:pdf.toString('base64'),size:pdf.length};},
   fetch:async()=>{backgroundRequests++;throw Error('extension-origin request is blocked');}};
 vm.createContext(context);vm.runInContext(code,context);

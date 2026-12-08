@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 function startup(){void runChecks().catch(async e=>{const env=Components.classes['@mozilla.org/process/environment;1'].getService(Components.interfaces.nsIEnvironment);await IOUtils.writeUTF8(PathUtils.join(env.get('ZRA_UI_TEST_DIR'),'report.json'),JSON.stringify({phase:'startup-failed',checks:[],error:String(e)+'\n'+e.stack}));});}
 async function runChecks(){
  const env=Components.classes['@mozilla.org/process/environment;1'].getService(Components.interfaces.nsIEnvironment),dir=env.get('ZRA_UI_TEST_DIR');

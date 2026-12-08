@@ -1,8 +1,6 @@
 """Offline adapter regression. Synthetic texts/vectors do NOT validate model quality."""
 import copy
 import json
-import sqlite3
-from dataclasses import replace
 from types import SimpleNamespace
 
 import httpx
@@ -12,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from zotero_research.api import create_app
 from zotero_research.settings import Settings, Vault, DEFAULT
-from zotero_research.sources import SourceRegistry, IndexWorker, source_id
+from zotero_research.sources import SourceRegistry, IndexWorker
 from zotero_research.scopes import ScopedRAG, ScopedHistory
 from zotero_research.runtime import PluginWorkspace, ProfileRuntime, research_config
 from thesis_research.store import ResearchStore

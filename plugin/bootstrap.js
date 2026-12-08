@@ -1,3 +1,4 @@
+/* exported startup, onMainWindowLoad, onMainWindowUnload, install, uninstall */
 var ZRA, chromeHandle;
 async function startup({id,rootURI}) {
   await Zotero.initializationPromise;

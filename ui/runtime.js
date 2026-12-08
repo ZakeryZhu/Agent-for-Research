@@ -1,3 +1,4 @@
+/* exported zraT */
 /* Display-only localization. Never run this over answers, quotes, document
  * titles, API payloads or persisted research records. */
 var ZRAI18n = (() => {

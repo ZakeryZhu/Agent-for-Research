@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Load the old stylesheet, hot-upgrade through AddonManager, then measure new text.
 function startup(){void runChecks();}
 async function runChecks(){

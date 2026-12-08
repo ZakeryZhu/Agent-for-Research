@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 function startup(){void runChecks();}
 async function runChecks(){
   await Zotero.initializationPromise;

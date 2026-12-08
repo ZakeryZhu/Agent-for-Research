@@ -6,7 +6,6 @@ from pypdf.generic import DecodedStreamObject,DictionaryObject,NameObject
 from rag_chunking.docling_parser import file_sha256
 from zotero_research.channels import catalogue_id
 from zotero_research.pdf_pages import QUICK_TEXT_REVISION,VERSION,classify,quick_page_texts
-from zotero_research.scopes import ScopedRAG
 from zotero_research.stages import StageRegistry
 from thesis_research.retrieval import RetrievalAdapter
 from test_staged_index import runtime

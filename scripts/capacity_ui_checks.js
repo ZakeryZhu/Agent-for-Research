@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 /* Model-menu layout regression in a fresh, synthetic Zotero profile only. */
 function startup(){void runChecks();}
 async function runChecks(){
@@ -10,13 +11,6 @@ async function runChecks(){
   async function wait(fn,label){for(let i=0;i<250;i++){if(fn())return;await sleep(60);}throw Error('Timeout '+label);}
   function check(name,ok){report.checks.push({name,ok:!!ok});if(!ok)throw Error(name);}
   const frame=()=>new Promise(resolve=>win.requestAnimationFrame(()=>win.requestAnimationFrame(resolve)));
-  function rectangle(node){const r=node.getBoundingClientRect();return {left:r.left,top:r.top,right:r.right,bottom:r.bottom,width:r.width,height:r.height};}
-  async function snapshot(v,name){
-    const b=v.box.getBoundingClientRect(),c=win.document.createElementNS('http://www.w3.org/1999/xhtml','canvas');
-    c.width=Math.ceil(b.width);c.height=Math.ceil(b.height);
-    c.getContext('2d').drawWindow(win,b.x+win.scrollX,b.y+win.scrollY,c.width,c.height,'white');
-    await IOUtils.write(dir+'/'+name,Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]),x=>x.charCodeAt(0)));
-  }
   async function click(node){
     node.scrollIntoView({block:'nearest'});await frame();
     const b=node.getBoundingClientRect();if(!b.width||!b.height)throw Error('Hidden pointer target');
@@ -24,20 +18,13 @@ async function runChecks(){
     win.windowUtils.sendMouseEvent('mouseup',b.x+b.width/2,b.y+b.height/2,0,1,0);
     await frame();
   }
-  async function key(node,value){
-    node.focus();await frame();
-    const tip=Components.classes['@mozilla.org/text-input-processor;1'].createInstance(Components.interfaces.nsITextInputProcessor);
-    if(!tip.beginInputTransactionForTests(win))throw Error('Native keyboard unavailable');
-    tip.keydown(new win.KeyboardEvent('keydown',{key:value,code:value}));
-    tip.keyup(new win.KeyboardEvent('keyup',{key:value,code:value}));await frame();
-  }
-  const fix=async()=>{const r=await win.fetch(env.get('ZRA_UI_FIXTURE')+'/fixture/state');return r.json();};
 
-  let v;
+
+
   try{
     win.document.title='ZRA isolated capacity settings test';
     await wait(()=>Zotero.ZRA,'plugin');const a=Zotero.ZRA;
-    a.show(win);await a.connect(false);await a.load('history-1');v=a.views.get(win);
+    a.show(win);await a.connect(false);await a.load('history-1');
     const original=JSON.parse(JSON.stringify(a.settings));
     const data=JSON.parse(JSON.stringify(a.settings));
     data.connections.push({id:'capacity-relay',name:'Test relay',provider:'openai_compatible',base_url:'https://relay.example.invalid/v1',api_key:'synthetic-test-key'});

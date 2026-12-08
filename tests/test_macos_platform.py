@@ -9,7 +9,7 @@ import pytest
 
 from zotero_research import paths,browser_install
 from zotero_research.launcher import acquire_lock,remove_own_endpoint
-from zotero_research.settings import Vault,Settings
+from zotero_research.settings import Vault
 from rag_chunking.accelerator import parser_device
 
 

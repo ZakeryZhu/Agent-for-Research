@@ -1,8 +1,6 @@
 import copy
-import json
 import sqlite3
 from contextlib import contextmanager
-from types import SimpleNamespace
 
 from thesis_research.bibliography import clean_title, extract_frontmatter
 from zotero_research.bibliography import BibliographyResolver

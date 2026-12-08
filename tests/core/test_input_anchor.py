@@ -1,7 +1,6 @@
 from dataclasses import replace
 from types import SimpleNamespace
 from langchain_core.messages import HumanMessage,SystemMessage
-from thesis_research.input_anchor import InputAnchor
 from thesis_research.safety import TaskSafety
 from thesis_research.store import ResearchStore
 from test_research import config

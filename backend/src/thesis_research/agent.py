@@ -348,8 +348,6 @@ class ResearchAgent:
                 break
             compact: list[BaseMessage] = []
             for message in group:
-                content = str(message.content or "")
-                token_ids = self._tokenizer.encode(content)
                 compact.append(message)
             cost = sum(len(self._tokenizer.encode(str(m.content or ""))) for m in compact)
             if used + cost > budget and selected:
@@ -647,7 +645,6 @@ class ResearchAgent:
             except SafetyStop as exc:return {"forced_stop":str(exc),"last_answer":partial(str(exc))}
             preparation_started = time.monotonic()
             force_final = bool(closing)
-            usage_before = self.safety.summary()
             notices = [state["tool_batch_notice"].strip()] if state.get("tool_batch_notice") else []
             if self.safety.state()["warned"] and not self.safety.state().get("warning_delivered"):
                 notices.append(f"已达到 {min(100, self.config.retrieval_warning_at)} 次累计检索，请评估剩余证据缺口。")
@@ -691,7 +688,6 @@ class ResearchAgent:
                     return {"forced_stop":str(exc),"last_answer":partial(str(exc))}
             else:
                 messages = [*fixed_prefix, *current]
-            fixed_messages = messages[:-len(previous)] if previous else list(messages)
             trace = dict(new_body=0, repeated_body=0, candidate_metadata=0,
                          context_layout='append_only_v2', history=self.safety.estimate(messages,selected_model),
                          retained_context=self.safety.estimate(previous), research=self.safety.estimate(records_messages))

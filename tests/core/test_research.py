@@ -14,7 +14,7 @@ from thesis_research.config import ResearchConfig
 from thesis_research.retrieval import RetrievalAdapter
 from thesis_research.service import ResearchService
 from thesis_research.store import ResearchStore
-from thesis_research.ui import format_agent_answer, format_response, format_work_log
+from thesis_research.ui import format_response, format_work_log
 from thesis_rag.embedding import EmbeddingServiceError
 from thesis_rag.metadata import MetadataStore
 

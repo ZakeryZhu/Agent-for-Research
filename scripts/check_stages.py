@@ -1,10 +1,7 @@
 """Offline end-to-end Docling/OCR smoke in an isolated installation; no model key needed."""
-import io
 import json
 import os
-import sys
 import tempfile
-import time
 from pathlib import Path
 from unittest.mock import patch
 from PIL import Image, ImageDraw, ImageFont

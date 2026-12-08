@@ -1,3 +1,4 @@
+/* exported startup, shutdown, install, uninstall */
 // Do not block Zotero from starting the application plugin when add-on order differs.
 function startup(){void runChecks();}
 async function runChecks(){
@@ -66,7 +67,7 @@ async function runChecks(){
     await click(v.send);await wait(()=>!a.active,'stop streaming');
     check('Stopped stream clears progress without restoring submitted text',!v.progress.isConnected && v.input.value==='');
     a.selection=async()=>{throw Error('Synthetic submission failure');};draft('失败后应恢复');
-    try{await a.send(a.draft);}catch(e){}
+    try{await a.send(a.draft);}catch(e){/* Best-effort cleanup of the isolated test profile. */}
     check('Rejected send restores both text and quote',v.input.value==='失败后应恢复' && !v.quoteCard.hidden && a.quote.source_message_id===11);
     a.selection=realSelection;report.phase='passed';
   }catch(e){report.error=String(e)+'\n'+e.stack;}

@@ -3,6 +3,7 @@ import hashlib
 import json
 import re
 import unicodedata
+from collections.abc import Callable, Iterable
 
 from thesis_rag.service import RAGService
 from thesis_research.store import ResearchStore
@@ -31,7 +32,7 @@ def _search_parts(row):
 
 
 class ScopedCollection:
-    def __init__(self, base, ids):
+    def __init__(self, base, ids: Iterable[str] | Callable[[], Iterable[str]]):
         self.base,self._ids=base,ids
 
     @property

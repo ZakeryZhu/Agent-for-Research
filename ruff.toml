@@ -1,0 +1,6 @@
+target-version = "py312"
+extend-exclude = ["work", "dist", "build", ".runtime", "node_modules"]
+
+[lint]
+# Start with correctness checks. Formatting is a separate, reviewable migration.
+select = ["E9", "F"]

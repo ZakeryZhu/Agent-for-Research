@@ -1,4 +1,3 @@
-import hashlib
 import json
 from langchain_core.messages import AIMessage, HumanMessage, ToolMessage
 from thesis_research.agent import audit_agent_result
@@ -53,7 +52,6 @@ def test_pruned_history_can_cite_but_is_not_new_raw_delivery(tmp_path):
         assert db.execute('SELECT COUNT(*) FROM task_deliveries WHERE task_id=?',(new,)).fetchone()[0]==0
         assert db.execute('SELECT COUNT(*) FROM task_history_sources WHERE task_id=?',(new,)).fetchone()[0]==0
     from thesis_research.records import ResearchRecords
-    from types import SimpleNamespace
     records=ResearchRecords.__new__(ResearchRecords);records.store=store;records.task=new;records.rag=rag
     # An archived conclusion must not permit newly invented quotes/findings.
     assert records._provided_spans(CID,rag.get_chunk(CID))==[]

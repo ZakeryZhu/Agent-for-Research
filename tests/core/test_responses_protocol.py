@@ -6,14 +6,14 @@ from types import SimpleNamespace
 
 import httpx
 import pytest
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage, messages_from_dict, messages_to_dict
+from langchain_core.messages import HumanMessage, SystemMessage, ToolMessage, messages_from_dict, messages_to_dict
 from langchain_openai import ChatOpenAI
 from thesis_research.agent import ResearchAgent
-from thesis_research.model_protocol import chat_options, config_options, resolve_protocol, normalize_completion
+from thesis_research.model_protocol import chat_options, config_options, resolve_protocol
 from thesis_research.model_capacity import TokenEstimator
 from thesis_research.safety import TaskSafety
 from thesis_research.store import ResearchStore
-from thesis_research.streaming import active_turn, text_blocks
+from thesis_research.streaming import active_turn
 from test_research import config, FakeRAG
 
 TOOL = {'type': 'function', 'function': {'name': 'lookup', 'parameters': {
