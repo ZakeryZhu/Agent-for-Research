@@ -1,5 +1,11 @@
 {
   "connectBrowser": {
     "message": "连接浏览器"
+  },
+  "extensionName": {
+    "message": "Agent for Research 浏览器连接"
+  },
+  "extensionDescription": {
+    "message": "连接浏览器与本机 Zotero 科研助手，按任务检索学术网站、阅读文献并获取可访问的全文。"
   }
 }

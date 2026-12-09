@@ -124,7 +124,10 @@ def test_mac_registration_uses_stable_identity_and_owned_uninstall(
     for p in (chrome, edge):
         value = json.loads(p.read_text())
         assert value["path"] == str(root / "browser-host")
-        assert value["allowed_origins"] == ["chrome-extension://" + expected + "/"]
+        assert value["allowed_origins"] == [
+            "chrome-extension://" + expected + "/",
+            "chrome-extension://kicpmaiahhhhnebkneanhnfhfagnbgil/",
+        ]
     # An old uninstaller must not remove a registration belonging to a newer bundle.
     edge.write_text(json.dumps(value | {"path": str(tmp_path / "new/browser-host")}))
     browser_install.uninstall(root)
@@ -140,6 +143,29 @@ def test_mac_host_rejects_untrusted_origin_before_discovery(tmp_path, monkeypatc
             capture_output=True,
         )
         assert result.returncode == 2 and not result.stdout
+
+
+@pytest.mark.parametrize("store", [False, True])
+def test_mac_host_accepts_only_exact_known_origins(monkeypatch, store):
+    from zotero_research import browser_host, mac_browser_host
+
+    root = Path(__file__).resolve().parents[1]
+    key = json.loads((root / "browser-extension/manifest.json").read_text())["key"]
+    ident = (
+        "kicpmaiahhhhnebkneanhnfhfagnbgil"
+        if store
+        else browser_install.extension_id(key)
+    )
+    origin = "chrome-extension://" + ident + "/"
+    called = []
+    monkeypatch.setenv("ZRA_BUNDLE_ROOT", str(root))
+    monkeypatch.setattr(browser_host, "main", lambda: called.append(True))
+    monkeypatch.setattr(sys, "argv", ["browser-host", origin])
+    assert mac_browser_host.main() == 0 and called == [True]
+    for invalid in (origin.rstrip("/"), origin + "extra", "https://" + ident + "/"):
+        monkeypatch.setattr(sys, "argv", ["browser-host", invalid])
+        assert mac_browser_host.main() == 2
+    assert called == [True]
 
 
 def test_keychain_denial_is_visible_and_never_falls_back_to_json(tmp_path):

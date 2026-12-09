@@ -2,5 +2,6 @@
 <h1><img src="icons/agent-128.png" width="36" height="36" alt="">Zotero Research Agent</h1><p>一次授权连接此浏览器。Agent 按任务自动选择网站，沿用你在此浏览器中的登录与机构权限。</p>
 <p id="status" role="status">正在检查连接…</p>
 <button id="connect">授权并连接浏览器</button><button id="disconnect">断开浏览器</button>
-<p class="hint">授权 HTTPS 网站访问，重开浏览器后自动连接。只按任务读取文献；账号、密码和 Cookie 留在浏览器里。取得的文献内容会交给你配置的主模型。可随时断开。</p>
+<p class="hint">授权 HTTPS 网站访问后自动重连。连接期间，支持的已打开标签页标题、网址和状态会传给本机组件，可能包含当前任务无关的标签页。网页内容仅按任务读取；所需文献内容会交给你配置的模型服务。不会导出浏览器保存的密码或 Cookie。可随时断开。</p>
+<p class="hint"><a href="https://github.com/ZakeryZhu/Agent-for-Research/blob/feat/chrome-store-launch/docs/BROWSER_PRIVACY.md" target="_blank" rel="noopener noreferrer">隐私与数据使用</a></p>
 <script src="i18n.js"></script><script src="popup.js"></script></body></html>

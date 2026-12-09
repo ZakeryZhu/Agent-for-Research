@@ -2,7 +2,7 @@
 
 import json
 import sys
-from .browser_install import bundle_root, extension_id
+from .browser_install import allowed_origins, bundle_root
 
 
 def main():
@@ -10,8 +10,7 @@ def main():
         manifest = json.loads(
             (bundle_root() / "browser-extension/manifest.json").read_text("utf-8")
         )
-        expected = "chrome-extension://" + extension_id(manifest["key"]) + "/"
-        if len(sys.argv) < 2 or sys.argv[1] != expected:
+        if len(sys.argv) < 2 or sys.argv[1] not in allowed_origins(manifest["key"]):
             return 2
     except (OSError, ValueError, KeyError):
         return 2

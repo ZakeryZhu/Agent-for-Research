@@ -1,5 +1,11 @@
 {
   "connectBrowser": {
     "message": "Connect browser"
+  },
+  "extensionName": {
+    "message": "Zotero Research Agent Browser"
+  },
+  "extensionDescription": {
+    "message": "Connect Chrome to your local Agent for Research in Zotero for scholarly search and reading."
   }
 }

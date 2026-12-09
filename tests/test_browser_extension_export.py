@@ -66,7 +66,8 @@ def test_mac_export_is_a_real_stable_folder_with_same_identity(
         host = json.loads(path.read_text())
         assert host["path"] == str(root / "browser-host")
         assert host["allowed_origins"] == [
-            "chrome-extension://" + result["extension_id"] + "/"
+            "chrome-extension://" + result["extension_id"] + "/",
+            "chrome-extension://kicpmaiahhhhnebkneanhnfhfagnbgil/",
         ]
     assert not list(destination.parent.glob(".browser-extension-*"))
 
@@ -260,6 +261,12 @@ def test_windows_exports_visible_folder_and_registers_bundled_host(bundle, monke
     result = browser_install.install(root)
     assert result["extension_path"] == str(destination)
     assert len(registrations) == 2
+    assert json.loads((root / "browser-native-host.json").read_text())[
+        "allowed_origins"
+    ] == [
+        "chrome-extension://" + result["extension_id"] + "/",
+        "chrome-extension://kicpmaiahhhhnebkneanhnfhfagnbgil/",
+    ]
     assert snapshot(destination) == snapshot(root / "browser-extension")
     assert json.loads((root / "browser-native-host.json").read_text())["path"] == str(
         root / "BrowserHost.exe"

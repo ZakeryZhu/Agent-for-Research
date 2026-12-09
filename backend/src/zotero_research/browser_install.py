@@ -12,6 +12,7 @@ from pathlib import Path
 from .paths import atomic_json
 
 HOST = "org.zoteroresearchagent.browser"
+STORE_EXTENSION_ID = "kicpmaiahhhhnebkneanhnfhfagnbgil"
 REGISTRY_ROOTS = (
     "Software\\Google\\Chrome\\NativeMessagingHosts\\",
     "Software\\Microsoft\\Edge\\NativeMessagingHosts\\",
@@ -36,6 +37,14 @@ def bundle_root(root=None):
 def extension_id(public_key):
     value = hashlib.sha256(base64.b64decode(public_key, validate=True)).hexdigest()[:32]
     return "".join(chr(ord("a") + int(char, 16)) for char in value)
+
+
+def allowed_origins(public_key):
+    """Trust only the bundled development identity and our published store item."""
+    return [
+        "chrome-extension://" + ident + "/"
+        for ident in dict.fromkeys((extension_id(public_key), STORE_EXTENSION_ID))
+    ]
 
 
 def export_mac_extension(source, public_key):
@@ -149,7 +158,7 @@ def install(root=None):
         "description": "Zotero Research Agent local browser bridge",
         "path": str(executable),
         "type": "stdio",
-        "allowed_origins": ["chrome-extension://" + ident + "/"],
+        "allowed_origins": allowed_origins(manifest["key"]),
     }
     extension = export_mac_extension(extension, manifest["key"])
     atomic_json(native, value)

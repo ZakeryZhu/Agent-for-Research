@@ -751,7 +751,9 @@ var ZRAI18n = (() => {
   "当前页面未找到此前记录的全文入口；请刷新来源链接后继续。": "The previously recorded full-text link is absent from this page. Refresh the source links to continue.",
   "PDF 正文已取得并核对题名；请按来源编号选读。": "PDF text was retrieved and its title verified. Read it using the source identifier.",
   "全文入口返回了网页而不是 PDF，未将其记为已读正文。": "The full-text link returned a webpage rather than a PDF. It was not marked as read.",
-  "新网页尚未载入，请稍后重试；尚未读取论文内容。": "The new page is still loading. Try again shortly; no paper content has been read."
+  "新网页尚未载入，请稍后重试；尚未读取论文内容。": "The new page is still loading. Try again shortly; no paper content has been read.",
+  "授权 HTTPS 网站访问后自动重连。连接期间，支持的已打开标签页标题、网址和状态会传给本机组件，可能包含当前任务无关的标签页。网页内容仅按任务读取；所需文献内容会交给你配置的模型服务。不会导出浏览器保存的密码或 Cookie。可随时断开。": "Allow HTTPS website access and reconnect automatically. While connected, supported open-tab titles, URLs and state are sent to the local component, including tabs unrelated to the current task. Page contents are read only for tasks; needed literature is sent to your configured model service. Stored browser passwords and cookies are not exported. Disconnect at any time.",
+  "隐私与数据使用": "Privacy and data use"
 };
   let locale = 'zh-CN';
   const format = (text, values) =>
