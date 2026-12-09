@@ -154,9 +154,9 @@ var ZRAShots = {
       const hint = app.el(doc, 'span', zraT('拖动框选本页内容 · Esc 取消')),
         mark = app.el(doc, 'div');
       hint.style.cssText =
-        'position:absolute;top:8px;left:12px;background:#344d5d;color:white;border-radius:5px;padding:4px 9px;font:13px system-ui;pointer-events:none';
+        'position:absolute;top:8px;left:12px;background:#444444;color:white;border-radius:5px;padding:4px 9px;font:13px system-ui;pointer-events:none';
       mark.style.cssText =
-        'position:fixed;border:2px solid #436c84;background:#63849c26;pointer-events:none;box-sizing:border-box';
+        'position:fixed;border:2px solid #666666;background:#77777726;pointer-events:none;box-sizing:border-box';
       mark.hidden = true;
       board.append(hint, mark);
       doc.documentElement.append(board);

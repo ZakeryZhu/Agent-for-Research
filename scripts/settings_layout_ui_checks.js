@@ -42,9 +42,15 @@ async function runChecks() {
     );
     await wait(() => root.querySelector('.zra-locations'), 'settings rendered');
     const frame = () =>
-      new Promise((r) =>
-        win.requestAnimationFrame(() => win.requestAnimationFrame(r))
-      );
+      new Promise((r) => {
+        const timer = win.setTimeout(r, 100);
+        win.requestAnimationFrame(() =>
+          win.requestAnimationFrame(() => {
+            win.clearTimeout(timer);
+            r();
+          })
+        );
+      });
     const click = async (node) => {
       node.scrollIntoView({ block: 'center' });
       await frame();

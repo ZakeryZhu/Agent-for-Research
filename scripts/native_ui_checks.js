@@ -423,31 +423,25 @@ async function runChecks() {
     );
     report.phase = 'sources';
     let row = v.items.get('11');
-    row.detailButton.click();
-    await wait(() => row.panel?.isConnected, '打开详情');
-    check(
-      '详细候选数与核查数',
-      row.panel.textContent.includes('候选 3 篇，已核查 2 篇') &&
-        row.panel.textContent.includes('1250 / 280')
+    const sourceCitation = v.el('a', '〔1〕');
+    sourceCitation.href = '#zra-cite-1';
+    sourceCitation.dataset.citationNumber = '1';
+    row.body.append(sourceCitation);
+    sourceCitation.click();
+    await wait(
+      () => v.citationPopover.querySelector('.zra-source'),
+      '打开引用卡片'
     );
     check(
-      '详细证据边界逐字保留',
-      row.panel.textContent.includes(
+      '来源卡片保留原文与PDF定位',
+      !!v.citationPopover.querySelector('.zra-source-link') &&
+        !!v.citationPopover.querySelector('.zra-source p')
+    );
+    check(
+      '证据边界逐字保留在回答提示中',
+      row.hint.textContent.includes(
         '本轮只核查了样本文献，其他作品的情况仍待核查。'
       )
-    );
-    const pending = [...row.panel.querySelectorAll('details')].find(
-      (el) => el.querySelector('summary')?.textContent === '本轮未处理文献'
-    );
-    pending.open = true;
-    await wait(
-      () => pending.textContent.includes('乡村小说的空间结构'),
-      '任务快照中的未处理文献'
-    );
-    check(
-      '未处理名单来自本轮快照',
-      pending.textContent.includes('山村叙述的声音') &&
-        pending.querySelectorAll('li').length === 2
     );
     check(
       '消息下无模型与 Token 常驻',
@@ -460,7 +454,7 @@ async function runChecks() {
         opened = { id, page: loc?.pageIndex };
         return await originalOpen.call(this, id, loc, ...rest);
       };
-      row.panel.querySelector('.zra-source-link').click();
+      v.citationPopover.querySelector('.zra-source-link').click();
       await wait(() => opened, '打开原附件');
       await wait(
         () =>
@@ -493,7 +487,7 @@ async function runChecks() {
       '切换 PDF 保持会话',
       a.conversation === main && (await number('task')) === 0
     );
-    row.detailButton.click();
+    v.closeCitation();
     await sleep(70);
     report.phase = 'input';
     const selected = selectText(win, row.body.querySelector('p'));
@@ -867,21 +861,6 @@ async function runChecks() {
         a.messages.find((m) => m.task_id === tid && m.role === 'assistant')
           .model === 'deepseek-v4-pro'
     );
-    const historicalProRow = v.items.get(
-      String(
-        a.messages.find((m) => m.task_id === tid && m.role === 'assistant').id
-      )
-    );
-    historicalProRow.detailButton.click();
-    await wait(() => historicalProRow.panel?.isConnected, '历史 Pro 回答详情');
-    check(
-      '来源过程显示本次使用模型且不随下拉变化',
-      historicalProRow.panel.textContent.includes('本次使用模型') &&
-        historicalProRow.panel.textContent.includes('deepseek-v4-pro') &&
-        v.model.list.querySelector('[aria-checked="true"]')?.dataset
-          .modelChoice === choiceID('deepseek-flash')
-    );
-    historicalProRow.detailButton.click();
     const roleSnapshots = (await fix('state')).task_roles;
     check(
       '切换主模型保留各任务快照且不再解析 Memory 角色',
@@ -2150,7 +2129,7 @@ async function runChecks() {
     }
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

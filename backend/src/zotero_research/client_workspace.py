@@ -253,6 +253,34 @@ def start(workspace, conversation, request) -> dict:
 
             last_run = None
 
+            last_tokens = None
+
+            def tokens(value):
+                from .token_usage import count
+
+                nonlocal last_tokens
+                if value == last_tokens:
+                    return
+                last_tokens = value
+                usage = value.get("usage", {})
+                hits = value.get("cached_tokens")
+                incoming = usage.get("input_tokens")
+                cache = (
+                    {"hit_tokens": hits, "miss_tokens": incoming - hits}
+                    if count(hits) and count(incoming) and hits <= incoming
+                    else None
+                )
+                workspace.store.record_event(
+                    tid,
+                    "客户端",
+                    "客户端用量",
+                    {
+                        "session": value.get("session"),
+                        "usage": usage,
+                        "prompt_cache": cache,
+                    },
+                )
+
             def report(model_id, level):
                 nonlocal last_run
                 run = {
@@ -284,6 +312,7 @@ def start(workspace, conversation, request) -> dict:
                     status,
                     effort=effort,
                     on_usage=report,
+                    on_tokens=tokens,
                     on_request=lambda value: workspace.client_requests.ask(
                         tid, turn.cancelled, value | {"client": CLIENTS[kind]}
                     ),

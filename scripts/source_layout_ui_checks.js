@@ -19,9 +19,15 @@ async function runChecks() {
     sleep = (ms) => new Promise((r) => win.setTimeout(r, ms)),
     report = { phase: 'source-layout', checks: [], geometry: [] };
   const frame = () =>
-    new Promise((r) =>
-      win.requestAnimationFrame(() => win.requestAnimationFrame(r))
-    );
+    new Promise((r) => {
+      const timer = win.setTimeout(r, 100);
+      win.requestAnimationFrame(() =>
+        win.requestAnimationFrame(() => {
+          win.clearTimeout(timer);
+          r();
+        })
+      );
+    });
   function check(name, ok, data) {
     report.checks.push({ name, ok: !!ok, data });
   }
@@ -43,7 +49,7 @@ async function runChecks() {
     c.height = Math.ceil(b.height);
     c.getContext('2d').drawWindow(win, b.x, b.y, c.width, c.height, 'white');
     await IOUtils.write(
-      dir + '/' + name,
+      PathUtils.join(dir, name),
       Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), (c) =>
         c.charCodeAt(0)
       )
@@ -194,13 +200,17 @@ async function runChecks() {
       scope: { total: 1, text_pending: 0, vector_pending: 0 },
       references: refs
     });
-    if (row.open) await v.toggleDetail(row);
+    v.restoreBody(row);
+    const citation = v.el('a', '〔1〕');
+    citation.href = '#zra-cite-1';
+    citation.dataset.citationNumber = '1';
+    row.body.append(citation);
     for (const width of [320, 640, 420]) {
       a.attached.get(win).pane.style.width = width + 'px';
-      row.detailButton.click();
-      await wait(() => row.panel?.isConnected);
+      await v.showCitation(row, citation, true);
+      await wait(() => !v.citationPopover.hidden);
       await frame();
-      const fits = [...row.panel.querySelectorAll('.zra-source')].every(
+      const fits = [...v.citationPopover.querySelectorAll('.zra-source')].every(
         (card) => {
           const r = win.document.createRange();
           r.selectNodeContents(card.firstElementChild);
@@ -214,8 +224,8 @@ async function runChecks() {
         `Source disclosure reopened at ${width}px preserves text separation`,
         fits
       );
-      row.detailButton.click();
-      await wait(() => !row.panel?.isConnected);
+      v.closeCitation();
+      await wait(() => v.citationPopover.hidden);
     }
     a.taskDetail = originalDetail;
     report.phase = report.checks.every((c) => c.ok) ? 'passed' : 'failed';
@@ -228,7 +238,7 @@ async function runChecks() {
     report.error = String(e) + '\n' + e.stack;
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

@@ -590,18 +590,19 @@ class Handler(BaseHTTPRequestHandler):
                         "task_roles": {tid: t["roles"] for tid, t in a.tasks.items()},
                     }
                 )
-            if path == "/fixture/context-usage":
+            if path in {"/fixture/context-usage", "/fixture/token-usage"}:
+                field = path.rsplit("/", 1)[-1].replace("-", "_")
                 task = a.tasks[body["tid"]]
                 cid = task["cid"]
                 value = body["value"]
                 with a.cv:
-                    a.conversations[cid]["context_usage"] = value
+                    a.conversations[cid][field] = value
                     task["events"].append(
                         dict(
-                            type="context_usage",
+                            type=field,
                             conversation_id=cid,
                             task_id=body["tid"],
-                            context_usage=value,
+                            **{field: value},
                         )
                     )
                     a.cv.notify_all()
@@ -838,6 +839,7 @@ class Handler(BaseHTTPRequestHandler):
                         "messages": c["messages"],
                         "legacy": [],
                         "context_usage": c.get("context_usage"),
+                        "token_usage": c.get("token_usage"),
                     }
                 )
             if len(parts) == 3 and parts[2] == "tasks":

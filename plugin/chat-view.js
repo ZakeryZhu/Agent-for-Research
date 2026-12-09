@@ -150,12 +150,11 @@ var ZRAChatView = (() => {
       result.scope.failed > 0
     )
       result.hint = result.notes.length
-        ? zraT('部分文献尚未完成索引，证据限制见来源／过程。')
+        ? zraT('部分文献尚未完成索引。') + ' ' + result.notes.join(' ')
         : zraT('部分文献尚未完成索引，本次结果可能不完整。');
     else if (result.remaining > 0)
       result.hint = zraT('部分候选文献尚未核查，本次结果可能不完整。');
-    else if (result.notes.length)
-      result.hint = zraT('本次核查有证据限制，详见来源／过程。');
+    else if (result.notes.length) result.hint = result.notes.join(' ');
     return result;
   }
   class ChatView {
@@ -186,11 +185,18 @@ var ZRAChatView = (() => {
       this.buildProgress();
       this.buildComposer();
       this.buildIndex();
+      this.buildCitationPopover();
       this.listen(this.doc, 'selectionchange', () => this.selectionChanged());
       this.listen(
         this.doc,
         'pointerdown',
         (e) => {
+          if (
+            !this.citationPopover.hidden &&
+            !this.citationPopover.contains(e.target) &&
+            !this.citationAnchor?.contains(e.target)
+          )
+            this.closeCitation();
           if (
             this.historyActions &&
             !this.historyActions.contains(e.target) &&
@@ -216,6 +222,11 @@ var ZRAChatView = (() => {
       );
       this.listen(this.doc, 'keydown', (e) => {
         if (e.key !== 'Escape') return;
+        if (!this.citationPopover.hidden || this.citationTimer) {
+          this.citationAnchor?.focus({ preventScroll: true });
+          this.closeCitation();
+          return;
+        }
         if (this.shotDialog && !this.shotDialog.hidden) {
           this.closeShot();
           return;
@@ -241,6 +252,7 @@ var ZRAChatView = (() => {
         }
       });
       this.listen(win, 'resize', () => {
+        this.closeCitation();
         this.resizeInput();
         this.placeQuote();
       });
@@ -291,6 +303,7 @@ var ZRAChatView = (() => {
       this.listeners.push(() => node.removeEventListener(type, fn, options));
     }
     destroy() {
+      this.closeCitation();
       this.listeners.splice(0).forEach((remove) => remove());
       this.observer?.disconnect();
       this.bodyObserver?.disconnect();
@@ -636,6 +649,7 @@ var ZRAChatView = (() => {
       this.feed.addEventListener(
         'scroll',
         () => {
+          if (!this.citationPopover.hidden) this.closeCitation();
           if (this.scrollFrame) return;
           this.scrollFrame = this.win.requestAnimationFrame(() => {
             this.scrollFrame = 0;
@@ -1956,7 +1970,76 @@ var ZRAChatView = (() => {
       ))
         control.disabled = busy;
     }
+    buildTokenUsage() {
+      this.tokenWrap = this.el('div', undefined, 'zra-token-wrap');
+      this.tokenMeter = this.el('span', undefined, 'zra-token-meter');
+      this.tokenMeter.tabIndex = 0;
+      this.tokenSummary = this.el('span');
+      this.tokenMeter.append(this.tokenSummary);
+      this.tokenTooltip = this.el('section', undefined, 'zra-token-tooltip');
+      this.tokenTooltip.setAttribute('role', 'tooltip');
+      this.tokenTooltip.id =
+        'zra-tokens-' + Math.random().toString(36).slice(2);
+      this.tokenMeter.setAttribute('aria-describedby', this.tokenTooltip.id);
+      this.tokenWrap.append(this.tokenMeter, this.tokenTooltip);
+      for (const type of ['mouseenter', 'focusin'])
+        this.listen(
+          this.tokenWrap,
+          type,
+          () => delete this.tokenWrap.dataset.dismissed
+        );
+      this.listen(this.tokenWrap, 'keydown', (event) => {
+        if (event.key === 'Escape') this.tokenWrap.dataset.dismissed = 'true';
+      });
+    }
+    renderTokenUsage() {
+      if (!this.tokenMeter) return;
+      const usage = this.app.tokenUsage?.get(this.app.conversation) || {};
+      const valid = (n) =>
+        typeof n === 'number' && Number.isFinite(n) && n >= 0;
+      this.tokenWrap.hidden =
+        !valid(usage.total_tokens) || usage.total_tokens <= 0;
+      const compact = (n) =>
+        !valid(n)
+          ? 'Unknown'
+          : new Intl.NumberFormat('en-US', {
+              notation: 'compact',
+              maximumFractionDigits: 1
+            }).format(n) + ' tok';
+      const exact = (n) =>
+        valid(n) ? new Intl.NumberFormat('en-US').format(n) + ' tok' : null;
+      const rate = valid(usage.cache_hit_rate)
+        ? Math.round(usage.cache_hit_rate * 100) + '%'
+        : null;
+      this.tokenSummary.textContent =
+        compact(usage.total_tokens) +
+        (rate === null ? '' : ' · ' + zraT('缓存命中') + ' ' + rate);
+      this.tokenMeter.setAttribute(
+        'aria-label',
+        zraT('Token 用量') + ' ' + this.tokenSummary.textContent
+      );
+      const heading = this.el('div', undefined, 'zra-token-heading');
+      heading.append(
+        this.el('strong', zraT('Token 用量')),
+        this.el('strong', exact(usage.total_tokens))
+      );
+      const values = this.el('dl');
+      for (const [label, value] of [
+        [zraT('缓存命中'), rate],
+        [zraT('未缓存输入'), exact(usage.uncached_tokens)],
+        [zraT('缓存读取'), exact(usage.cached_tokens)],
+        [zraT('输出'), exact(usage.output_tokens)]
+      ])
+        if (value !== null)
+          values.append(this.el('dt', label), this.el('dd', value));
+      this.tokenTooltip.replaceChildren(
+        heading,
+        values,
+        this.el('small', zraT('本聊天累计 · 以服务返回的用量为准'))
+      );
+    }
     renderContextUsage() {
+      this.renderTokenUsage();
       if (!this.contextMeter) return;
       const { window, usage } = this.app.currentContextUsage();
       const fmt = (n) => {
@@ -1972,10 +2055,12 @@ var ZRAChatView = (() => {
             ? zraT('窗口容量：{0} tokens', fmt(window))
             : zraT('尚未确认模型容量');
       this.contextMeter.dataset.state = 'unknown';
+      this.contextWrap.hidden = true;
       this.contextRing.setAttribute('stroke-dasharray', '0 100');
       if (window > 0 && usage && Number.isFinite(usage.input_tokens)) {
         const used = usage.input_tokens + (usage.output_tokens || 0),
           ratio = Math.max(0, Math.min(100, (used / window) * 100));
+        this.contextWrap.hidden = used <= 0;
         const percent = Math.round(ratio),
           remaining = 100 - percent;
         this.contextMeter.dataset.state = remaining < 20 ? 'low' : 'ready';
@@ -2062,11 +2147,10 @@ var ZRAChatView = (() => {
         if (type === 'used') this.contextRing = circle;
       }
       this.contextMeter.append(ring);
-      this.indexStrip.append(
-        this.indexButton,
-        this.contextWrap,
-        this.indexPanel
-      );
+      this.buildTokenUsage();
+      const metrics = this.el('div', undefined, 'zra-chat-metrics');
+      metrics.append(this.tokenWrap, this.contextWrap);
+      this.indexStrip.append(this.indexButton, metrics, this.indexPanel);
       this.box.append(this.indexStrip);
       this.renderContextUsage();
     }
@@ -2285,16 +2369,27 @@ var ZRAChatView = (() => {
         message: m
       };
       article.append(quoted, body, incomplete, hint, meta);
-      body.addEventListener('click', async (event) => {
-        const link = event.target.closest?.('[data-citation-number]');
+
+      const citation = (event) =>
+        event.target.closest?.('[data-citation-number]');
+      for (const type of ['pointerover', 'focusin'])
+        body.addEventListener(type, (event) => {
+          const link = citation(event);
+          if (!link || link.contains(event.relatedTarget)) return;
+          this.scheduleCitation(row, link);
+        });
+      for (const type of ['pointerout', 'focusout'])
+        body.addEventListener(type, (event) => {
+          const link = citation(event);
+          if (link && !link.contains(event.relatedTarget))
+            this.deferCloseCitation();
+        });
+      body.addEventListener('click', (event) => {
+        const link = citation(event);
         if (!link) return;
         event.preventDefault();
         event.stopPropagation();
-        try {
-          await this.locateCitation(row, link.dataset);
-        } catch (e) {
-          this.app.error(e);
-        }
+        void this.showCitation(row, link, true);
       });
       if (m.role === 'assistant') {
         row.clientRun = this.el('span', undefined, 'zra-client-run');
@@ -2315,15 +2410,7 @@ var ZRAChatView = (() => {
           'copy'
         );
         copy.append(this.el('span', zraT('复制')));
-        row.detailButton = this.button(
-          zraT('来源／过程'),
-          () => this.toggleDetail(row),
-          'zra-meta-action',
-          'source'
-        );
-        row.detailButton.append(this.el('span', zraT('来源／过程')));
-        row.detailButton.setAttribute('aria-expanded', 'false');
-        meta.append(copy, row.detailButton);
+        meta.append(copy);
       }
       const group = this.groupForItem();
       row.group = group;
@@ -2408,8 +2495,6 @@ var ZRAChatView = (() => {
       }
       this.maybeCoverage(row);
       if (ended && !changed) this.watchBody(row);
-      if (ended && row.open)
-        this.fillDetail(row, true).catch((err) => this.app.error(err));
     }
     maybeCoverage(row) {
       const m = row.message;
@@ -2466,23 +2551,6 @@ var ZRAChatView = (() => {
           /* Keep the complete saved answer until provenance is available. */
         });
     }
-    async toggleDetail(row) {
-      if (row.open) {
-        row.open = false;
-        row.detailSerial = (row.detailSerial || 0) + 1;
-        row.panel?.remove();
-        row.detailButton.setAttribute('aria-expanded', 'false');
-        return;
-      }
-      this.restoreBody(row);
-      row.open = true;
-      row.detailButton.setAttribute('aria-expanded', 'true');
-      row.detailLoading = this.fillDetail(
-        row,
-        row.message.status === 'running'
-      );
-      return row.detailLoading;
-    }
     collapseControl(target, action) {
       const footer = this.el('div', undefined, 'zra-collapse-footer');
       footer.append(
@@ -2507,194 +2575,170 @@ var ZRAChatView = (() => {
       );
       return footer;
     }
-    async locateCitation(row, citation) {
-      const cid = this.cid,
-        serial = (this.citationJumpSerial || 0) + 1;
-      this.citationJumpSerial = serial;
-      this.follow = false;
-      this.hideMessagePreview();
-      if (!row.open) await this.toggleDetail(row);
-      else if (row.detailLoading) await row.detailLoading;
-      await new Promise((resolve) => {
-        const timeout = this.win.setTimeout(resolve, 80);
-        this.win.requestAnimationFrame(() =>
-          this.win.requestAnimationFrame(() => {
-            this.win.clearTimeout(timeout);
-            resolve();
-          })
-        );
-      });
-      if (
-        this.cid !== cid ||
-        this.citationJumpSerial !== serial ||
-        !row.open ||
-        !row.panel?.isConnected
-      )
-        return;
-      const sources = [...row.panel.querySelectorAll('.zra-source')];
-      const source =
-        (citation.citationChunk &&
-          sources.find((s) => s.dataset.chunkId === citation.citationChunk)) ||
-        sources.find(
-          (s) => s.dataset.citationNumber === citation.citationNumber
-        );
-      if (!source) return;
-      for (const old of this.flow.querySelectorAll('.zra-source-target')) {
-        old.classList.remove('zra-source-target');
-        old.removeAttribute('aria-current');
-        old.querySelector('.zra-source-location')?.remove();
-      }
-      source.classList.add('zra-source-target');
-      source.setAttribute('aria-current', 'true');
-      source.tabIndex = -1;
-      const marker = this.el(
-        'div',
-        zraT('已定位引用') + ' 〔' + source.dataset.citationNumber + '〕',
-        'zra-source-location'
+    buildCitationPopover() {
+      this.citationPopover = this.el(
+        'section',
+        undefined,
+        'zra-citation-popover'
       );
-      marker.setAttribute('role', 'status');
-      source.prepend(marker);
-      source.focus({ preventScroll: true });
-      const align = () => {
-        if (
-          this.cid !== cid ||
-          this.citationJumpSerial !== serial ||
-          !source.isConnected
-        )
-          return;
-        this.feed.scrollTop +=
-          source.getBoundingClientRect().top -
-          this.feed.getBoundingClientRect().top -
-          16;
-        this.latest.hidden = this.atBottom();
-        this.updateNavigationActive(String(row.message.id));
-      };
-      align();
-      this.win.requestAnimationFrame(align);
-    }
-    async fillDetail(row, fresh) {
-      const cid = this.cid,
-        m = row.message,
-        serial = (row.detailSerial || 0) + 1;
-      row.detailSerial = serial;
-      try {
-        const d = await this.app.taskDetail(cid, m.task_id, fresh);
-        if (
-          row.detailSerial !== serial ||
-          !row.open ||
-          this.cid !== cid ||
-          !row.article.isConnected
-        )
-          return;
-        this.details.set(m.task_id, d);
-        this.updateItem(row, row.message);
-        row.panel?.remove();
-        row.panel = this.detailPanel(d, row.coverage, cid, m.task_id);
-        row.panel.append(
-          this.collapseControl(row.detailButton, () => this.toggleDetail(row))
+      this.citationPopover.hidden = true;
+      this.citationPopover.setAttribute('role', 'dialog');
+      this.citationPopover.setAttribute('aria-label', zraT('引用来源'));
+      this.citationPopover.id =
+        'zra-citation-' + Math.random().toString(36).slice(2);
+      for (const type of ['pointerenter', 'focusin'])
+        this.listen(this.citationPopover, type, () =>
+          this.cancelCitationTimers()
         );
-        row.article.append(row.panel);
-      } catch (e) {
-        if (row.detailSerial !== serial) return;
-        row.open = false;
-        row.detailButton.setAttribute('aria-expanded', 'false');
-        throw e;
+      for (const type of ['pointerleave', 'focusout'])
+        this.listen(this.citationPopover, type, (event) => {
+          if (!this.citationPopover.contains(event.relatedTarget))
+            this.deferCloseCitation();
+        });
+      this.box.append(this.citationPopover);
+    }
+    cancelCitationTimers() {
+      this.win.clearTimeout(this.citationTimer);
+      this.win.clearTimeout(this.citationCloseTimer);
+      this.citationTimer = this.citationCloseTimer = 0;
+    }
+    scheduleCitation(row, link) {
+      this.cancelCitationTimers();
+      if (this.citationAnchor === link && !this.citationPopover.hidden) return;
+      this.citationTimer = this.win.setTimeout(() => {
+        this.citationTimer = 0;
+        if (
+          link.isConnected &&
+          (link.matches(':hover') || link.contains(this.doc.activeElement))
+        )
+          void this.showCitation(row, link);
+      }, 140);
+    }
+    deferCloseCitation() {
+      this.win.clearTimeout(this.citationTimer);
+      if (this.citationPinned) return;
+      this.win.clearTimeout(this.citationCloseTimer);
+      this.citationCloseTimer = this.win.setTimeout(
+        () => this.closeCitation(),
+        240
+      );
+    }
+    closeCitation() {
+      this.cancelCitationTimers();
+      this.citationSerial = (this.citationSerial || 0) + 1;
+      this.citationAnchor?.setAttribute('aria-expanded', 'false');
+      this.citationAnchor = null;
+      this.citationPinned = false;
+      if (this.citationPopover) {
+        this.citationPopover.hidden = true;
+        this.citationPopover.replaceChildren();
       }
     }
-    detailPanel(d, info, cid, tid) {
-      const panel = this.el('section', undefined, 'zra-detail');
-      panel.setAttribute('aria-label', zraT('来源与研究过程'));
-      const fields = this.el('dl', undefined, 'zra-run-info');
-      panel.append(fields);
-      const elapsed = Number(d.elapsed);
-      for (const [k, v] of [
-        [zraT('状态'), zraT(d.status)],
-        [
-          zraT('本次使用模型'),
-          d.client_run ? this.app.clientRunLabel(d.client_run) : d.model
-        ],
-        [
-          zraT('耗时'),
-          d.elapsed != null && Number.isFinite(elapsed)
-            ? Math.round(elapsed) + zraT(' 秒')
-            : null
-        ],
-        [
-          zraT('输入 / 输出 Token'),
-          d.usage_source === 'client'
-            ? zraT('用量以客户端统计为准')
-            : d.input_tokens != null
-              ? `${d.input_tokens} / ${d.output_tokens ?? zraT('未知')}`
-              : null
-        ]
-      ]) {
-        if (v == null) continue;
-        fields.append(this.el('dt', k), this.el('dd', String(v)));
-      }
-      const scope = info?.scope || d.scope || {};
-      const counts = [];
-      if (info?.candidates != null)
-        counts.push(
-          zraT(
-            '候选 {0} 篇，已核查 {1} 篇，待核查 {2} 篇',
-            info.candidates,
-            info.candidates - info.remaining,
-            info.remaining
+    positionCitation() {
+      if (!this.citationAnchor?.isConnected) return this.closeCitation();
+      const box = this.box.getBoundingClientRect(),
+        anchor = this.citationAnchor.getBoundingClientRect();
+      const popup = this.citationPopover;
+      popup.style.left =
+        Math.max(
+          8,
+          Math.min(anchor.left - box.left, box.width - popup.offsetWidth - 8)
+        ) + 'px';
+      const below = anchor.bottom - box.top + 6;
+      popup.style.top =
+        Math.max(
+          8,
+          Math.min(
+            below + popup.offsetHeight <= box.height - 8
+              ? below
+              : anchor.top - box.top - popup.offsetHeight - 6,
+            box.height - popup.offsetHeight - 8
+          )
+        ) + 'px';
+    }
+    async showCitation(row, link, pinned = false) {
+      this.closeCitation();
+      this.citationAnchor = link;
+      this.citationPinned = pinned;
+      const serial = this.citationSerial,
+        cid = this.cid,
+        number = link.dataset.citationNumber;
+      const chunk = link.dataset.citationChunk;
+      link.removeAttribute('title');
+      link.setAttribute('aria-haspopup', 'dialog');
+      link.setAttribute('aria-expanded', 'true');
+      link.setAttribute('aria-controls', this.citationPopover.id);
+      const close = this.button(
+        zraT('关闭'),
+        () => {
+          link.focus({ preventScroll: true });
+          this.closeCitation();
+        },
+        'zra-citation-close',
+        'close'
+      );
+      const content = this.el(
+        'div',
+        zraT('正在加载来源…'),
+        'zra-citation-content'
+      );
+      content.setAttribute('aria-live', 'polite');
+      this.citationPopover.replaceChildren(close, content);
+      this.citationPopover.hidden = false;
+      this.positionCitation();
+      try {
+        const detail = await this.app.taskDetail(
+          cid,
+          row.message.task_id,
+          row.message.status === 'running'
+        );
+        if (
+          this.citationSerial !== serial ||
+          this.cid !== cid ||
+          !link.isConnected
+        )
+          return;
+        const numbered = (detail.references || []).map((ref, i) => ({
+          ...ref,
+          citation_number: ref.citation_number ?? i + 1
+        }));
+        const exact = chunk && numbered.find((ref) => ref.chunk_id === chunk);
+        const references = exact
+          ? [exact]
+          : numbered.filter((ref) => String(ref.citation_number) === number);
+        content.replaceChildren(
+          ...this.detailPanel({ ...detail, references }, row.coverage)
+            .childNodes
+        );
+        if (!references.length)
+          content.append(this.el('p', zraT('未找到此引用的来源记录。')));
+        this.positionCitation();
+        if (pinned) close.focus({ preventScroll: true });
+      } catch (error) {
+        if (this.citationSerial !== serial || this.cid !== cid) return;
+        content.replaceChildren(
+          this.el('p', zraT('来源加载失败，请重试。')),
+          this.button(
+            zraT('重试'),
+            () => void this.showCitation(row, link, pinned)
           )
         );
-      if (scope.total != null)
-        counts.push(zraT('授权范围 {0} 篇', scope.total));
-      if (scope.text_pending != null)
-        counts.push(zraT('正文待处理 {0} 篇', scope.text_pending));
-      if (scope.vector_pending != null)
-        counts.push(zraT('向量待处理 {0} 篇', scope.vector_pending));
-      if (scope.failed > 0) counts.push(zraT('处理异常 {0} 篇', scope.failed));
-      if (scope.unavailable > 0)
-        counts.push(zraT('附件不可访问 {0} 篇', scope.unavailable));
-      if (counts.length)
-        panel.append(this.el('p', counts.join(' · '), 'zra-detail-counts'));
-      if (
-        scope.text_pending > 0 ||
-        scope.vector_pending > 0 ||
-        scope.failed > 0
-      ) {
-        const pending = this.el('details', undefined, 'zra-process');
-        pending.append(this.el('summary', zraT('本轮未处理文献')));
-        let loaded = false;
-        pending.addEventListener('toggle', async () => {
-          if (!pending.open || loaded) return;
-          loaded = true;
-          const papers = await this.app
-            .pendingPapers(cid, tid)
-            .catch(() => null);
-          if (!panel.isConnected || this.cid !== cid) return;
-          if (!papers?.length) {
-            pending.append(
-              this.el('p', zraT('本轮记录仅提供上方的汇总数量。')),
-              this.collapseControl(pending)
-            );
-            return;
-          }
-          const list = this.el('ul');
-          for (const p of papers)
-            list.append(
-              this.el(
-                'li',
-                p.title + ' · ' + p.stages.join('、') + zraT('待处理')
-              )
-            );
-          pending.append(list, this.collapseControl(pending));
-        });
-        panel.append(pending);
+        this.positionCitation();
       }
+    }
+    detailPanel(d, info) {
+      const panel = this.el('section', undefined, 'zra-detail');
+      panel.setAttribute('aria-label', zraT('引用来源'));
       for (const note of info?.notes || [])
         panel.append(this.el('p', note, 'zra-detail-limit'));
       for (const [i, ref] of (d.references || []).entries()) {
         const source = this.el('div', undefined, 'zra-source'),
-          pages = (ref.pages || []).join('、');
+          pages = (ref.pages || []).join(
+            this.app.uiLocale?.() === 'en-US' ? ', ' : '、'
+          );
         source.dataset.citationNumber = String(ref.citation_number ?? i + 1);
         if (ref.chunk_id) source.dataset.chunkId = ref.chunk_id;
-        const label = `〔${ref.citation_number ?? i + 1}〕${ref.short || ref.name}${pages ? zraT(' · PDF 第 ') + pages + zraT(' 页') : ''}`;
+        const label = `〔${ref.citation_number ?? i + 1}〕${ref.name || ref.short}${pages ? zraT(' · PDF 第 ') + pages + zraT(' 页') : ''}`;
         if (ref.zotero)
           source.append(
             this.button(
@@ -2712,62 +2756,17 @@ var ZRAChatView = (() => {
             )
           );
         else source.append(this.el('strong', label));
+        if (ref.chunk_id)
+          source.append(this.el('code', ref.chunk_id, 'zra-source-chunk'));
         if (ref.excerpt) source.append(this.el('p', ref.excerpt));
         panel.append(source);
-      }
-      const log = this.el('details', undefined, 'zra-process');
-      log.append(this.el('summary', zraT('研究过程')));
-      for (const e of d.timeline || [])
-        log.append(
-          this.el(
-            'p',
-            [dateText(e.at), zraT(e.text)].filter(Boolean).join('　')
-          )
-        );
-      if (d.log) log.append(this.el('pre', d.log));
-      if (d.end_reason)
-        log.append(this.el('p', zraT('结束原因 · ') + d.end_reason));
-      const cache = d.prompt_cache?.total;
-      if (cache) {
-        const n = cache.hit_tokens + cache.miss_tokens;
-        log.append(
-          this.el(
-            'p',
-            zraT(
-              '已报告缓存 · {0}（{1}/{2} 次有数据）',
-              n
-                ? ((cache.hit_tokens / n) * 100).toFixed(1) + '%'
-                : zraT('未知'),
-              cache.known_calls,
-              cache.calls
-            )
-          )
-        );
-      }
-      log.append(this.collapseControl(log));
-      panel.append(log);
-      if (d.diagnostics) {
-        const tools = this.el('details', undefined, 'zra-process');
-        tools.append(this.el('summary', zraT('工具日志')));
-        tools.addEventListener('toggle', () => {
-          if (tools.open && tools.childElementCount === 1)
-            tools.append(
-              this.el(
-                'pre',
-                typeof ZRAI18n === 'undefined'
-                  ? d.diagnostics
-                  : ZRAI18n.diagnostic(d.diagnostics)
-              ),
-              this.collapseControl(tools)
-            );
-        });
-        panel.append(tools);
       }
       return panel;
     }
     render() {
       if (this.app.attached.get(this.win)?.pane.hidden) return;
       if (this.cid !== this.app.conversation) {
+        this.closeCitation();
         this.cid = this.app.conversation;
         this.follow = true;
         this.latest.hidden = true;

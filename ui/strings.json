@@ -854,5 +854,16 @@
   "客户端回答格式无效，请重试。": "The answer format is invalid. Try again.",
   "客户端需要确认，请在 Zotero 中继续。": "The client needs confirmation. Continue in Zotero.",
   "客户端正在联网检索…": "The client is searching the web…",
-  "客户端正在执行命令…": "The client is running a command…"
+  "客户端正在执行命令…": "The client is running a command…",
+  "Token 用量": "Token usage",
+  "缓存命中": "Cache hit",
+  "未缓存输入": "Uncached input",
+  "缓存读取": "Cache read",
+  "输出": "Output",
+  "本聊天累计 · 以服务返回的用量为准": "Conversation total · Usage reported by the service",
+  "引用来源": "Citation source",
+  "正在加载来源…": "Loading source…",
+  "未找到此引用的来源记录。": "No source record was found for this citation.",
+  "来源加载失败，请重试。": "Could not load the source. Try again.",
+  "部分文献尚未完成索引。": "Some papers are not fully indexed."
 }

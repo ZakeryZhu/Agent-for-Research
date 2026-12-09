@@ -41,9 +41,15 @@ async function runChecks() {
     return await r.json();
   }
   async function snapshot(w, root, name) {
-    await new Promise((r) =>
-      w.requestAnimationFrame(() => w.requestAnimationFrame(r))
-    );
+    await new Promise((r) => {
+      const timer = w.setTimeout(r, 100);
+      w.requestAnimationFrame(() =>
+        w.requestAnimationFrame(() => {
+          w.clearTimeout(timer);
+          r();
+        })
+      );
+    });
     const b = root.getBoundingClientRect(),
       canvas = w.document.createElementNS(
         'http://www.w3.org/1999/xhtml',
@@ -62,7 +68,7 @@ async function runChecks() {
         'white'
       );
     await IOUtils.write(
-      dir + '/' + name,
+      PathUtils.join(dir, name),
       Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) =>
         c.charCodeAt(0)
       )
@@ -228,17 +234,15 @@ async function runChecks() {
         !row.body.textContent.includes('[2]')
     );
     links[1].click();
-    await wait(() => row.panel?.isConnected, 'citation-details');
     await wait(
-      () =>
-        win.document.activeElement?.closest?.('[data-chunk-id]')?.dataset
-          .chunkId === 'doc_0123456789abcdef_chunk_0002',
-      'exact-second-source'
+      () => v.citationPopover.querySelector('[data-chunk-id]'),
+      'citation-details'
     );
     check(
-      '点击第二处引用定位第二个片段而非第一个',
-      win.document.activeElement.closest('[data-chunk-id]').dataset.chunkId ===
-        'doc_0123456789abcdef_chunk_0002'
+      '点击第二处引用显示第二个片段而非第一个',
+      v.citationPopover.querySelectorAll('.zra-source').length === 1 &&
+        v.citationPopover.querySelector('[data-chunk-id]').dataset.chunkId ===
+          'doc_0123456789abcdef_chunk_0002'
     );
     let opened = null;
     const oldOpen = a.openSource;
@@ -246,7 +250,7 @@ async function runChecks() {
       a.openSource = async (source) => {
         opened = source;
       };
-      win.document.activeElement.click();
+      v.citationPopover.querySelector('.zra-source-link').click();
       await wait(() => opened, 'source-callback');
       check('第二个片段保留 PDF 第3页定位', opened.pages[0] === 3);
     } finally {
@@ -261,12 +265,10 @@ async function runChecks() {
       };
       row.body.querySelectorAll('[data-citation-number]')[2].click();
       await wait(
-        () =>
-          win.document.activeElement?.closest?.('[data-citation-number]')
-            ?.dataset.citationNumber === '2',
+        () => v.citationPopover.querySelector('[data-citation-number="2"]'),
         'online-source'
       );
-      win.document.activeElement.click();
+      v.citationPopover.querySelector('.zra-source-link').click();
       await wait(() => online, 'online-link');
       check(
         '在线来源仍可打开原始网址',
@@ -275,6 +277,7 @@ async function runChecks() {
     } finally {
       Zotero.launchURL = launch;
     }
+    v.closeCitation();
     report.phase = 'incomplete-answer';
     const originalBody = row.body.textContent,
       originalTimestamp = row.stamp.textContent;
@@ -397,16 +400,20 @@ async function runChecks() {
       'expanded-citations'
     );
     const br = vb.items.get('11');
-    br.detailButton.click();
-    await wait(() => br.panel?.isConnected, 'expanded-details');
+    br.body.querySelector('[data-citation-number]').click();
+    await wait(
+      () => vb.citationPopover.querySelector('.zra-source'),
+      'expanded-details'
+    );
     check(
       '展开窗口同样显示已保存的未完成提示',
       !br.incomplete.hidden && br.incomplete.textContent === failed.notice
     );
     check(
-      '来源详情与保存的超时状态一致',
-      br.panel.textContent.includes('达到时间上限')
+      '来源卡片不重复显示过程状态',
+      !vb.citationPopover.textContent.includes('达到时间上限')
     );
+    vb.closeCitation();
     checkLayout(vb, 'expanded-700');
     check(
       '展开窗口约700px',
@@ -525,7 +532,7 @@ async function runChecks() {
     report.error = String(e) + '\n' + e.stack;
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

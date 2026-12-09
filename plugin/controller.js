@@ -37,6 +37,22 @@ var ZRA = {
   settingsModelViews: new Set(),
   browserSessions: [],
   contextUsage: new Map(),
+  tokenUsage: new Map(),
+  adoptTokenUsage(cid, value) {
+    if (!cid || !Array.isArray(value?.revision)) return;
+    const old = this.tokenUsage.get(cid)?.revision;
+    if (
+      old &&
+      (old[0] > value.revision[0] ||
+        (old[0] === value.revision[0] && old[1] > value.revision[1]))
+    )
+      return;
+    if (this.tokenUsage.size >= 64 && !this.tokenUsage.has(cid))
+      this.tokenUsage.delete(this.tokenUsage.keys().next().value);
+    this.tokenUsage.set(cid, value);
+    if (cid === this.conversation)
+      for (const view of this.visibleViews()) view.renderTokenUsage();
+  },
   adoptContextUsage(cid, value) {
     if (!cid || !value || !Number.isSafeInteger(value.event_id)) return;
     const previous = this.contextUsage.get(cid);
@@ -683,6 +699,7 @@ var ZRA = {
     this.conversations = h.conversations;
     this.restoreChatModel(cid, v.messages);
     this.adoptContextUsage(cid, v.context_usage);
+    this.adoptTokenUsage(cid, v.token_usage);
     this.active =
       messages.findLast((m) => m.role === 'assistant' && m.status === 'running')
         ?.task_id || null;
@@ -1894,6 +1911,10 @@ var ZRA = {
           }
           if (e.type === 'context_usage') {
             this.adoptContextUsage(cid, e.context_usage);
+            continue;
+          }
+          if (e.type === 'token_usage') {
+            this.adoptTokenUsage(cid, e.token_usage);
             continue;
           }
           if (e.type === 'client_request') {

@@ -76,6 +76,8 @@ def test_codex_stream_and_session(transport, resumed):
     process, turn, commands, deltas, sessions = transport
     turn.session = "saved-thread" if resumed else None
     reports = []
+    tokens = []
+    turn.on_tokens = tokens.append
     turn.model = "preferred"
     turn.effort = "high"
     turn.on_usage = lambda m, e: reports.append((m, e))
@@ -113,6 +115,19 @@ def test_codex_stream_and_session(transport, resumed):
     process.on_request = request
     process.messages = [
         {
+            "method": "thread/tokenUsage/updated",
+            "params": {
+                "threadId": "saved-thread",
+                "tokenUsage": {
+                    "total": {
+                        "inputTokens": 1000,
+                        "outputTokens": 40,
+                        "cachedInputTokens": 800,
+                    }
+                },
+            },
+        },
+        {
             "method": "model/rerouted",
             "params": {"threadId": "saved-thread", "toModel": "fallback"},
         },
@@ -132,6 +147,13 @@ def test_codex_stream_and_session(transport, resumed):
     ]
     assert adapters.run_codex(turn) == "回答"
     assert reports == [("resolved", "high"), ("fallback", "high")]
+    assert tokens == [
+        {
+            "session": "codex:saved-thread",
+            "usage": {"input_tokens": 1000, "output_tokens": 40},
+            "cached_tokens": 800,
+        }
+    ]
     assert dict(process.calls)["turn/start"]["effort"] == "high"
     assert process.calls[3][1]["model"] == "preferred"
     assert process.calls[3][1]["config"]["model_reasoning_effort"] == "high"

@@ -50,6 +50,7 @@ class ClientTurn:
     effort: str = ""
     on_usage: Callable[[str, str], None] | None = None
     on_request: Callable[[dict], dict] | None = None
+    on_tokens: Callable[[dict], None] | None = None
 
     def ask(self, request: dict) -> dict:
         if not self.on_request:
@@ -200,6 +201,18 @@ def run_codex(turn: ClientTurn) -> str:
             method, values = message.get("method"), message.get("params", {})
             if values.get("threadId") not in (None, session):
                 return
+            if method == "thread/tokenUsage/updated" and turn.on_tokens:
+                total = (values.get("tokenUsage") or {}).get("total") or {}
+                turn.on_tokens(
+                    {
+                        "session": "codex:" + session,
+                        "usage": {
+                            "input_tokens": total.get("inputTokens"),
+                            "output_tokens": total.get("outputTokens"),
+                        },
+                        "cached_tokens": total.get("cachedInputTokens"),
+                    }
+                )
             if method == "thread/settings/updated":
                 settings = values.get("threadSettings", {})
                 actual_model = settings.get("model", actual_model)

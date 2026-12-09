@@ -314,7 +314,11 @@ class PluginWorkspace(ChatWorkspace):
         self.client_requests = ClientRequests()
 
     def _events(self, conversation, task_id):
+        from .token_usage import conversation_usage
+
         previous = None
+        last_usage = None
+        next_usage = 0.0
         for event in super()._events(conversation, task_id):
             pending = self.client_requests.current(task_id)
             if pending != previous:
@@ -332,7 +336,32 @@ class PluginWorkspace(ChatWorkspace):
                     )
                     + "\n\n"
                 )
+            if time.monotonic() >= next_usage or any(
+                kind in event for kind in ('"completed"', '"stopped"', '"error"')
+            ):
+                next_usage = time.monotonic() + 1
+                usage = conversation_usage(self.store, conversation)
+                if usage != last_usage:
+                    last_usage = usage
+                    yield (
+                        "data: "
+                        + json.dumps(
+                            {
+                                "type": "token_usage",
+                                "conversation_id": conversation,
+                                "token_usage": usage,
+                            }
+                        )
+                        + "\n\n"
+                    )
             yield event
+
+    def conversation(self, conversation):
+        from .token_usage import conversation_usage
+
+        return super().conversation(conversation) | {
+            "token_usage": conversation_usage(self.store, conversation)
+        }
 
     def _quote_for_scope(self, conversation, quote, scope):
         if not quote or quote.get("source_type", "assistant") in {"user", "assistant"}:
