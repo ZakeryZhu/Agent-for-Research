@@ -870,7 +870,14 @@ var ZRAI18n = (() => {
   "正在加载来源…": "Loading source…",
   "未找到此引用的来源记录。": "No source record was found for this citation.",
   "来源加载失败，请重试。": "Could not load the source. Try again.",
-  "部分文献尚未完成索引。": "Some papers are not fully indexed."
+  "部分文献尚未完成索引。": "Some papers are not fully indexed.",
+  "已记录": "Recorded",
+  "部分调用未返回用量；当前显示已记录用量，实际总量可能更高。": "Some calls did not report usage. These are recorded totals; actual usage may be higher.",
+  "缓存命中率仅按已返回缓存明细的输入计算。": "Cache hit rate uses only input with reported cache details.",
+  "PDF 文件第 {0} 页": "PDF file page {0}",
+  "纸面页码 {0}": "Printed page {0}",
+  "文字提取含异常字符，请点击标题核对原 PDF。": "Extracted text contains unusual characters. Click the title to check the original PDF.",
+  "联网检索": "Web search"
 };
   let locale = 'zh-CN';
   const format = (text, values) =>

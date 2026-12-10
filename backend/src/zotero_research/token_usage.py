@@ -65,7 +65,7 @@ def conversation_usage(store, conversation):
     covered.update(s["task_id"] for s in sessions if s["session"] in clients)
     missing = sum(1 for t in tasks if t["task_id"] not in covered)
     records = api + list(clients.values())
-    incoming = outgoing = cached = 0
+    incoming = outgoing = cached = cache_input = 0
     known = cache_known = 0
     for usage, cache in records:
         if not isinstance(usage, dict) or not all(
@@ -83,15 +83,21 @@ def conversation_usage(store, conversation):
         ):
             cache_known += 1
             cached += cache["hit_tokens"]
+            cache_input += usage["input_tokens"]
     complete = bool(records) and known == len(records) and not missing
     cache_complete = complete and cache_known == known
     return {
         "revision": [len(tasks), rows[-1]["event_id"] if rows else 0],
-        "total_tokens": incoming + outgoing if complete else None,
-        "input_tokens": incoming if complete else None,
-        "output_tokens": outgoing if complete else None,
-        "cached_tokens": cached if cache_complete else None,
-        "uncached_tokens": incoming - cached if cache_complete else None,
-        "cache_hit_rate": cached / incoming if cache_complete and incoming else None,
+        "total_tokens": incoming + outgoing if known else None,
+        "input_tokens": incoming if known else None,
+        "output_tokens": outgoing if known else None,
+        "cached_tokens": cached if cache_known else None,
+        "uncached_tokens": cache_input - cached if cache_known else None,
+        "cache_hit_rate": cached / cache_input if cache_input else None,
+        "complete": complete,
+        "cache_complete": cache_complete,
+        "reported_requests": known,
+        "unknown_requests": len(records) - known + missing,
+        "cache_reported_requests": cache_known,
         "scope": "conversation",
     }

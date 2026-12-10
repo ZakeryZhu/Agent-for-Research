@@ -1182,7 +1182,7 @@ var ZRAChatView = (() => {
       this.onlineLabel.hidden = true;
       this.onlineLabel.append(
         this.onlineSearch,
-        this.el('span', 'online search')
+        this.el('span', zraT('联网检索'))
       );
       this.onlineLabel.addEventListener('mouseenter', async () => {
         await this.app.refreshBrowsers().catch(() => {});
@@ -2012,6 +2012,7 @@ var ZRAChatView = (() => {
         ? Math.round(usage.cache_hit_rate * 100) + '%'
         : null;
       this.tokenSummary.textContent =
+        (usage.complete === false ? zraT('已记录') + ' ' : '') +
         compact(usage.total_tokens) +
         (rate === null ? '' : ' · ' + zraT('缓存命中') + ' ' + rate);
       this.tokenMeter.setAttribute(
@@ -2037,6 +2038,17 @@ var ZRAChatView = (() => {
         values,
         this.el('small', zraT('本聊天累计 · 以服务返回的用量为准'))
       );
+      if (usage.complete === false)
+        this.tokenTooltip.append(
+          this.el(
+            'p',
+            zraT('部分调用未返回用量；当前显示已记录用量，实际总量可能更高。')
+          )
+        );
+      if (usage.cache_complete === false && rate !== null)
+        this.tokenTooltip.append(
+          this.el('p', zraT('缓存命中率仅按已返回缓存明细的输入计算。'))
+        );
     }
     renderContextUsage() {
       this.renderTokenUsage();
@@ -2738,7 +2750,7 @@ var ZRAChatView = (() => {
           );
         source.dataset.citationNumber = String(ref.citation_number ?? i + 1);
         if (ref.chunk_id) source.dataset.chunkId = ref.chunk_id;
-        const label = `〔${ref.citation_number ?? i + 1}〕${ref.name || ref.short}${pages ? zraT(' · PDF 第 ') + pages + zraT(' 页') : ''}`;
+        const label = `〔${ref.citation_number ?? i + 1}〕${ref.name || ref.short}`;
         if (ref.zotero)
           source.append(
             this.button(
@@ -2756,9 +2768,40 @@ var ZRAChatView = (() => {
             )
           );
         else source.append(this.el('strong', label));
+        if (pages) {
+          const pageLabel = (ref.printed_pages || []).join(
+            this.app.uiLocale?.() === 'en-US' ? ', ' : '、'
+          );
+          source.append(
+            this.el(
+              'div',
+              zraT('PDF 文件第 {0} 页', pages) +
+                (pageLabel ? ' · ' + zraT('纸面页码 {0}', pageLabel) : ''),
+              'zra-source-pages'
+            )
+          );
+        }
         if (ref.chunk_id)
           source.append(this.el('code', ref.chunk_id, 'zra-source-chunk'));
-        if (ref.excerpt) source.append(this.el('p', ref.excerpt));
+        if (ref.excerpt_status === 'unverified_encoding')
+          source.append(
+            this.el(
+              'small',
+              zraT('文字提取含异常字符，请点击标题核对原 PDF。'),
+              'zra-source-notice'
+            )
+          );
+        if (ref.excerpt) {
+          const text = ref.excerpt
+            .replace(/\r\n?/g, '\n')
+            .trim()
+            .replace(/([^\n])\n(?!\n)/g, '$1 ')
+            .replace(
+              /([\u3400-\u9fff，。；：、！？）”]) +(?=[\u3400-\u9fff，。；：、！？（“])/g,
+              '$1'
+            );
+          source.append(this.el('p', text, 'zra-source-excerpt'));
+        }
         panel.append(source);
       }
       return panel;

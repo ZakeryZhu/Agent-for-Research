@@ -45,12 +45,15 @@ def test_api_totals_cache_weighting_history_and_unknowns(tmp_path):
     # Cache absence is unknown, not a fabricated 0% hit.
     record(store, task, 100, 10)
     value = conversation_usage(store, cid)
-    assert value["total_tokens"] == 1140 and value["cache_hit_rate"] is None
+    assert value["total_tokens"] == 1140 and value["cache_hit_rate"] == 0.18
+    assert value["complete"] and not value["cache_complete"]
     store.record_event(task, "test", "模型调用", {"usage": None})
-    assert conversation_usage(store, cid)["total_tokens"] is None
+    assert conversation_usage(store, cid)["total_tokens"] == 1140
+    assert not conversation_usage(store, cid)["complete"]
     for invalid in (True, 12, "{broken", [100, 200]):
         store.record_event(task, "test", "模型调用", {"usage": invalid})
-        assert conversation_usage(store, cid)["total_tokens"] is None
+        assert conversation_usage(store, cid)["total_tokens"] == 1140
+        assert not conversation_usage(store, cid)["complete"]
 
 
 def test_cumulative_client_usage_replaces_snapshots_and_covers_resumed_history(
@@ -69,7 +72,8 @@ def test_cumulative_client_usage_replaces_snapshots_and_covers_resumed_history(
     assert conversation_usage(store, cid)["cache_hit_rate"] == 0.5
     third = store.create_task("q3", "AGENT", "test", "Codex", cid)
     bind(store, third, "codex", "other-scope")
-    assert conversation_usage(store, cid)["total_tokens"] is None
+    assert conversation_usage(store, cid)["total_tokens"] == 350
+    assert not conversation_usage(store, cid)["complete"]
     record(store, third, 400, 20, 300, "codex:other-scope")
     assert conversation_usage(store, cid)["total_tokens"] == 770
 

@@ -15,6 +15,7 @@ from rag_chunking.chunker import ParagraphFirstChunker, CHUNKING_VERSION
 from rag_chunking.docling_parser import stable_document_id
 from rag_chunking.models import ParsedElement
 from rag_chunking.normalization import NativePdfTextIndex, SafeTextNormalizer
+from rag_chunking.pdf_text import recover_excerpt, suspect_cjk_encoding
 
 # Native text must have a stable identity before and after optional OCR install.
 VERSION = "/".join(
@@ -27,7 +28,7 @@ VERSION = "/".join(
     )
 )
 _page_lock = threading.Lock()
-QUICK_TEXT_REVISION = 2
+QUICK_TEXT_REVISION = 3
 _CID_PLACEHOLDER = re.compile(r"\(cid:\s*\d+\)", re.IGNORECASE)
 
 
@@ -312,6 +313,23 @@ def quick_page_texts(path, plan):
             page = row["page"]
             native = row["native"] or ""
             ocr = row["ocr"] or ""
+            if suspect_cjk_encoding(native):
+                try:
+                    if secondary is None and not secondary_failed:
+                        secondary = PdfReader(
+                            files.enter_context(Path(path).open("rb")), strict=False
+                        )
+                        if len(secondary.pages) != len(plan):
+                            secondary = None
+                            secondary_failed = True
+                    alternate = (
+                        secondary.pages[page - 1].extract_text() if secondary else ""
+                    )
+                    repaired = recover_excerpt(native, alternate or "")
+                    if repaired:
+                        native = repaired
+                except Exception:
+                    secondary_failed = True
             # Keep existing source text/IDs on pages already readable by the fast path.
             primary = native if row["kind"] != "damaged" else ""
             published = "\n".join(t for t in (primary, ocr) if t.strip())

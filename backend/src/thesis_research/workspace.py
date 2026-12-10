@@ -37,6 +37,42 @@ ANSWER_LABEL = re.compile(
 markdown = MarkdownIt("commonmark", {"html": False}).enable("table")
 
 
+def _cjk_strong(state, silent):
+    """Allow CJK punctuation beside ** without changing English or code rules."""
+    pos = state.pos
+    if not state.src.startswith("**", pos) or state.src.startswith("***", pos):
+        return False
+    end = state.src.find("**", pos + 2)
+    body = state.src[pos + 2 : end]
+    after = state.src[end + 2 : end + 3]
+    if (
+        end < 0
+        or not body
+        or len(body) > 800
+        or body != body.strip()
+        or "\n" in body
+        or "*" in body
+        or not re.search(r"[\u3400-\u9fff]", body)
+        or body[-1] not in "，。；：、！？）】”》"
+        or not re.match(r"[\u3400-\u9fff]", after)
+    ):
+        return False
+    if not silent:
+        token = state.push("cjk_strong", "strong", 0)
+        token.content = body
+    state.pos = end + 2
+    return True
+
+
+markdown.inline.ruler.before("emphasis", "cjk_strong", _cjk_strong)
+markdown.add_render_rule(
+    "cjk_strong",
+    lambda _renderer, tokens, i, _options, env: (
+        "<strong>" + markdown.renderInline(tokens[i].content, env) + "</strong>"
+    ),
+)
+
+
 def _math(state, silent):
     opening = re.match(r"\$\$|\$(?![\s\d])|\\\(|\\\[", state.src[state.pos :])
     if not opening:

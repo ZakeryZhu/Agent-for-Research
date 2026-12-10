@@ -655,10 +655,14 @@ class PluginWorkspace(ChatWorkspace):
         }
 
     def detail(self, conversation, task_id):
+        from .citation_excerpt import enrich_reference
+
         value = super().detail(conversation, task_id)
+        scope = self.runtime.registry.task_scope(task_id) or {}
         for ref in value["references"]:
             if ref.get("chunk_id"):
                 ref["zotero"] = self.runtime.source(task_id, ref["chunk_id"])
+                enrich_reference(ref, scope)
         value["scope"] = (self.runtime.registry.task_scope(task_id) or {}).get(
             "coverage", {}
         )

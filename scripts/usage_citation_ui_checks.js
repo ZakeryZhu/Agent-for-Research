@@ -221,7 +221,23 @@ async function runChecks() {
         !v.tokenTooltip.textContent.includes(en ? 'Cache hit' : '缓存命中') &&
         !v.tokenTooltip.textContent.includes('Unknown')
     );
-    a.adoptTokenUsage(a.conversation, { ...value, revision: [1, 103] });
+    a.adoptTokenUsage(a.conversation, {
+      ...value,
+      revision: [1, 103],
+      complete: false,
+      cache_complete: false
+    });
+    check(
+      'Partial history does not hide known usage or cache',
+      !v.tokenWrap.hidden &&
+        v.tokenSummary.textContent.includes('97%') &&
+        v.tokenSummary.textContent.includes(en ? 'Recorded' : '已记录')
+    );
+    check(
+      'Partial receipts are explained in both languages',
+      v.tokenTooltip.textContent.includes(en ? 'Some calls' : '部分调用') &&
+        v.tokenTooltip.textContent.includes(en ? 'cache details' : '缓存明细')
+    );
     a.messages.push({
       id: 89001,
       role: 'assistant',
@@ -250,7 +266,8 @@ async function runChecks() {
         name: '叙事时间研究（完整文献名）.pdf',
         short: '短名',
         pages: [2, 3],
-        excerpt: '两个段落通过反复出现的桥连接起来。',
+        printed_pages: ['iv', 'v'],
+        excerpt: '两个段落通过反复出现的\r\n桥连接起来。',
         chunk_id: 'doc_0123456789abcdef_chunk_0001',
         zotero: { page_index: 1, attachment_key: 'SYNTHETIC' }
       },
@@ -290,8 +307,25 @@ async function runChecks() {
       'Hover preserves title, physical pages, excerpt and chunk',
       v.citationPopover.textContent.includes(refs[0].name) &&
         v.citationPopover.textContent.includes(en ? '2, 3' : '2、3') &&
-        v.citationPopover.textContent.includes(refs[0].excerpt) &&
+        v.citationPopover.textContent.includes(
+          refs[0].excerpt.replace('\r\n', '')
+        ) &&
         v.citationPopover.textContent.includes(refs[0].chunk_id)
+    );
+    check(
+      'Physical pages and printed labels are separate',
+      v.citationPopover
+        .querySelector('.zra-source-pages')
+        .textContent.includes(en ? 'Printed page' : '纸面页码') &&
+        v.citationPopover
+          .querySelector('.zra-source-pages')
+          .textContent.includes(en ? 'iv, v' : 'iv、v')
+    );
+    check(
+      'PDF hard wraps are reflowed',
+      !v.citationPopover
+        .querySelector('.zra-source-excerpt')
+        .textContent.includes('\n')
     );
     check(
       'Only the corresponding citation appears',
