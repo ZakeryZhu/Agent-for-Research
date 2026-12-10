@@ -28,7 +28,7 @@ VERSION = "/".join(
     )
 )
 _page_lock = threading.Lock()
-QUICK_TEXT_REVISION = 3
+QUICK_TEXT_REVISION = 4
 _CID_PLACEHOLDER = re.compile(r"\(cid:\s*\d+\)", re.IGNORECASE)
 
 
@@ -449,27 +449,28 @@ def fast_chunks(path, digest, plan):
                     page_start=page,
                     page_end=page,
                     docling_ref=None,
+                    quality_flags=[
+                        {
+                            "code": "partial_pdf_text",
+                            "status": "unresolved",
+                            "reason": "本页只提供可辨文字片段。异常字形处保留缺口，精确引文需核对原页。",
+                        }
+                    ]
+                    if status.startswith("partial_")
+                    else [],
                 )
             )
     if not elements:
         return [], None, info
     signature = json.dumps([(e.pages, e.text) for e in elements], ensure_ascii=False)
+    if info["partial_pages"]:
+        signature += json.dumps([e.quality_flags for e in elements], ensure_ascii=False)
     doc = stable_document_id(
         hashlib.sha256(("fast/" + VERSION + digest + signature).encode()).hexdigest()
     )
     normalized = SafeTextNormalizer(NativePdfTextIndex({}, {}, [])).normalize_elements(
         elements
     )
-    partial = set(info["partial_pages"])
-    for element in normalized:
-        if element.page_start in partial:
-            element.quality_flags.append(
-                {
-                    "code": "partial_pdf_text",
-                    "status": "unresolved",
-                    "reason": "本页只提供可辨文字片段。异常字形处保留缺口，精确引文需核对原页。",
-                }
-            )
     rows = ParagraphFirstChunker().chunk(
         normalized,
         document_id=doc,

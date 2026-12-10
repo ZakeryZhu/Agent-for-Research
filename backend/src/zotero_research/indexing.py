@@ -13,7 +13,7 @@ from thesis_rag.embedding import EmbeddingConfigurationError
 from thesis_research.retrieval import query_terms_full
 from .text_store import store_text as store_text
 from .stages import VectorPaused
-from .pdf_pages import VERSION, quick_plan, fast_chunks
+from .pdf_pages import VERSION, QUICK_TEXT_REVISION, quick_plan, fast_chunks
 from .pdf_job import PdfPaused, PdfProcess, convert_pdf
 from .pdf_models import PdfModelsUnavailable
 
@@ -372,22 +372,36 @@ class StagedWorker:
         digest = file_sha256(path)
         if row.get("sha256") and row["sha256"] != digest:
             raise ValueError("附件内容版本已变更")
+        published = json.loads(row.get("text_info") or "{}")
+        cached = json.loads(row.get("fast_pages") or "{}")
+        if (
+            row.get("text_id")
+            and row.get("fast_id")
+            and cached.get("quick_text_revision") == QUICK_TEXT_REVISION
+            and row.get("sha256") == digest
+            and set(published.get("quick_pages", []))
+            <= set(cached.get("quick_pages", []))
+            and self.base_rag().metadata.get_document(row["fast_id"])
+        ):
+            if before != stamp(path):
+                raise ValueError("读取期间附件变化")
+            return row["fast_id"], digest, cached
         plan = quick_plan(self.registry, path, digest)
         chunks, doc, info = fast_chunks(path, digest, plan)
         if before != stamp(path):
             raise ValueError("读取期间附件变化")
         info["quick_pages"] = sorted({p for r in chunks for p in r["pages"]})
-        previous = (
-            json.loads(row["fast_pages"])
-            if row.get("fast_id") and row.get("fast_pages")
-            else {}
-        )
+        use_cached = row.get("fast_id") and set(
+            published.get("quick_pages", [])
+        ) <= set(cached.get("quick_pages", []))
+        previous = cached if use_cached else published
+        previous_id = row.get("fast_id") if use_cached else row.get("text_id")
         if row.get("sha256") == digest and set(previous.get("quick_pages", [])) - set(
             info["quick_pages"]
         ):
             # A new decoder run may transiently read fewer pages. Keep the last
             # verified edition until a replacement covers every published page.
-            doc = row["fast_id"]
+            doc = previous_id
             info = previous | {"quick_text_revision": info["quick_text_revision"]}
         elif doc:
             with _QUICK_LOCK:

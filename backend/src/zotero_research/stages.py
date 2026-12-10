@@ -451,6 +451,7 @@ class StageRegistry(EnhancementRegistry, SourceRegistry):
 
     def snapshot(self, selection, *, allow_online_only=False):
         from .pdf_pages import QUICK_TEXT_REVISION
+        from .document_processing import NATIVE_TEXT_REVISION, REVISION
 
         if allow_online_only and not self.authorization():
             snap: dict = {
@@ -467,6 +468,15 @@ class StageRegistry(EnhancementRegistry, SourceRegistry):
             r["metadata_ready"] = True
             if r.get("text_info") and r["text_id"]:
                 r.update(json.loads(r["text_info"]))
+                # Recover missing native prose on an explicit read. Keep the
+                # published edition and all old task/citation snapshots intact.
+                r["refresh_fast_text"] = (
+                    available
+                    and r.get("processing_revision") == REVISION
+                    and r.get("native_text_revision", 1) < NATIVE_TEXT_REVISION
+                    and not r.get("structured_pages")
+                    and len(r.get("quick_pages", [])) < r.get("page_count", 0)
+                )
             if not r["text_id"] and r.get("fast_id") and available:
                 r["document_id"] = r["fast_id"]
                 r.update(json.loads(r["fast_pages"]))
