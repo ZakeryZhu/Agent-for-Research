@@ -880,6 +880,8 @@ var ZRAI18n = (() => {
   "联网检索": "Web search",
   "文本页码 {0}": "Printed page {0}",
   "未识别到文本页码": "Printed page number not detected",
+  "[…] 标记未能识别的原文字符，可点击标题核对 PDF。": "[…] marks unreadable source characters. Click the title to check the PDF.",
+  "未能识别的原文字符": "Unreadable source characters",
   "部分页面未识别到文本页码": "Printed page numbers unavailable for some pages"
 };
   let locale = 'zh-CN';

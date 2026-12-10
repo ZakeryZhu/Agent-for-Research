@@ -8,11 +8,65 @@ from pypdf.generic import DictionaryObject, NameObject, DecodedStreamObject
 
 from rag_chunking.pdf_text import recover_excerpt, suspect_cjk_encoding, verified_pages
 from rag_chunking.pdf_labels import margin_label
-from zotero_research.citation_excerpt import enrich_reference
+from zotero_research.citation_excerpt import enrich_reference, partial_text_layout
 
 
 GOOD = "中文文献研究提供了丰富的证据，文学艺术的发展带来了深刻的影响。如果不了解原文，就无法真正理解文学语言形式。"
 BAD = GOOD.replace("术", "ᵟ").replace("来", "ᶕ").replace("真", "ⵏ")
+
+
+def test_partial_excerpt_reflows_only_known_gaps_and_keeps_evidence_unchanged():
+    texts = ["前段可读的正文\r\n及其续行", "跨语言的可读内容", "最后一段可核对的正文"]
+    chunk = {
+        "normalized_text": "\n\n".join(texts),
+        "source_fragments": [
+            {
+                "element_id": f"part_{i}",
+                "normalized_text": text,
+                "pages": [87],
+                "quality_flags": [{"code": "partial_pdf_text"}],
+            }
+            for i, text in enumerate(texts)
+        ],
+    }
+    before = deepcopy(chunk)
+    excerpt = chunk["normalized_text"][2:-3]
+    ref = {
+        "chunk_id": "unchanged",
+        "excerpt": excerpt,
+        "zotero": {"excerpt_layout": partial_text_layout(chunk)},
+    }
+    enrich_reference(ref, {})  # The historical PDF need not still be available.
+    parts = ref["excerpt_parts"]
+    assert [p["gap_before"] for p in parts] == [False, True, True]
+    assert "\n\n".join(p["text"] for p in parts) == excerpt
+    assert "\r\n" in parts[0]["text"]  # Soft-wrap reflow belongs to the view.
+    assert ref["excerpt"] == excerpt and ref["chunk_id"] == "unchanged"
+    assert chunk == before
+
+
+@pytest.mark.parametrize("boundary", ["paragraph", "page", "same_element", "mismatch"])
+def test_real_paragraphs_and_page_boundaries_are_not_marked_as_missing(boundary):
+    first = dict(element_id="a", normalized_text="First readable paragraph.", pages=[1])
+    second = dict(
+        element_id="b", normalized_text="Second readable paragraph.", pages=[1]
+    )
+    if boundary != "paragraph":
+        for fragment in (first, second):
+            fragment["quality_flags"] = [{"code": "partial_pdf_text"}]
+    if boundary == "page":
+        second["pages"] = [2]
+    if boundary == "same_element":
+        second["element_id"] = "a"
+    chunk = {
+        "normalized_text": first["normalized_text"]
+        + "\n\n"
+        + second["normalized_text"],
+        "source_fragments": [first, second],
+    }
+    if boundary == "mismatch":
+        second["normalized_text"] = "A different stored version."
+    assert partial_text_layout(chunk) is None
 
 
 def test_verified_character_recovery_preserves_offsets_and_rejects_disagreement():

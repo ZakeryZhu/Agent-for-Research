@@ -1480,6 +1480,12 @@
   margin: 8px 0;
   color: #666;
 }
+.zra-source-gap {
+  color: #777;
+  font-size: 0.9em;
+  padding: 0 0.15em;
+  white-space: nowrap;
+}
 .zra-citation-popover .zra-source p {
   white-space: pre-wrap;
   overflow-wrap: break-word;

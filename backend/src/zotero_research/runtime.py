@@ -252,9 +252,12 @@ class ProfileRuntime:
         if not sources or row is None:
             raise HTTPException(404, "此来源不在任务范围内")
         current = {r["source_id"]: r for r in self.registry.rows()}
+        from .citation_excerpt import partial_text_layout
+
         return {
             "chunk_id": chunk_id,
             "pages": row["pages"],
+            "excerpt_layout": partial_text_layout(row),
             "physical_pages_one_based": True,
             "origins": [
                 {

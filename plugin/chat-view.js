@@ -2791,24 +2791,37 @@ var ZRAChatView = (() => {
         }
         if (ref.chunk_id)
           source.append(this.el('code', ref.chunk_id, 'zra-source-chunk'));
-        if (ref.excerpt_status === 'unverified_encoding')
+        const hasGaps = ref.excerpt_parts?.some((part) => part.gap_before);
+        if (hasGaps || ref.excerpt_status === 'unverified_encoding')
           source.append(
             this.el(
               'small',
-              zraT('文字提取含异常字符，请点击标题核对原 PDF。'),
+              hasGaps
+                ? zraT('[…] 标记未能识别的原文字符，可点击标题核对 PDF。')
+                : zraT('文字提取含异常字符，请点击标题核对原 PDF。'),
               'zra-source-notice'
             )
           );
         if (ref.excerpt) {
-          const text = ref.excerpt
-            .replace(/\r\n?/g, '\n')
-            .trim()
-            .replace(/([^\n])\n(?!\n)/g, '$1 ')
-            .replace(
-              /([\u3400-\u9fff，。；：、！？）”]) +(?=[\u3400-\u9fff，。；：、！？（“])/g,
-              '$1'
-            );
-          source.append(this.el('p', text, 'zra-source-excerpt'));
+          const excerpt = this.el('p', undefined, 'zra-source-excerpt');
+          for (const part of ref.excerpt_parts || [{ text: ref.excerpt }]) {
+            if (part.gap_before) {
+              const gap = this.el('span', '[…]', 'zra-source-gap');
+              gap.setAttribute('title', zraT('未能识别的原文字符'));
+              gap.setAttribute('aria-label', zraT('未能识别的原文字符'));
+              excerpt.append(gap);
+            }
+            const text = part.text
+              .replace(/\r\n?/g, '\n')
+              .trim()
+              .replace(/([^\n])\n(?!\n)/g, '$1 ')
+              .replace(
+                /([\u3400-\u9fff，。；：、！？）”]) +(?=[\u3400-\u9fff，。；：、！？（“])/g,
+                '$1'
+              );
+            excerpt.append(this.el('span', text));
+          }
+          source.append(excerpt);
         }
         panel.append(source);
       }

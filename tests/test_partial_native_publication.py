@@ -113,7 +113,9 @@ def test_existing_native_index_recovers_on_read_without_rewriting_old_evidence(
     )
     assert rag.document_read_note(key)["status"] == "partial_text"
     assert r.task_scope("new-read")["read_ranges"][key]["partial_pages"] == [2]
-    assert 2 in rt.source("new-read", hits[0]["chunk_id"])["pages"]
+    source = rt.source("new-read", hits[0]["chunk_id"])
+    assert 2 in source["pages"]
+    assert source["excerpt_layout"]["gaps"]
     assert r.task_scope("historical") == historical
     assert rt.base_rag().metadata.get_document_chunks(old["text_id"]) == old_chunks
     assert r.rows(True)[0]["text_id"] == old["text_id"]

@@ -276,7 +276,11 @@ async function runChecks() {
         citation_number: 1,
         name: '叙事时间研究（完整文献名）.pdf',
         pages: [4],
-        excerpt: '同一处引用的第二个原文片段。',
+        excerpt: '同一处引用的\r\n第二个原文片段\n\n可读的后续正文。',
+        excerpt_parts: [
+          { text: '同一处引用的\r\n第二个原文片段', gap_before: false },
+          { text: '可读的后续正文。', gap_before: true }
+        ],
         chunk_id: 'doc_0123456789abcdef_chunk_0002'
       },
       {
@@ -335,6 +339,23 @@ async function runChecks() {
       !v.citationPopover
         .querySelector('.zra-source-excerpt')
         .textContent.includes('\n')
+    );
+    const partialExcerpt = v.citationPopover.querySelectorAll(
+      '.zra-source-excerpt'
+    )[1];
+    check(
+      'Undecodable boundaries stay inline and visible',
+      partialExcerpt.textContent ===
+        '同一处引用的第二个原文片段[…]可读的后续正文。' &&
+        partialExcerpt.querySelectorAll('.zra-source-gap').length === 1
+    );
+    check(
+      'Gap explanation follows the selected language',
+      v.citationPopover
+        .querySelector('.zra-source-notice')
+        .textContent.includes(
+          en ? 'unreadable source characters' : '未能识别的原文字符'
+        )
     );
     check(
       'Only the corresponding citation appears',

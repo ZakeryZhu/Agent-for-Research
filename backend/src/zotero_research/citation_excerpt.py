@@ -5,7 +5,61 @@ import re
 from rag_chunking.pdf_text import recover_excerpt, suspect_cjk_encoding, verified_pages
 
 
+def partial_text_layout(chunk):
+    """Locate undecodable span boundaries without changing stored source text."""
+    text = chunk.get("normalized_text", "")
+    gaps, cursor, previous = [], 0, None
+    for fragment in chunk.get("source_fragments", []):
+        value = fragment.get("normalized_text", "")
+        if not value:
+            continue
+        start = text.find(value, cursor)
+        if start < 0:
+            return None
+        partial = any(
+            f.get("code") == "partial_pdf_text"
+            for f in fragment.get("quality_flags", [])
+        )
+        if (
+            previous
+            and previous["partial"]
+            and partial
+            and previous["id"] != fragment.get("element_id")
+            and previous["pages"] == fragment.get("pages")
+            and previous["pages"]
+            and start > cursor
+            and not text[cursor:start].strip()
+        ):
+            gaps.append([cursor, start])
+        cursor = start + len(value)
+        previous = {
+            "id": fragment.get("element_id"),
+            "partial": partial,
+            "pages": fragment.get("pages"),
+        }
+    return {"text": text, "gaps": gaps} if gaps else None
+
+
 def enrich_reference(ref, scope):
+    _recover_reference(ref, scope)
+    layout = ref.get("zotero", {}).get("excerpt_layout")
+    excerpt = ref.get("excerpt") or ""
+    if not layout or not excerpt or layout["text"].count(excerpt) != 1:
+        return
+    start = layout["text"].index(excerpt)
+    end = start + len(excerpt)
+    gaps = [(a - start, b - start) for a, b in layout["gaps"] if start < a < b < end]
+    if not gaps:
+        return
+    parts, cursor = [], 0
+    for a, b in gaps:
+        parts.append({"text": excerpt[cursor:a], "gap_before": bool(parts)})
+        cursor = b
+    parts.append({"text": excerpt[cursor:], "gap_before": True})
+    ref["excerpt_parts"] = parts
+
+
+def _recover_reference(ref, scope):
     if suspect_cjk_encoding(ref.get("excerpt") or ""):
         ref["excerpt_status"] = "unverified_encoding"
     origins = ref.get("zotero", {}).get("origins", [])
