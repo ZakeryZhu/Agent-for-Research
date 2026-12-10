@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "__MSG_extensionName__",
-  "version": "0.2.8",
+  "version": "0.2.9",
   "description": "__MSG_extensionDescription__",
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAn7J2DthJPGmZ9SZ+l3OObdiqgubIZhIhEQEqWP6MCFzmOU8pWjP0qbB0thDfXdeaRINxkpqqfQsaaIJaqEG+1UTee8yXiGRL2dUeWYCSQoltACct1+0aJS4SHl0h6uYCb+boUwgVh9OEOjnT/8IgteWgJqvj7cxciWoDBr7oGy8P4DF+vdqnRWGVvBh2oCRTgz3LHQNOwRJ5j6pK0gwklcwPzOxL7VGDxgR2fEZHKALFv+6827dyAOtb0X9/vea7xCdto8Kx4IJGGmFvhFu3pfWo6Bq65QmLzzXQHqNwBedi6s8rb/KI828nELDPPijUhUN6YuYTsVZQcOIPOHRIyQIDAQAB",
   "permissions": ["nativeMessaging", "storage", "scripting", "alarms"],

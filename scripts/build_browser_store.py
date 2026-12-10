@@ -1,4 +1,4 @@
-"""Package the Chrome Web Store upload without the unpacked development key."""
+"""Package a browser store upload without the unpacked development key."""
 
 import argparse
 import json

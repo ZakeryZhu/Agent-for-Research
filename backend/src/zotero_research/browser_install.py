@@ -13,6 +13,7 @@ from .paths import atomic_json
 
 HOST = "org.zoteroresearchagent.browser"
 STORE_EXTENSION_ID = "kicpmaiahhhhnebkneanhnfhfagnbgil"
+EDGE_STORE_EXTENSION_ID = "ljjlhhokbinopdkjeioeodejpmhibdbg"
 REGISTRY_ROOTS = (
     "Software\\Google\\Chrome\\NativeMessagingHosts\\",
     "Software\\Microsoft\\Edge\\NativeMessagingHosts\\",
@@ -40,10 +41,12 @@ def extension_id(public_key):
 
 
 def allowed_origins(public_key):
-    """Trust only the bundled development identity and our published store item."""
+    """Trust the bundled development identity and our two exact store identities."""
     return [
         "chrome-extension://" + ident + "/"
-        for ident in dict.fromkeys((extension_id(public_key), STORE_EXTENSION_ID))
+        for ident in dict.fromkeys(
+            (extension_id(public_key), STORE_EXTENSION_ID, EDGE_STORE_EXTENSION_ID)
+        )
     ]
 
 
