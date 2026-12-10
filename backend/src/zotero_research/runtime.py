@@ -349,6 +349,7 @@ class PluginWorkspace(ChatWorkspace):
                             {
                                 "type": "token_usage",
                                 "conversation_id": conversation,
+                                "task_id": task_id,
                                 "token_usage": usage,
                             }
                         )

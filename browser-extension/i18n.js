@@ -877,7 +877,10 @@ var ZRAI18n = (() => {
   "PDF 文件第 {0} 页": "PDF file page {0}",
   "纸面页码 {0}": "Printed page {0}",
   "文字提取含异常字符，请点击标题核对原 PDF。": "Extracted text contains unusual characters. Click the title to check the original PDF.",
-  "联网检索": "Web search"
+  "联网检索": "Web search",
+  "文本页码 {0}": "Printed page {0}",
+  "未识别到文本页码": "Printed page number not detected",
+  "部分页面未识别到文本页码": "Printed page numbers unavailable for some pages"
 };
   let locale = 'zh-CN';
   const format = (text, values) =>

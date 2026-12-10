@@ -8,6 +8,10 @@ import re
 import unicodedata
 
 from pypdf import PdfReader
+import pypdfium2 as pdfium
+
+from .pdf_labels import printed_page_labels
+from .pdfium_lock import pypdfium2_lock
 
 
 def _cjk(char):
@@ -65,25 +69,6 @@ def recover_excerpt(original, decoded):
     return "".join(result)
 
 
-def page_text_and_label(page):
-    labels = set()
-    width, height = float(page.mediabox.width), float(page.mediabox.height)
-
-    def visit(text, cm, tm, _font, _size):
-        label = text.strip()
-        x = tm[4] * cm[0] + tm[5] * cm[2] + cm[4]
-        y = tm[4] * cm[1] + tm[5] * cm[3] + cm[5]
-        if (
-            re.fullmatch(r"\d{1,5}|[ivxlcdmIVXLCDM]{1,8}", label)
-            and width * 0.35 < x < width * 0.65
-            and (0 <= y < height * 0.10 or height * 0.93 < y <= height)
-        ):
-            labels.add(label)
-
-    text = page.extract_text(visitor_text=visit) or ""
-    return text, next(iter(labels)) if len(labels) == 1 else None
-
-
 @lru_cache(maxsize=24)
 def _verified_pages(path, size, mtime, digest, pages):
     with Path(path).open("rb") as stream:
@@ -93,7 +78,11 @@ def _verified_pages(path, size, mtime, digest, pages):
         reader = PdfReader(stream, strict=False)
         if any(p < 1 or p > len(reader.pages) for p in pages):
             return ()
-        result = tuple(page_text_and_label(reader.pages[p - 1]) for p in pages)
+        texts = [reader.pages[p - 1].extract_text() or "" for p in pages]
+        stream.seek(0)
+        with pypdfium2_lock, pdfium.PdfDocument(stream) as native:
+            labels = printed_page_labels(native, pages)
+        result = tuple(zip(texts, labels))
     stat = Path(path).stat()
     return result if (stat.st_size, stat.st_mtime_ns) == (size, mtime) else ()
 

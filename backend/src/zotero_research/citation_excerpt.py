@@ -26,8 +26,8 @@ def enrich_reference(ref, scope):
     if not source:
         return
     decoded = verified_pages(source.get("path"), source.get("sha256"), ref.get("pages"))
-    labels = [label for _, label in decoded if label]
-    if labels and len(labels) == len(decoded):
+    labels = [label for _, label in decoded]
+    if labels:
         ref["printed_pages"] = labels
     original = ref.get("excerpt") or ""
     if suspect_cjk_encoding(original):
@@ -39,7 +39,7 @@ def enrich_reference(ref, scope):
             ref["excerpt"] = corrected
     # A verified footer may be first in PDF content-stream order. It is metadata,
     # not part of the paragraph; display it beside the physical file page instead.
-    if len(labels) == 1:
+    if len(labels) == 1 and labels[0]:
         ref["excerpt"] = re.sub(
             r"^\s*" + re.escape(labels[0]) + r"[ \t]*\r?\n",
             "",

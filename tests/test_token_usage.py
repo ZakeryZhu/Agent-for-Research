@@ -1,5 +1,9 @@
 """Spending totals are reported counts, not context estimates or repeated snapshots."""
 
+import json
+from pathlib import Path
+import subprocess
+
 from fastapi.testclient import TestClient
 
 from thesis_research.store import ResearchStore
@@ -78,7 +82,7 @@ def test_cumulative_client_usage_replaces_snapshots_and_covers_resumed_history(
     assert conversation_usage(store, cid)["total_tokens"] == 770
 
 
-def test_client_usage_http_reload_and_stream(client_runtime, monkeypatch):
+def test_client_usage_http_reload_and_stream(client_runtime, monkeypatch, tmp_path):
     rt, _ = client_runtime
 
     def runner(turn):
@@ -104,4 +108,26 @@ def test_client_usage_http_reload_and_stream(client_runtime, monkeypatch):
         assert result["total_tokens"] == 1040 and result["cache_hit_rate"] == 0.8
         stream = client.get(path + f"/tasks/{tid}/events").text
         assert '"type": "token_usage"' in stream and '"total_tokens": 1040' in stream
+        events = [json.loads(e[6:]) for e in stream.strip().split("\n\n")]
+        receipts = [e for e in events if e["type"] == "token_usage"]
+        assert receipts and all(
+            e.get("task_id") == tid and e.get("conversation_id") == cid
+            for e in receipts
+        )
+        # Exercise the actual plugin stream decoder with server-generated events,
+        # not a UI fixture that may accidentally repair a missing protocol field.
+        recorded = tmp_path / "usage-stream.json"
+        recorded.write_text(
+            json.dumps(dict(cid=cid, tid=tid, stream=stream)), encoding="utf8"
+        )
+        subprocess.run(
+            [
+                "node",
+                str(
+                    Path(__file__).parents[1] / "scripts/token_usage_stream_checks.cjs"
+                ),
+                str(recorded),
+            ],
+            check=True,
+        )
         assert client.get(path.replace(cid, "not-a-chat")).status_code == 404

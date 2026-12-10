@@ -83,14 +83,15 @@ async function runChecks() {
   }
 
   async function snapshot(v, name) {
-    const b = v.box.getBoundingClientRect(),
-      c = win.document.createElementNS(
+    const owner = v.win,
+      b = v.box.getBoundingClientRect(),
+      c = owner.document.createElementNS(
         'http://www.w3.org/1999/xhtml',
         'canvas'
       );
     c.width = Math.ceil(b.width);
     c.height = Math.ceil(b.height);
-    c.getContext('2d').drawWindow(win, b.x, b.y, c.width, c.height, 'white');
+    c.getContext('2d').drawWindow(owner, b.x, b.y, c.width, c.height, 'white');
     await IOUtils.write(
       PathUtils.join(dir, name),
       Uint8Array.from(atob(c.toDataURL('image/png').split(',')[1]), (x) =>
@@ -316,10 +317,18 @@ async function runChecks() {
       'Physical pages and printed labels are separate',
       v.citationPopover
         .querySelector('.zra-source-pages')
-        .textContent.includes(en ? 'Printed page' : '纸面页码') &&
+        .textContent.includes(en ? 'Printed page' : '文本页码') &&
         v.citationPopover
           .querySelector('.zra-source-pages')
           .textContent.includes(en ? 'iv, v' : 'iv、v')
+    );
+    check(
+      'Missing printed page is explicit without inventing a number',
+      v.citationPopover
+        .querySelectorAll('.zra-source-pages')[1]
+        .textContent.includes(
+          en ? 'Printed page number not detected' : '未识别到文本页码'
+        )
     );
     check(
       'PDF hard wraps are reflowed',
@@ -437,6 +446,94 @@ async function runChecks() {
     check(
       'New empty conversation hides all previous metrics',
       !a.messages.length && v.tokenWrap.hidden && v.contextWrap.hidden
+    );
+    const emptyChat = a.conversation;
+    a.expandFrom(win);
+    await wait(
+      () => a.expanded && a.views.get(a.expanded),
+      'usage expanded window'
+    );
+    const expanded = a.views.get(a.expanded),
+      sampled = [];
+    check(
+      'Empty chat hides metrics in both windows',
+      expanded.tokenWrap.hidden && v.tokenWrap.hidden
+    );
+    for (const [total, hits] of [
+      [27825, 0.587],
+      [1564, 0],
+      [8904, 0.92]
+    ]) {
+      await a.newConversation();
+      check(
+        'Another new chat hides metrics in both windows ' + total,
+        expanded.tokenWrap.hidden && v.tokenWrap.hidden
+      );
+      await a.send('Synthetic multi-window usage ' + total, false);
+      const task = a.active,
+        chat = a.conversation;
+      await win.fetch(env.get('ZRA_UI_FIXTURE') + '/fixture/token-usage', {
+        method: 'POST',
+        body: JSON.stringify({
+          tid: task,
+          value: {
+            revision: [1, 100],
+            total_tokens: total,
+            input_tokens: total - 100,
+            output_tokens: 100,
+            cache_hit_rate: hits
+          }
+        })
+      });
+      await wait(
+        () =>
+          !expanded.tokenWrap.hidden &&
+          !v.tokenWrap.hidden &&
+          expanded.tokenSummary.textContent.includes(
+            Math.round(hits * 100) + '%'
+          ),
+        'live usage in both windows ' + total
+      );
+      check(
+        'Same live receipt in sidebar and expanded ' + total,
+        expanded.tokenSummary.textContent === v.tokenSummary.textContent &&
+          expanded.tokenTooltip.textContent.includes(
+            total.toLocaleString('en-US')
+          )
+      );
+      sampled.push({ chat, summary: v.tokenSummary.textContent });
+      await a.stopCurrent();
+      await wait(() => !a.active, 'finish multi-window fixture');
+    }
+    for (const { chat, summary } of sampled.reverse()) {
+      a.tokenUsage.clear();
+      await a.load(chat);
+      check(
+        'Reload restores each chat independently ' + chat,
+        v.tokenSummary.textContent === summary &&
+          expanded.tokenSummary.textContent === summary
+      );
+    }
+    await snapshot(expanded, 'token-usage-expanded.png');
+    await a.load(emptyChat);
+    check(
+      'Returning to an empty chat clears both windows',
+      v.tokenWrap.hidden && expanded.tokenWrap.hidden
+    );
+    await a.load('history-1');
+    check(
+      'Original chat does not inherit another chat totals',
+      v.tokenSummary.textContent.includes('14.3M') &&
+        expanded.tokenSummary.textContent.includes('14.3M')
+    );
+    a.expandFrom(a.expanded);
+    await wait(
+      () => !a.expanded || a.expanded.closed,
+      'close expanded usage window'
+    );
+    check(
+      'Returning to sidebar preserves usage',
+      !v.tokenWrap.hidden && v.tokenSummary.textContent.includes('14.3M')
     );
     report.phase = 'passed';
   } catch (e) {

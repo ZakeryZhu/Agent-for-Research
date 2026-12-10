@@ -2769,14 +2769,22 @@ var ZRAChatView = (() => {
           );
         else source.append(this.el('strong', label));
         if (pages) {
-          const pageLabel = (ref.printed_pages || []).join(
-            this.app.uiLocale?.() === 'en-US' ? ', ' : '、'
-          );
+          const labels = ref.printed_pages || [];
+          const pageLabel = labels
+            .filter(Boolean)
+            .join(this.app.uiLocale?.() === 'en-US' ? ', ' : '、');
           source.append(
             this.el(
               'div',
               zraT('PDF 文件第 {0} 页', pages) +
-                (pageLabel ? ' · ' + zraT('纸面页码 {0}', pageLabel) : ''),
+                ' · ' +
+                (pageLabel
+                  ? zraT('文本页码 {0}', pageLabel) +
+                    (labels.length !== ref.pages.length ||
+                    labels.some((p) => !p)
+                      ? ' · ' + zraT('部分页面未识别到文本页码')
+                      : '')
+                  : zraT('未识别到文本页码')),
               'zra-source-pages'
             )
           );
