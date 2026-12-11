@@ -33,3 +33,9 @@ Rectangle capture operates on the area selected in the Zotero PDF reader. macOS 
 The research log records provider usage when available and flags estimates when it is unavailable. Indexing usage is recorded separately in the index database. Its logical batches and estimated tokens are not a provider invoice.
 
 After Zotero closes, the worker pauses new work. Following a forced quit, a missing heartbeat is detected after about 30 seconds. An in-flight request can finish. Manual pause settings persist across restarts. OCR resumes from committed pages and vector indexing from committed batches. A page or batch interrupted before it is saved can run again. A provider request already accepted before an interruption may incur a second charge on retry.
+
+## Browser companion
+
+The browser 0.2.11 preview requests HTTPS access and downloads permission through the browser installation/update prompt and connects automatically when its local component is available, unless manually paused. Open-tab titles, URLs and state go to the local component; page bodies and PDF content are read only for requested tasks. A requested CNKI PDF is matched by the current task URL and download ID, validated locally, read and removed as a temporary task file. It does not scan unrelated files or download history, export cookies or confirm security warnings. Necessary excerpts can be sent to your configured model. See the complete bilingual [browser privacy policy](BROWSER_PRIVACY.md).
+
+浏览器 0.2.11 预览版通过安装或更新提示申请 HTTPS 访问与下载权限，在本机组件可用时自动连接；手动暂停会保留。标签页标题、网址和状态交给本机组件，网页及 PDF 正文仅按任务读取。知网 PDF 只匹配当前任务的下载网址和编号，本机校验、提取后删除临时副本。不扫描其他文件或下载历史，不导出 Cookie，也不确认下载安全警告。所需摘录可交给你配置的模型。完整说明见[浏览器隐私政策](BROWSER_PRIVACY.md)。
