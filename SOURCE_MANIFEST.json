@@ -4520,8 +4520,8 @@
       "sha256": "73847c95294fec8cd6e95dcfab9f906adb368294ab9a9cd7eabdc25677de4bd2"
     },
     "plugin/runtime-installer.js": {
-      "bytes": 17765,
-      "sha256": "5c59c20551b346c80863593f7821a9fd150f7ec0431b8346d933e039616de507"
+      "bytes": 18178,
+      "sha256": "f94ad8bb77e989917e28c832bc9d2ba31c983398a2c75c871af6accc77426a03"
     },
     "plugin/screenshot.js": {
       "bytes": 11951,
@@ -4788,16 +4788,16 @@
       "sha256": "7ac6e785d43770ace662d0185d85960d859759f03568c9b3bb403841db1293c5"
     },
     "scripts/managed_runtime_checks.cjs": {
-      "bytes": 9804,
-      "sha256": "c3e9af16e4ee2f2300e2116ec11a6f356f1c14d3c030d7f7d06dab098f262e28"
+      "bytes": 10653,
+      "sha256": "3c3eabe5602b1db7eb7adc0613b8354ef6c38abdc0c296ef168f8c6c4465df0c"
     },
     "scripts/model_menu_ui_checks.js": {
       "bytes": 12774,
       "sha256": "f5371480cf69ee788fc1c16baeaf0e0212ae03af1346a0e1c9759b4d0b36c7cd"
     },
     "scripts/model_search_ui_checks.js": {
-      "bytes": 14549,
-      "sha256": "adbda5792a650e679d870c091b71cd8872a0da12db41ff7e6112a997130e8bac"
+      "bytes": 14858,
+      "sha256": "b3c6e635730ceb4b7b3e53396d6e0b36fa61657e9d734c2b60cc6ad5d73cb1e9"
     },
     "scripts/native_stages.js": {
       "bytes": 4425,
@@ -4856,8 +4856,8 @@
       "sha256": "08a0e23ba6ac072343566923c761fb09d76533285ce60f2e8c390e78997406e7"
     },
     "scripts/release_runtime_checks.py": {
-      "bytes": 12573,
-      "sha256": "93794a7d21fd90b6191cf6da9b46dc7c4ccf8b4d67f5b800d2d4f05fb207bec1"
+      "bytes": 13187,
+      "sha256": "493d7c8d33e5aef14433102a82e2e4dfccd6b36efd12b1f8419707a83a37eccd"
     },
     "scripts/review_ui_checks.js": {
       "bytes": 19228,
