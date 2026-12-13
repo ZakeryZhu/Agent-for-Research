@@ -196,6 +196,16 @@ var ZRARuntime = {
     }
   },
 
+  stagingPath(root) {
+    // Windows PowerShell 5 can cache legacy MAX_PATH handling before the
+    // extraction script runs. Keep space for the archive's nested filenames.
+    const uuid = Services.uuid.generateUUID().toString().slice(1, -1);
+    return PathUtils.join(
+      root,
+      Zotero.isWin ? 'z-' + uuid.slice(0, 8) : 'stage-' + uuid
+    );
+  },
+
   unpackCommand(archive, stage) {
     if (Zotero.isMac)
       return {
@@ -299,7 +309,11 @@ var ZRARuntime = {
       // Interrupted unpacking can leave a private staging tree. Use new stage
       // names and only remove directories created by this installer under lock.
       for (const entry of await IOUtils.getChildren(root)) {
-        if (/^stage-[a-f0-9-]{36}$/i.test(PathUtils.filename(entry))) {
+        if (
+          /^(?:stage-[a-f0-9-]{36}|z-[a-f0-9]{8})$/i.test(
+            PathUtils.filename(entry)
+          )
+        ) {
           await IOUtils.remove(entry, { recursive: true, ignoreAbsent: true });
         }
       }
@@ -324,11 +338,12 @@ var ZRARuntime = {
         }
       }
       app.runtimeStatus(zraT('正在安装本地运行组件…'));
-      stage = PathUtils.join(
-        root,
-        'stage-' + Services.uuid.generateUUID().toString().slice(1, -1)
-      );
-      await IOUtils.makeDirectory(stage, { permissions: 0o700 });
+      const scratch = this.stagingPath(root);
+      await IOUtils.makeDirectory(scratch, {
+        permissions: 0o700,
+        ignoreExisting: false
+      });
+      stage = scratch;
       await this.unpack(archive, stage);
       const payload = PathUtils.join(stage, pkg.payload);
       if (!(await this.verifiedPayload(payload, pkg)))

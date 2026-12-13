@@ -87,6 +87,7 @@ async function runChecks() {
     win.document.title = 'ZRA isolated typed model search';
     await wait(() => Zotero.ZRA, 'plugin');
     const a = Zotero.ZRA;
+    const label = (zh, en) => (a.uiLocale().startsWith('en') ? en : zh);
     a.show(win);
     await a.connect(false);
     await a.load('history-1');
@@ -166,7 +167,7 @@ async function runChecks() {
       'Search is visible and usable before fetching',
       !search.hidden &&
         !search.disabled &&
-        search.placeholder.includes('模型名称')
+        search.placeholder.includes(label('模型名称', 'model name'))
     );
     check(
       'Opening empty picker sends no requests',
@@ -193,7 +194,7 @@ async function runChecks() {
     type('does-not-exist');
     check(
       'No match gives explicit fallback',
-      picker.textContent.includes('没有匹配项') &&
+      picker.textContent.includes(label('没有匹配项', 'No matches')) &&
         !shown('compact-chat') &&
         !shown('shared-chat')
     );
@@ -300,7 +301,9 @@ async function runChecks() {
     type('shared');
     await requests(base + 8);
     await wait(
-      () => picker.textContent.includes('获取失败') && !fetch.disabled,
+      () =>
+        picker.textContent.includes(label('获取失败', 'Fetch failed')) &&
+        !fetch.disabled,
       'failure'
     );
     check(
@@ -360,7 +363,8 @@ async function runChecks() {
     const apply = picker.querySelector('[data-action=apply-model-selection]');
     check(
       'The picker has a single add and test action',
-      apply.textContent === '添加并测试所选模型' &&
+      apply.textContent ===
+        label('添加并测试所选模型', 'Add and test selected models') &&
         !root.querySelector(
           '[data-action=default-chat-model],[data-action=test-chat-model]'
         )
@@ -417,7 +421,12 @@ async function runChecks() {
     check(
       'Models appear in chat and failure is reported for its own model',
       selected.every((m) => a.chatModelChoices().some((c) => c.id === m.id)) &&
-        picker.textContent.includes('模型已添加，以下连接测试未通过')
+        picker.textContent.includes(
+          label(
+            '模型已添加，以下连接测试未通过',
+            'Models added. Connection tests failed for'
+          )
+        )
     );
     report.phase = 'passed';
   } catch (e) {
