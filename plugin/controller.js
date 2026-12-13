@@ -2288,6 +2288,9 @@ var ZRA = {
       this.syncing = false;
     }
   },
+  indexDetails() {
+    return this.api(this.path('/index?include_size=false'));
+  },
   async updateIndexStatus() {
     if (
       this.destroyed ||
@@ -2299,9 +2302,9 @@ var ZRA = {
     this.indexPolling = true;
     try {
       const visible = this.visibleViews().filter((v) => !v.indexPanel.hidden);
-      const result = await this.api(
-        this.path(visible.length ? '/index' : '/sources')
-      );
+      const result = await (visible.length
+        ? this.indexDetails()
+        : this.api(this.path('/sources')));
       this.adoptIndex(result);
       for (const view of visible)
         if (!view.indexPanel.hidden) view.drawIndex(result);

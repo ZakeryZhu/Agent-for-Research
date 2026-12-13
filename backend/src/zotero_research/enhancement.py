@@ -20,9 +20,69 @@ if TYPE_CHECKING:
     from typing import Any
 
 
+def complete_page(native, number, page):
+    # An empty OCR result is useful only when this page has readable native text.
+    return not page.get("warnings") and bool(
+        page.get("elements")
+        or page.get("covered_by_tables")
+        or native["pages"][number].get("native_usable")
+    )
+
+
+def saved_pages(folder, numbers):
+    for number in numbers:
+        cached = folder / str(number) / "result.json"
+        if not cached.is_file():
+            continue
+        try:
+            value = json.loads(cached.read_text("utf-8"))
+        except (ValueError, FileNotFoundError):
+            continue
+        if isinstance(value, dict) and (
+            isinstance(value.get("elements"), list)
+            or value.get("warnings")
+            or value.get("covered_by_tables")
+        ):
+            yield str(number), value
+
+
+def restore_ocr_progress(db, directory):
+    # One-time upgrade. Published pages may be from another engine, or far
+    # behind the checkpoints. Never scan the directory during status polling.
+    unfinished = db.execute(
+        """SELECT j.* FROM enhancement_jobs j JOIN attachments a USING(source_id)
+        WHERE a.active=1 AND j.revision=a.revision AND j.digest=a.sha256
+        AND j.status IN ('queued','partial','failed')"""
+    ).fetchall()
+    for job in unfinished:
+        root = cache_root(directory, job["digest"])
+        try:
+            modes = ("local", "cloud")
+            if not any((root / mode).is_dir() for mode in modes):
+                continue
+            native = json.loads((root / "native.json").read_text("utf-8"))
+            numbers = json.loads(job["pages"])
+            for mode in modes:
+                folder = root / mode
+                count = 0
+                if folder.is_dir():
+                    count = sum(
+                        complete_page(native, n, page)
+                        for n, page in saved_pages(folder, numbers)
+                    )
+                db.execute(
+                    "INSERT OR IGNORE INTO enhancement_progress VALUES(?,?,?,?,?)",
+                    (job["source_id"], mode, job["revision"], job["digest"], count),
+                )
+        except (OSError, ValueError, TypeError, AttributeError, KeyError):
+            # A damaged cache must not prevent the rest of the library opening.
+            continue
+
+
 class EnhancementRegistry:
     # Requirements supplied by SourceRegistry / StageRegistry in the mixin MRO.
     if TYPE_CHECKING:
+        path: Path
         connect: Callable[[], AbstractContextManager[Connection]]
         lock: threading.RLock
         wake: threading.Event
@@ -31,6 +91,9 @@ class EnhancementRegistry:
         automatically_paused: Callable[[], bool]
 
     def init_enhancement(self, db):
+        upgrade = not db.execute(
+            "SELECT 1 FROM sqlite_master WHERE name='enhancement_progress'"
+        ).fetchone()
         first = not db.execute(
             "SELECT 1 FROM sqlite_master WHERE name='ocr_controls'"
         ).fetchone()
@@ -43,8 +106,13 @@ class EnhancementRegistry:
             CREATE TABLE IF NOT EXISTS enhancement_jobs(source_id TEXT PRIMARY KEY, revision INTEGER,
                 digest TEXT, pages TEXT NOT NULL, status TEXT NOT NULL, attempts INTEGER DEFAULT 0,
                 retry_at REAL DEFAULT 0, reason TEXT);
+            CREATE TABLE IF NOT EXISTS enhancement_progress(
+                source_id TEXT NOT NULL, mode TEXT NOT NULL, revision INTEGER NOT NULL,
+                digest TEXT NOT NULL, completed INTEGER NOT NULL, PRIMARY KEY(source_id,mode));
             UPDATE enhancement_jobs SET status='queued' WHERE status='running';
         """)
+        if upgrade and not first:
+            restore_ocr_progress(db, self.path.parent)
         if first:
             # Legacy whole-document OCR failures must not prevent lightweight reads.
             db.execute(
@@ -124,15 +192,22 @@ class EnhancementRegistry:
                 c["paused"]
                 or not c[c["mode"] + "_authorized"]
                 or self.automatically_paused()
+                or db.execute(
+                    "SELECT 1 FROM enhancement_jobs WHERE status='running' LIMIT 1"
+                ).fetchone()
             ):
                 return None
+            # Claim at most one paper per library, even if two callers race.
+            # Resume a partially scanned paper before starting another one.
             row = db.execute(
                 """SELECT a.*,j.pages enhancement_pages,j.attempts enhancement_attempts
                 FROM attachments a JOIN enhancement_jobs j USING(source_id)
+                LEFT JOIN enhancement_progress p ON p.source_id=j.source_id
+                AND p.revision=j.revision AND p.digest=j.digest AND p.mode=?
                 WHERE a.active=1 AND a.revision=j.revision AND a.sha256=j.digest AND a.status NOT IN ('unavailable','excluded')
                 AND j.status IN ('queued','failed') AND j.attempts<3 AND j.retry_at<=?
-                ORDER BY a.priority DESC,a.updated,a.source_id LIMIT 1""",
-                (time.time(),),
+                ORDER BY a.priority DESC,coalesce(p.completed,0)>0 DESC,a.updated,a.source_id LIMIT 1""",
+                (c["mode"], time.time()),
             ).fetchone()
             if row:
                 db.execute(
@@ -159,11 +234,33 @@ class EnhancementRegistry:
             )
         self.wake.set()
 
+    def record_ocr_progress(self, row, completed):
+        # Replace a small counter, never the searchable document or its vectors.
+        # A cancelled worker cannot update a replacement attachment's progress.
+        with self.connect() as db:
+            db.execute(
+                """INSERT OR REPLACE INTO enhancement_progress
+                SELECT source_id,?,revision,digest,? FROM enhancement_jobs
+                WHERE source_id=? AND revision=? AND digest=? AND status='running'""",
+                (
+                    row["enhancement_mode"],
+                    completed,
+                    row["source_id"],
+                    row["revision"],
+                    row["sha256"],
+                ),
+            )
+
     def enhancement_status(self):
         with self.connect() as db:
             return {
                 r["source_id"]: dict(r)
-                for r in db.execute("SELECT * FROM enhancement_jobs")
+                for r in db.execute(
+                    """SELECT j.*,p.completed FROM enhancement_jobs j
+                    LEFT JOIN enhancement_progress p ON p.source_id=j.source_id
+                    AND p.revision=j.revision AND p.digest=j.digest
+                    AND p.mode=(SELECT mode FROM ocr_controls WHERE id=1)"""
+                )
             }
 
     def retry_enhancement(self, sid=None):
@@ -332,21 +429,24 @@ class EnhancementWorker:
         try:
             native = json.loads((root / "native.json").read_text("utf-8"))
             numbers = json.loads(row["enhancement_pages"])
-            for number in numbers:
-                cached = root / mode / str(number) / "result.json"
-                if cached.is_file():
-                    value = json.loads(cached.read_text("utf-8"))
-                    if (
-                        value.get("elements")
-                        or value.get("warnings")
-                        or value.get("covered_by_tables")
-                        or native["pages"][str(number)].get("native_usable")
-                    ):
-                        enhanced[str(number)] = value
+            completed = set()
+            unreadable = False
+
+            def accept(number, page):
+                # Retain partial tables for publication but leave them retryable.
+                if page.get("warnings"):
+                    enhanced[number] = page
+                elif complete_page(native, number, page):
+                    enhanced[number] = page
+                    completed.add(number)
+
+            for number, value in saved_pages(root / mode, numbers):
+                accept(number, value)
+            # Reconcile after upgrades, pauses, or a crash between a file and
+            # counter write. The files remain the authority for resuming work.
+            self.registry.record_ocr_progress(row, len(completed))
             retry_pages = {int(n) for n, p in enhanced.items() if p.get("warnings")}
-            remaining = [
-                n for n in numbers if str(n) not in enhanced or n in retry_pages
-            ]
+            remaining = [n for n in numbers if str(n) not in completed]
             if remaining and mode == "cloud":
                 from .mineru import MinerUClient
 
@@ -390,48 +490,37 @@ class EnhancementWorker:
                         target = root / mode / number
                         target.mkdir(parents=True, exist_ok=True)
                         atomic_json(target / "result.json", value)
-                # Empty OCR is a completed check, but must never erase native text.
                 for number, page in result.items():
-                    if (
-                        page.get("elements")
-                        or page.get("warnings")
-                        or page.get("covered_by_tables")
-                        or native["pages"][number].get("native_usable")
-                    ):
-                        enhanced[number] = page
-                if any(
-                    not p.get("elements")
-                    and not p.get("warnings")
-                    and not p.get("covered_by_tables")
-                    and not native["pages"][n].get("elements")
-                    for n, p in result.items()
-                ):
+                    accept(number, page)
+                self.registry.record_ocr_progress(row, len(completed))
+                # A blank scan or an unrecognized page must not strand all
+                # later pages. Only the missing pages need another attempt.
+                if any(str(n) not in enhanced for n in batch):
+                    unreadable = True
                     if mode == "cloud":
                         (dest / "cloud-task.json").unlink(missing_ok=True)
                         (dest / "result.zip").unlink(missing_ok=True)
-                    raise ValueError(
-                        "部分页面尚未取得可核查正文，已保留其他页面，可重试"
-                    )
             # result.json is the per-page checkpoint. Publishing a growing prefix
             # creates a new immutable document and reindexes all preceding pages.
             # Also commit a complete set recovered after the last checkpoint.
             processing_pages = False
             if self.cancelled(row):
                 raise PdfPaused()
+            if unreadable and not enhanced:
+                raise ValueError("这些页面未识别出可核查的正文，可重试。")
             if enhanced:
                 self.publish_pages(row, native, enhanced)
-            incomplete = sorted(
-                int(n) for n, p in enhanced.items() if p.get("warnings")
-            )
-            reason = (
-                (
-                    "第 "
-                    + "、".join(map(str, incomplete))
-                    + " 页部分表格未完成识别；正文和其他表格已保留，关键词索引和向量化继续，可单独重试。"
+            incomplete = [n for n in numbers if str(n) not in completed]
+            reason = None
+            if incomplete:
+                pages = "、".join(map(str, incomplete[:12]))
+                if len(incomplete) > 12:
+                    pages += "…"
+                reason = (
+                    f"第 {pages} 页未完整识别，其他页面已保留，可单独重试。"
+                    if unreadable
+                    else f"第 {pages} 页部分表格未完成识别；正文和其他表格已保留，关键词索引和向量化继续，可单独重试。"
                 )
-                if incomplete
-                else None
-            )
             self.registry.finish_enhancement(
                 row, "partial" if incomplete else "done", reason
             )

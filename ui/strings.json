@@ -133,6 +133,8 @@
   "授权全部收藏夹的文献处理，并将需要 OCR 或表格解析的页面上传至 MinerU？可随时暂停；已经提交的云端任务可能继续运行。": "Allow document processing across all collections and upload pages needing OCR or table parsing to MinerU? You can pause at any time; cloud tasks already submitted may continue running.",
   "授权全部收藏夹的文献读取，并在本机启动 RapidOCR 和表格解析？可随时暂停，已完成正文和索引会保留。": "Allow reading documents across all collections and start RapidOCR and table parsing on this computer? You can pause at any time. Completed text and indexes are retained.",
   "OCR 已暂停，文字层提取和索引继续运行。": "OCR is paused. Text-layer extraction and indexing continue.",
+  "第 {0} 页未完整识别，其他页面已保留，可单独重试。": "OCR was incomplete on pages {0}. Other pages were saved. You can retry just the missing pages.",
+  "这些页面未识别出可核查的正文，可重试。": "OCR found no verifiable text on these pages. You can retry them.",
   "本机可用内存不足，已暂停本地 OCR；正文读取和向量化继续运行。": "Not enough available memory. Local OCR has paused; text reading and embeddings continue.",
   "第 {0} 页部分表格未完成识别；正文和其他表格已保留，关键词索引和向量化继续，可单独重试。": "Some tables on pages {0} could not be recognized. Text and other tables are preserved; keyword indexing and embeddings continue. These pages can be retried separately.",
   "PDF 页面拆分缺少 AES 加密支持组件（cryptography）；请更新本地运行组件。": "PDF page extraction requires the AES support package (cryptography). Please update the local runtime.",

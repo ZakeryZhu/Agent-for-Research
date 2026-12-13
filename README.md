@@ -2,7 +2,7 @@
 
 Read and compare papers in Zotero, ask questions about selected passages and screenshots, and follow citations back to the PDF page. Agent for Research combines a Zotero sidebar with local PDF parsing, OCR, keyword search and optional vector search. It can also search the public web or use a browser connected to an institutional subscription.
 
-**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.65/zotero-research-agent-0.3.51.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.65)
+**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.67/zotero-research-agent-0.3.52.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.67)
 
 [![Agent for Research explaining Attention Is All You Need alongside the PDF in Zotero](assets/screenshots/paper-reading-en.png)](https://raw.githubusercontent.com/ZakeryZhu/Agent-for-Research/main/assets/screenshots/paper-reading-en.png)
 
@@ -19,13 +19,13 @@ Read and compare papers in Zotero, ask questions about selected passages and scr
 | macOS | Apple Silicon, macOS 15 or later, native arm64 Zotero 10.0.x |
 | Windows | x64 Windows, 64-bit Zotero 10.0.x and the Windows PowerShell and .NET Framework 4.8 or later |
 
-Release **0.3.65** pairs Zotero plugin **0.3.51** with runtime **0.3.65** and supports browser extension **0.2.11** from the [Chrome Web Store](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) and [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg). The browser extension is optional.
+Release **0.3.67** pairs Zotero plugin **0.3.52** with runtime **0.3.67** and supports browser extension **0.2.11** from the [Chrome Web Store](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) and [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg). The browser extension is optional.
 
 **Upgrading** — Install the XPI over the existing plugin to keep your settings, conversations and indexes. Plugin 0.3.46 and earlier need this manual step once. Later versions follow Zotero's automatic update preference. If you are upgrading from runtime 0.3.60 or earlier, let the download finish, complete your tasks, restart the computer once and reopen Zotero. Newer runtimes wait for active tasks to finish before switching. On macOS the native runtime is not notarized by Apple. [Apple's instructions](https://support.apple.com/en-us/102445)
 
 **升级说明** — 下载上方 XPI，在 Zotero 的「工具 → 插件」中选择从文件安装，直接覆盖即可保留原有配置、对话和索引。插件 0.3.46 及更早版本需要手动安装一次，后续更新遵循 Zotero 的自动更新设置。如果原本使用运行组件 0.3.60 或更早版本，请等新版下载完成并结束当前任务后重启一次电脑，再打开 Zotero。
 
-**Large OCR index from an earlier release?** Version 0.3.65 keeps page checkpoints and publishes one enhanced index at completion. Upgrading leaves your old data intact. [Inspect and recover disk space offline](docs/OCR_INDEX_RECOVERY.md) · [旧版 OCR 索引空间回收指南](docs/OCR_INDEX_RECOVERY.md#中文说明)
+**Large OCR index from an earlier release?** Since 0.3.65, OCR saves each page and publishes one enhanced index at completion. Version 0.3.67 shows live progress for the current PDF and lets you retry incomplete pages. Upgrading leaves your old data intact. [Inspect and recover disk space offline](docs/OCR_INDEX_RECOVERY.md) · [旧版 OCR 索引空间回收指南](docs/OCR_INDEX_RECOVERY.md#中文说明)
 
 ## Interface language
 

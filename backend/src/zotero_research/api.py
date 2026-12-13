@@ -367,7 +367,7 @@ def create_app(token, runtime_factory=None, shutdown=None):
         }
 
     @app.get("/v1/{ns}/index")
-    def index_status(ns: str):
+    def index_status(ns: str, include_size: bool = True):
         from .ocr_components import status as component_status
         from .pdf_pages import resources, VERSION
         from .paths import home
@@ -392,16 +392,19 @@ def create_app(token, runtime_factory=None, shutdown=None):
                     "source_id": source["source_id"],
                     "pages": source["page_count"],
                     "ocr_candidates": len(source.get("ocr_pages", [])),
-                    "ocr_completed": len(source.get("structured_pages", [])),
+                    "ocr_completed": source.get("ocr_completed", 0),
                 }
-        directory = rt.directory
-        size = 0
-        for p in directory.rglob("*"):
-            try:
-                if p.is_file():
-                    size += p.stat().st_size
-            except FileNotFoundError:
-                continue
+        # The live panel polls every five seconds. Do not walk the entire
+        # profile (including every OCR checkpoint) to display a page count.
+        size = None
+        if include_size:
+            size = 0
+            for p in rt.directory.rglob("*"):
+                try:
+                    if p.is_file():
+                        size += p.stat().st_size
+                except FileNotFoundError:
+                    continue
         return {
             "queues": rt.registry.controls(),
             "lifecycle": rt.registry.lifecycle_status(),

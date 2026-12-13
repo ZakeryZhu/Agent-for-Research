@@ -582,13 +582,28 @@ class StageRegistry(EnhancementRegistry, SourceRegistry):
                     for s in ("text", "lexical", "vector")
                 },
             )
+            if row.get("text_info"):
+                r.update(json.loads(row["text_info"]))
             job = enhancement.get(r["source_id"])
-            if job and job["revision"] == row["revision"]:
+            if (
+                job
+                and job["revision"] == row["revision"]
+                and job["digest"] == row["sha256"]
+            ):
+                pages = json.loads(job["pages"])
+                completed = job["completed"]
+                if completed is None:
+                    # Older profiles only recorded published pages. A partial
+                    # table can be both structured and still pending.
+                    completed = len(
+                        set(pages)
+                        .intersection(r.get("structured_pages", []))
+                        .difference(r.get("pending_pages", []))
+                    )
                 r.update(
                     ocr_status=job["status"],
                     ocr_reason=job["reason"],
-                    ocr_pages=json.loads(job["pages"]),
+                    ocr_pages=pages,
+                    ocr_completed=completed,
                 )
-            if row.get("text_info"):
-                r.update(json.loads(row["text_info"]))
         return results

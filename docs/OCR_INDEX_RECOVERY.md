@@ -4,7 +4,7 @@
 
 ## English
 
-Install [0.3.65](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.65) or later to stop repeated full-document writes during OCR. For most users that is enough. Upgrading leaves existing databases intact. The steps below are optional for a large **corpus/metadata.sqlite3**. They do not shrink the separate **pages** cache or the vector store.
+Install [0.3.67](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.67) or later to stop repeated full-document writes during OCR. For most users that is enough. Upgrading leaves existing databases intact. The steps below are optional for a large **corpus/metadata.sqlite3**. They do not shrink the separate **pages** cache or the vector store.
 
 1. If disk space is low, pause document OCR first. Allow active tasks to finish. Close Zotero and any connected clients and wait for the local runtime to stop. If unsure, restart the computer and leave Zotero closed. Back up the entire profile to a private location, preferably on another drive. Never post databases, keys or PDFs to an issue.
 2. Run the commands below on the offline profile. The first command lists profiles. Substitute the correct directory name for `PROFILE`. The tool opens existing databases read-only. It reports the index size, the number of unused editions and their chunk count. These counts do not predict exact savings. If the count is zero, stop here.
@@ -18,7 +18,7 @@ Install [0.3.65](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0
 $root = Join-Path $env:LOCALAPPDATA "ZoteroResearchAgent"
 Get-ChildItem "$root\profiles" -Directory
 $profileDir = "$root\profiles\PROFILE"
-$runtimeDir = "$root\runtimes\0.3.65"
+$runtimeDir = "$root\runtimes\0.3.67"
 $python = "$runtimeDir\.runtime\python.exe"
 $tool = "$runtimeDir\backend\src\thesis_rag\index_maintenance.py"
 & $python -I -B $tool $profileDir
@@ -34,7 +34,7 @@ $tool = "$runtimeDir\backend\src\thesis_rag\index_maintenance.py"
 root="$HOME/Library/Application Support/ZoteroResearchAgent"
 ls "$root/profiles"
 profile="$root/profiles/PROFILE"
-resources="$root/runtimes/0.3.65.app/Contents/Resources"
+resources="$root/runtimes/0.3.67.app/Contents/Resources"
 python="$resources/runtime/bin/python3.12"
 tool="$resources/backend/src/thesis_rag/index_maintenance.py"
 "$python" -I -B "$tool" "$profile"
@@ -52,7 +52,7 @@ A candidate must precede a complete, active OCR edition of the same path and PDF
 
 ## 中文说明
 
-先升级到 [0.3.65](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.65) 或更新版本，避免 OCR 逐页重复写入整篇文献。多数用户升级即可。旧库不会自动缩小。以下操作可选，仅用于过大的 **corpus/metadata.sqlite3**。独立的 **pages** 页面缓存和向量库不在此次回收范围内。
+先升级到 [0.3.67](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.67) 或更新版本，避免 OCR 逐页重复写入整篇文献。多数用户升级即可。旧库不会自动缩小。以下操作可选，仅用于过大的 **corpus/metadata.sqlite3**。独立的 **pages** 页面缓存和向量库不在此次回收范围内。
 
 1. 磁盘空间不足时先暂停「文献 OCR」。等任务结束，退出 Zotero 和已连接的客户端，等本地运行组件停止。不确定时可重启电脑，暂时不要打开 Zotero。将整个配置目录备份到安全的位置，建议使用另一块磁盘。请勿公开上传数据库、密钥或 PDF。
 2. 按系统选择上方 [Windows](#windows--powershell) 或 [macOS](#macos--terminal) 命令。先列出配置目录，将 `PROFILE` 换成实际目录名，运行第一段命令。自定义安装请替换数据和运行组件路径。工具以只读方式统计原库大小、可回收的旧版本数和文本块数。数量为零时无需继续。
