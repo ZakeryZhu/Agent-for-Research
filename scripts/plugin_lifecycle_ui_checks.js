@@ -95,7 +95,7 @@ async function runChecks() {
       await sleep(100);
       const prefs = Zotero.Utilities.Internal.openPreferences(a.pane);
       await wait(
-        () => prefs.document.querySelector('.zra-locations'),
+        () => prefs.document.querySelector('#zra-ui-language'),
         'preferences'
       );
       prefs.close();

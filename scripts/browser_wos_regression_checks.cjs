@@ -405,8 +405,8 @@ async function transportChecks() {
   calls.length = 0;
   handler = (tab, action, args) => {
     assert.equal(tab, 99);
-    // Actual WoS direct result links can leave a shell while backgrounded.
-    assert.equal(tabs.get(tab).active, true);
+    // Wait through a navigation shell without bringing the reader forward.
+    assert.equal(tabs.get(tab).active, false);
     if (action === 'materialize_results')
       return args.offset >= 4 ? { done: true } : { ready: true };
     if (++n <= 5) return shell(target);
@@ -434,9 +434,9 @@ async function transportChecks() {
   n = 0;
   handler = (tab, action) => {
     assert.equal(tab, 33);
-    assert.equal(tabs.get(tab).active, true);
-    assert.equal(windowState.focused, true);
-    assert.equal(windowState.state, 'normal');
+    assert.equal(tabs.get(tab).active, false);
+    assert.equal(windowState.focused, false);
+    assert.equal(windowState.state, 'minimized');
     if (action === 'search_entry') return { ready: true };
     if (action === 'search') return { await_results: true };
     if (action === 'materialize_results') return { done: true };

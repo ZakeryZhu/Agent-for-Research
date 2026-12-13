@@ -157,17 +157,17 @@ async function runChecks() {
         c.right <= v.box.getBoundingClientRect().right + 1
     );
     const capture = v.capture.getBoundingClientRect(),
-      online = v.onlineLabel.getBoundingClientRect();
+      online = v.onlineSearch.getBoundingClientRect();
     check(
       label + ' · 文献截图联网在左侧同组',
       v.scope.wrap.parentElement === v.capture.parentElement &&
-        v.capture.parentElement === v.onlineLabel.parentElement &&
+        v.capture.parentElement === v.onlineSearch.parentElement &&
         Math.abs(
           a.left - v.scope.wrap.parentElement.getBoundingClientRect().left
         ) < 2 &&
         capture.left - a.right <= 5
     );
-    if (!v.onlineLabel.hidden)
+    if (!v.onlineSearch.hidden)
       check(
         label + ' · 截图与联网相邻且不溢出',
         online.left - capture.right <= 5 &&

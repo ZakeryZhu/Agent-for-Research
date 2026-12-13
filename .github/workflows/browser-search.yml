@@ -6,9 +6,19 @@ on:
     paths:
       - 'browser-extension/**'
       - 'backend/src/zotero_research/online_routing.py'
+      - 'backend/src/zotero_research/browser_reader.py'
+      - 'backend/src/zotero_research/browser_sites.py'
+      - 'backend/src/zotero_research/browser_host.py'
+      - 'backend/src/zotero_research/browser_bridge.py'
+      - 'backend/src/zotero_research/browser_pdf.py'
+      - 'backend/src/zotero_research/fulltext_links.py'
       - 'backend/src/thesis_research/agent.py'
       - 'tests/core/test_online_search_continuation.py'
       - 'tests/test_browser_fulltext.py'
+      - 'tests/test_browser_result_reading.py'
+      - 'tests/test_browser_bridge.py'
+      - 'tests/test_browser_pdf.py'
+      - 'tests/test_public_browser_fallback.py'
       - 'scripts/browser*'
       - 'tests/test_online_routing.py'
       - '.github/workflows/browser-search.yml'
@@ -45,11 +55,14 @@ jobs:
           node scripts/browser_background_checks.cjs Chrome
           node scripts/browser_background_checks.cjs Edge
           node scripts/browser_lifecycle_checks.cjs
+          node scripts/browser_search_recovery_checks.cjs
           node scripts/browser_finish_checks.cjs
+          node scripts/browser_cnki_pdf_checks.cjs
+          node scripts/browser_popup_checks.cjs
       - name: Requested website routing
         env:
           PYTHONPATH: backend/src
-        run: python -m pytest tests/test_online_routing.py tests/test_web_search.py tests/test_browser_extension_export.py tests/test_browser_fulltext.py tests/core/test_online_search_continuation.py --import-mode=prepend
+        run: python -m pytest tests/test_online_routing.py tests/test_web_search.py tests/test_browser_extension_export.py tests/test_browser_fulltext.py tests/test_browser_result_reading.py tests/test_browser_bridge.py tests/test_browser_pdf.py tests/test_public_browser_fallback.py tests/core/test_online_search_continuation.py --import-mode=prepend
       - name: Build the Windows native host
         if: runner.os == 'Windows'
         run: python scripts/build_browser.py

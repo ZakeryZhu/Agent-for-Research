@@ -241,9 +241,8 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(app.selectedReasoning(), 'default');
   app.api = saveApi;
   card.querySelector('input[type=checkbox]').checked = false;
-  [...root.querySelectorAll('button')]
-    .find((button) => button.textContent === '保存客户端设置')
-    .click();
+  assert.equal(root.querySelector('[data-action=save-clients]'), null);
+  card.querySelector('[data-action=check-client]').click();
   await tick();
   assert.equal(
     calls.filter((call) => call.method === 'PUT').at(-1).body.default,

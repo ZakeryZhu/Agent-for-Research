@@ -146,20 +146,19 @@ var ZRAClientSettings = {
         };
       });
   },
-  render(app, win, root) {
+  render(app, win, root, assetRoot = '') {
     const data = app.settings?.external_clients;
     if (!data) return;
     const doc = win.document,
       t = (text) => ZRAI18n.t(text),
       el = (tag, text, cls) => app.el(doc, tag, text, cls),
       section = el(
-        'details',
+        'section',
         undefined,
         'zra-settings-section zra-client-settings'
       );
-    section.open = true;
     section.append(
-      el('summary', t('客户端直连')),
+      el('h2', t('客户端直连')),
       el(
         'p',
         t(
@@ -169,8 +168,8 @@ var ZRAClientSettings = {
       )
     );
     const fields = new Map(),
-      result = el('p', '', 'zra-settings-result');
-    result.setAttribute('role', 'status');
+      cards = el('div', undefined, 'zra-card-list');
+    section.append(cards);
     const payload = () => ({
       default: fields.get(app.settings.external_clients.default)?.enabled
         .checked
@@ -201,7 +200,7 @@ var ZRAClientSettings = {
         if (choice) app.setChatModel(choice.id);
       }
       app.render();
-      result.textContent = t('客户端设置已保存。');
+      for (const [kind, row] of fields) row.paint(value.clients[kind]);
     };
     const links = {
       codex: 'https://developers.openai.com/codex/cli/',
@@ -210,9 +209,24 @@ var ZRAClientSettings = {
       deepseek: 'https://github.com/deepseek-ai/deepseek-harness'
     };
     for (const [kind, cfg] of Object.entries(data.clients)) {
-      const card = el('fieldset', undefined, 'zra-client-card');
+      const card = el('details', undefined, 'zra-client-card');
       card.dataset.client = kind;
-      card.append(el('legend', cfg.name));
+      const title = el('span', undefined, 'zra-card-heading');
+      const heading = el('summary', undefined, 'zra-card-summary');
+      const icon = el('img', undefined, 'zra-card-icon');
+      icon.src = assetRoot + 'icons/clients/' + kind + '.svg';
+      icon.alt = '';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.width = icon.height = 36;
+      const badge = el('span', t('已启用'), 'zra-settings-badge');
+      title.append(el('strong', cfg.name), badge);
+      heading.append(icon, title);
+      const body = el('div', undefined, 'zra-card-body');
+      card.append(heading, body);
+      const paint = (saved) => {
+        badge.hidden = !saved.enabled;
+      };
+      paint(cfg);
       const enabled = el('input');
       enabled.type = 'checkbox';
       enabled.checked = cfg.enabled;
@@ -242,7 +256,7 @@ var ZRAClientSettings = {
       const manual = el('label', t('模型（留空使用客户端默认）'));
       manual.append(model);
       advanced.append(manual);
-      fields.set(kind, { enabled, executable, model, effort });
+      fields.set(kind, { enabled, executable, model, effort, paint });
       const updateOptions = (catalog, level) => {
         const value = model.value.trim();
         this.fill(modelList, this.options(catalog, value), value);
@@ -355,6 +369,7 @@ var ZRAClientSettings = {
       login.dataset.action = 'login-client';
       const check = app.button(doc, t('保存并连接'), () => run(false));
       check.dataset.action = 'check-client';
+      check.classList.add('zra-primary');
       const help = app.button(doc, t('安装与登录说明'), () =>
         Zotero.launchURL(links[kind])
       );
@@ -364,32 +379,19 @@ var ZRAClientSettings = {
       const selectors = el('div', undefined, 'zra-client-selectors');
       selectors.append(modelLabel);
       if (cfg.model_options_supported) selectors.append(effortLabel);
-      card.append(enabledLabel, actions, notice, selectors, advanced);
-      section.append(card);
+      body.append(enabledLabel, selectors, advanced, actions, notice);
+      cards.append(card);
       if (cfg.model_options_supported && cfg.installed && cfg.enabled) {
         const load = () => {
-          if (!section.open) return;
-          section.removeEventListener('toggle', load);
+          if (!card.open) return;
+          card.removeEventListener('toggle', load);
           probe(false).catch((error) => {
             notice.textContent = t(error.message);
           });
         };
-        section.addEventListener('toggle', load);
-        load();
+        card.addEventListener('toggle', load);
       }
     }
-    const button = app.button(doc, t('保存客户端设置'), async () => {
-      button.disabled = true;
-      try {
-        await save();
-      } catch (error) {
-        result.textContent = t(error.message);
-      } finally {
-        button.disabled = false;
-      }
-    });
-    button.dataset.action = 'save-clients';
-    section.append(button, result);
     root.append(section);
   }
 };

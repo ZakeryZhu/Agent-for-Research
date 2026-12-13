@@ -63,6 +63,7 @@ class ResearchConfig:
     rerank_cache_revision: str = "1"
     rerank_api_base: str = "https://api.siliconflow.cn/v1"
     rerank_model: str = "Qwen/Qwen3-VL-Reranker-8B"
+    rerank_enabled: bool = True
     expansion_model: str | None = None
     expansion_api_base: str | None = None
     expansion_api_key: str | None = None

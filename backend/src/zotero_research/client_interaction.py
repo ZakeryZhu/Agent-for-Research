@@ -4,7 +4,7 @@ import json
 from typing import Callable
 
 from .client_process import ClientError
-from .tool_contracts import TOOLS
+from .tool_contracts import TOOLS, validate_arguments
 
 Ask = Callable[[dict], dict]
 CHOICES = [{"id": "allow", "label": "允许本次"}, {"id": "reject", "label": "拒绝"}]
@@ -240,26 +240,85 @@ def claude_request(message: dict, ask: Ask) -> dict:
     return {"type": "control_response", "response": envelope}
 
 
+def acp_literature_call(call: dict) -> bool:
+    """Recognize only the scoped research server, never a generic MCP title."""
+    title = call.get("title")
+    if not isinstance(title, str):
+        return False
+    if call.get("name") != "call_mcp_tool":
+        # Older ACP clients provide a fully qualified title without a wrapper.
+        return (
+            call.get("name") in (None, title)
+            and literature_tool(title)
+            and not any(
+                isinstance(value, dict)
+                and ("ServerName" in value or "ToolName" in value)
+                for value in (call.get("args"), call.get("rawInput"))
+            )
+        )
+
+    # Antigravity uses "MCP Tool <tool>" for every server. Check the actual
+    # target and reject conflicting representations of the same invocation.
+    args = call.get("args", call.get("rawInput"))
+    if not isinstance(args, dict) or args != call.get("rawInput", args):
+        return False
+    tool = args.get("ToolName")
+    if (
+        args.get("ServerName") != "agent_for_research"
+        or not isinstance(tool, str)
+        or tool not in TOOLS
+        or title != f"MCP Tool {tool}"
+        or not isinstance(args.get("Arguments"), dict)
+    ):
+        return False
+    try:
+        validate_arguments(tool, args["Arguments"])
+    except ValueError:
+        return False
+    return True
+
+
+def acp_choice(option: dict) -> dict:
+    label = option.get("name") or option["optionId"]
+    if option.get("kind") == "allow_once" and label == "Allow":
+        label = "允许本次"
+    elif option.get("kind") == "reject_once" and label == "Deny":
+        label = "拒绝"
+    return {"id": option["optionId"], "label": label}
+
+
 def acp_permission(params: dict, ask: Ask, tool_calls: dict) -> dict:
     call = params.get("toolCall", {})
-    call = {**tool_calls.get(call.get("toolCallId"), {}), **call}
+    previous = tool_calls.get(call["toolCallId"], {}) if call.get("toolCallId") else {}
+    call = {**previous, **call}
     options = params.get("options") or []
-    if literature_tool(str(call.get("title", ""))):
+    if acp_literature_call(call) and all(
+        previous[key] == call[key]
+        for key in ("name", "args", "rawInput", "title")
+        if key in previous
+    ):
         selected = next(
-            (o["optionId"] for o in options if o.get("kind") == "allow_once"), None
+            (o.get("optionId") for o in options if o.get("kind") == "allow_once"), None
         )
-        if selected:
+        if (
+            isinstance(selected, str)
+            and selected
+            and sum(o.get("optionId") == selected for o in options) == 1
+        ):
             return {
                 "result": {"outcome": {"outcome": "selected", "optionId": selected}}
             }
+    title = str(call.get("title") or "客户端请求操作确认")
+    target = call.get("args", call.get("rawInput"))
+    if call.get("name") == "call_mcp_tool" and isinstance(target, dict):
+        server, tool = target.get("ServerName"), target.get("ToolName")
+        if server and tool:
+            title = f"{server} / {tool}"
     reply = ask(
         {
-            "title": str(call.get("title") or "客户端请求操作确认"),
+            "title": title,
             "detail": summary(call),
-            "options": [
-                {"id": o["optionId"], "label": o.get("name") or o["optionId"]}
-                for o in options
-            ]
+            "options": [acp_choice(o) for o in options]
             + [{"id": "cancel", "label": "取消"}],
         }
     )

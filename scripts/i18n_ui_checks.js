@@ -82,6 +82,36 @@ async function runChecks() {
       'Composer placeholder translated',
       v.input.placeholder === (en ? 'Ask a question…' : '输入问题…')
     );
+    await a.refreshBrowsers();
+    const globe = v.onlineSearch;
+    check(
+      'Web search starts off with a localized icon next to capture',
+      !globe.hidden &&
+        !globe.disabled &&
+        globe.previousElementSibling === v.capture &&
+        globe.querySelector('svg path') &&
+        !globe.textContent &&
+        globe.getAttribute('aria-pressed') === 'false' &&
+        globe.getAttribute('aria-label') === (en ? 'Web search' : '联网检索') &&
+        globe.title === (en ? 'Web search · Off' : '联网检索 · 已关闭')
+    );
+    a.resizePanel(win, 600, true);
+    await sleep(100);
+    await shot(win, v.composer, 'web-search-off.png');
+    const offBackground = win.getComputedStyle(globe).backgroundColor;
+    globe.click();
+    await wait(
+      () => globe.getAttribute('aria-pressed') === 'true',
+      'web search enabled'
+    );
+    check(
+      'Pressed globe has a distinct background and a localized tooltip',
+      win.getComputedStyle(globe).backgroundColor !== offBackground &&
+        globe.title === (en ? 'Web search · On' : '联网检索 · 已开启')
+    );
+    await shot(win, v.composer, 'web-search-on.png');
+    globe.click();
+    await wait(() => !a.webSearchEnabled(), 'web search disabled');
     const messages = JSON.stringify(a.messages),
       draft = '原文草稿：正在生成回答…（张三，2024）';
     a.draft = draft;
@@ -109,6 +139,33 @@ async function runChecks() {
       !v.send.disabled &&
         v.send.getAttribute('aria-label') === (en ? 'Stop task' : '停止任务')
     );
+    const networkNotices = [
+      'TinyFish 检索网络连接或响应超时（已自动尝试 3 次）',
+      '公网检索暂不可用，正在通过已连接的浏览器继续检索…',
+      '原文读取服务暂不可用，正在通过已连接的浏览器打开来源…',
+      '浏览器连接已断开，请重新连接原浏览器',
+      '请在原浏览器完成网页验证，完成后会继续。'
+    ];
+    a.timelines.set(a.active, networkNotices);
+    for (const notice of networkNotices) {
+      a.progressNotice = notice;
+      a.render();
+      v.fillProgress();
+      check(
+        'Live network notice localized: ' + notice,
+        en
+          ? !/[\u3400-\u9fff]/.test(
+              v.progressLine.textContent + v.progressList.textContent
+            )
+          : v.progressLine.textContent === notice
+      );
+    }
+    a.progressNotice = networkNotices[0];
+    a.render();
+    v.fillProgress();
+    a.resizePanel(win, 600, true);
+    await sleep(100);
+    await shot(win, v.box, 'network-localized.png');
     a.active = null;
     a.progressNotice = '';
     a.render();
@@ -119,13 +176,12 @@ async function runChecks() {
     a.resizePanel(win, 600, true);
     await sleep(100);
     await shot(win, v.box, 'chat-localized.png');
-    const before = JSON.stringify(await a.api(a.path('/settings')));
     prefs = Zotero.Utilities.Internal.openPreferences(a.pane);
     const root = await wait(
       () => prefs.document.getElementById('zra-settings'),
       'settings'
     );
-    await wait(() => root.querySelector('.zra-locations'), 'rendered');
+    await wait(() => root.querySelector('.zra-browser-settings'), 'rendered');
     const choices = root.querySelector('#zra-ui-language');
     check(
       'Language offers auto, Chinese and English directly',
@@ -140,6 +196,254 @@ async function runChecks() {
         en ? 'Interface language' : '界面语言'
       )
     );
+    const browserPanel = root.querySelector('.zra-browser-settings');
+    const storeButtons = [
+      ...browserPanel.querySelectorAll('.zra-browser-stores button')
+    ];
+    const storeStatus = browserPanel.querySelector(
+      '[data-status="browser-store"]'
+    );
+    check(
+      'Store buttons show browser names without developer steps or refresh',
+      storeButtons
+        .map((b) => b.querySelector('.zra-integration-name').textContent)
+        .join('|') === 'Chrome|Edge' &&
+        !browserPanel.querySelector(
+          '.zra-browser-manual,[data-action="refresh-browser-connection"]'
+        )
+    );
+    await wait(
+      () => storeButtons.every((b) => b.querySelector('img')?.naturalWidth > 0),
+      'browser icons'
+    );
+    check(
+      'Chrome and Edge vector icons are packaged, distinct and decorative',
+      storeButtons.every(
+        (b) => b.querySelector('img').getAttribute('aria-hidden') === 'true'
+      ) &&
+        storeButtons[0].querySelector('img').src.endsWith('/chrome.svg') &&
+        storeButtons[1].querySelector('img').src.endsWith('/edge.svg')
+    );
+    check(
+      'Each browser row has its own localized connection description',
+      browserPanel.querySelectorAll('p:not([hidden])').length === 2 &&
+        storeButtons.every((button, index) => {
+          const browser = index === 0 ? 'Chrome' : 'Edge';
+          return (
+            button.querySelector('.zra-browser-store-note')?.textContent ===
+            (en
+              ? 'Allow Agent to connect to ' + browser + ' to find answers'
+              : '允许Agent连接' + browser + '查找答案')
+          );
+        })
+    );
+    const realAPI = a.api,
+      realLaunch = Zotero.launchURL,
+      realReveal = Zotero.File.reveal;
+    const operations = [];
+    let mode = 'ready',
+      release;
+    try {
+      a.api = async function (path, ...args) {
+        if (path !== '/v1/browser/install?store=true')
+          return realAPI.call(a, path, ...args);
+        operations.push(['prepare', ...args]);
+        if (mode === 'fail') throw Error('Browser connection unavailable');
+        if (mode === 'pending')
+          await new Promise((resolve) => {
+            release = resolve;
+          });
+        return { store_ready: mode !== 'old' };
+      };
+      Zotero.launchURL = async (url) => operations.push(['open', url]);
+      Zotero.File.reveal = async () => {
+        throw Error('Store setup must not open a developer folder');
+      };
+      for (const [index, url] of [
+        'https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil',
+        'https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg'
+      ].entries()) {
+        operations.length = 0;
+        storeButtons[index].click();
+        await wait(
+          () => operations.length === 2 && !storeButtons[index].disabled,
+          'store prepared'
+        );
+        check(
+          'Store opens only after local registration: ' + index,
+          operations[0][0] === 'prepare' &&
+            operations[0][1] === 'POST' &&
+            operations[1][0] === 'open' &&
+            operations[1][1] === url &&
+            storeStatus.hidden &&
+            !storeStatus.textContent
+        );
+        check(
+          'Successful setup adds no persistent status paragraph: ' + index,
+          browserPanel.querySelectorAll('p:not([hidden])').length === 2
+        );
+      }
+      for (const failure of ['fail', 'old']) {
+        mode = failure;
+        operations.length = 0;
+        storeButtons[0].click();
+        await wait(
+          () => operations.length > 0 && !storeButtons[0].disabled,
+          'store failure'
+        );
+        check(
+          'Failed/old runtime never reports a working store connection: ' +
+            failure,
+          operations.length === 1 &&
+            storeStatus.dataset.kind === 'error' &&
+            storeStatus.textContent.startsWith(
+              en ? 'Store setup did not complete:' : '商店安装未完成：'
+            ) &&
+            (!en || !/[\u3400-\u9fff]/.test(storeStatus.textContent))
+        );
+      }
+      mode = 'pending';
+      operations.length = 0;
+      storeButtons[0].click();
+      await wait(() => release, 'pending preparation');
+      check(
+        'Both store buttons disable during a pending registration',
+        storeButtons.every((b) => b.disabled)
+      );
+      storeButtons[1].click();
+      await sleep(80);
+      check(
+        'Repeated clicks do not open a second store during registration',
+        operations.length === 1
+      );
+      release();
+      await wait(() => !storeButtons[0].disabled, 'registration recovered');
+      check(
+        'Retry recovers from earlier setup errors',
+        operations.length === 2 &&
+          storeStatus.hidden &&
+          !storeStatus.textContent
+      );
+    } finally {
+      a.api = realAPI;
+      Zotero.launchURL = realLaunch;
+      Zotero.File.reveal = realReveal;
+    }
+    const browserSwitches = [
+      ...browserPanel.querySelectorAll('input[role=switch]')
+    ];
+    await a.refreshBrowsers();
+    check(
+      'Separate browser switches reflect the saved access policy',
+      browserSwitches.length === 2 &&
+        browserSwitches.every((input) => input.checked && !input.disabled)
+    );
+    const switchBrowser = async (index, value) => {
+      const input = browserSwitches[index];
+      input.checked = value;
+      input.dispatchEvent(new prefs.Event('change', { bubbles: true }));
+      await wait(() => !input.disabled, 'browser switch saved');
+    };
+    await switchBrowser(0, false);
+    let browserState = await a.api('/v1/browser');
+    check(
+      'Disabling Chrome removes Chrome from task routing and keeps Edge enabled',
+      !browserState.enabled.Chrome &&
+        browserState.enabled.Edge &&
+        browserState.sessions.every(
+          (session) => session.browser !== 'Chrome'
+        ) &&
+        browserState.sessions.some((session) => session.browser === 'Edge')
+    );
+    const previousCloudKey = a.settings.tinyfish.has_key;
+    a.settings.tinyfish.has_key = false;
+    await switchBrowser(1, false);
+    await a.refreshBrowsers();
+    check(
+      'Turning off both browsers disables browser search without a cloud key',
+      !a.onlineReady() && browserSwitches.every((input) => !input.checked)
+    );
+    check(
+      'Unavailable web search offers localized configuration',
+      !globe.hasAttribute('aria-pressed') &&
+        !globe.disabled &&
+        globe.title ===
+          (en
+            ? 'Web search unavailable. Click to open Web search settings.'
+            : '暂无可用渠道，点击打开联网检索设置')
+    );
+    root.querySelector('#zra-tab-models').click();
+    await wait(() => root.dataset.settingsTab === 'models', 'models tab');
+    globe.click();
+    await wait(
+      () => root.dataset.settingsTab === 'online',
+      'web search settings'
+    );
+    check(
+      'Globe opens the Web search tab in existing preferences without opting in',
+      !browserPanel.closest('[role=tabpanel]').hidden && !a.webSearchEnabled()
+    );
+    await switchBrowser(1, true);
+    check(
+      'Re-enabling Edge does not re-enable Chrome',
+      a.onlineReady() &&
+        !browserSwitches[0].checked &&
+        browserSwitches[1].checked
+    );
+    const browserAPI = a.api;
+    try {
+      a.api = async function (path, ...args) {
+        if (path === '/v1/browser/preferences')
+          throw Error('Synthetic failure');
+        return browserAPI.call(a, path, ...args);
+      };
+      await switchBrowser(0, true);
+      check(
+        'Failed browser save restores the actual switch state and shows an error',
+        !browserSwitches[0].checked &&
+          !storeStatus.hidden &&
+          storeStatus.textContent.startsWith(
+            en ? 'Browser settings were not saved:' : '浏览器设置未保存：'
+          )
+      );
+    } finally {
+      a.api = browserAPI;
+    }
+    await switchBrowser(0, true);
+    a.settings.tinyfish.has_key = previousCloudKey;
+    browserState = await a.api('/v1/browser');
+    check(
+      'Both browser switches recover',
+      browserState.enabled.Chrome && browserState.enabled.Edge
+    );
+    root.querySelector('[data-settings-tab=online]').click();
+    await wait(
+      () => !browserPanel.closest('[role=tabpanel]').hidden,
+      'online tab'
+    );
+    browserPanel.scrollIntoView({ block: 'start' });
+    await sleep(100);
+    await shot(prefs, browserPanel, 'browser-stores-localized.png');
+    root.querySelector('[data-settings-tab=skills]').click();
+    const skillPanel = root.querySelector('.zra-review-settings');
+    const skillSwitch = skillPanel.querySelector('input[role=switch]');
+    for (const enabled of [false, true]) {
+      skillSwitch.checked = enabled;
+      skillSwitch.dispatchEvent(new prefs.Event('change', { bubbles: true }));
+      await wait(() => !skillSwitch.disabled, 'skill switch saved');
+      check(
+        'Skill row keeps the original persisted toggle: ' + enabled,
+        (await a.api(a.path('/settings'))).review_skill.enabled === enabled
+      );
+    }
+    await wait(
+      () => skillPanel.querySelector('img').naturalWidth > 0,
+      'skill icon'
+    );
+    skillPanel.scrollIntoView({ block: 'start' });
+    await sleep(100);
+    await shot(prefs, skillPanel, 'skill-row-localized.png');
+    const before = JSON.stringify(await a.api(a.path('/settings')));
     const password = root.querySelector('input[type=password]');
     password.value = 'synthetic-unsaved-value';
     const languageChoice = choices.querySelector(
@@ -153,6 +457,10 @@ async function runChecks() {
         v.input.value === draft &&
         Zotero.Prefs.get('extensions.zra.uiLanguage', true) ===
           languageChoice.value
+    );
+    check(
+      'Changing language preserves both browser icons',
+      browserPanel.querySelectorAll('.zra-browser-stores img').length === 2
     );
     check(
       'Language change leaves model/API settings unchanged',

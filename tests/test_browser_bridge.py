@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from concurrent.futures import ThreadPoolExecutor
 import pytest
 from fastapi.testclient import TestClient
-from zotero_research.browser_bridge import BrowserBridge, safe_url
+from zotero_research.browser_bridge import BrowserBridge, safe_url, SESSION_TTL_SECONDS
 from zotero_research.browser_host import read_frame, write_frame, MAX_FRAME
 from zotero_research.browser_reader import BrowserPaperReader
 from zotero_research.api import create_app
@@ -200,10 +200,29 @@ def test_disconnect_and_expired_session_cannot_silently_retarget():
     with pytest.raises(ValueError, match="断开"):
         bound.request("snapshot", lambda: None)
     sid = session(bridge)
-    bridge.sessions[sid]["seen"] -= 16
+    bridge.sessions[sid]["seen"] -= SESSION_TTL_SECONDS + 1
     assert sid not in [s["id"] for s in bridge.public()["sessions"]]
     with pytest.raises(ValueError, match="断开"):
         bridge.bind(sid, 1)
+
+
+def test_backend_initialization_pause_keeps_the_original_browser_session():
+    bridge = BrowserBridge()
+    sid = session(bridge)
+    bound = bridge.bind(sid, 1)
+    # Simulate an initialization pause longer than the former 15-second TTL.
+    bridge.sessions[sid]["seen"] -= 25
+    with ThreadPoolExecutor(1) as pool:
+        future = pool.submit(bound.request, "snapshot", lambda: None)
+        command = wait_command(bridge, sid)
+        bridge.result(sid, {"id": command["id"], "result": {"title": "Same page"}})
+        assert future.result() == {"title": "Same page"}
+    assert [s["id"] for s in bridge.public()["sessions"]] == [sid]
+    bridge.disconnect(sid)
+    replacement = session(bridge)
+    assert replacement != sid
+    with pytest.raises(ValueError, match="断开"):
+        bound.request("snapshot", lambda: None)
 
 
 @pytest.mark.parametrize(
@@ -374,12 +393,49 @@ def test_browser_api_stays_authenticated_and_rejects_arbitrary_web_origins():
             ).status_code
             == 403
         )
-        assert client.get("/v1/browser", headers=headers).json() == {"sessions": []}
+        status = client.get("/v1/browser", headers=headers).json()
+        assert status["sessions"] == []
+        assert status["enabled"] == {"Chrome": True, "Edge": True}
         response = client.post(
             "/v1/browser/hello", headers=headers, json={"browser": "Chrome", "tabs": []}
         )
         assert response.status_code == 200
         assert len(client.get("/v1/browser", headers=headers).json()["sessions"]) == 1
+
+
+def test_store_preparation_api_keeps_legacy_export_and_authentication(monkeypatch):
+    from zotero_research import browser_install
+
+    calls = []
+
+    def prepare(*, export_extension=True):
+        calls.append(export_extension)
+        return {
+            "store_ready": True,
+            "extension_path": "folder" if export_extension else None,
+        }
+
+    monkeypatch.setattr(browser_install, "install", prepare)
+    with TestClient(create_app("synthetic-token")) as client:
+        route = "/v1/browser/install?store=true"
+        assert client.post(route, json={}).status_code == 401
+        headers = {"Authorization": "Bearer synthetic-token"}
+        assert (
+            client.post(
+                route, headers=headers | {"Origin": "https://example.com"}, json={}
+            ).status_code
+            == 403
+        )
+        assert not calls
+        result = client.post(route, headers=headers, json={})
+        assert result.json() == {"store_ready": True, "extension_path": None}
+        assert (
+            client.post("/v1/browser/install", headers=headers, json={}).json()[
+                "extension_path"
+            ]
+            == "folder"
+        )
+        assert calls == [False, True]
 
 
 def test_retry_returns_existing_task_without_rebinding_browser():

@@ -1,4 +1,10 @@
 {
+  "extensionName": {
+    "message": "Zotero Research Agent Browser"
+  },
+  "extensionDescription": {
+    "message": "Connect your browser once for scholarly search and reading with your local Zotero Research Agent."
+  },
   "connectBrowser": {
     "message": "Connect browser"
   }

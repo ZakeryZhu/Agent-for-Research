@@ -124,7 +124,9 @@ def test_mac_registration_uses_stable_identity_and_owned_uninstall(
     for p in (chrome, edge):
         value = json.loads(p.read_text())
         assert value["path"] == str(root / "browser-host")
-        assert value["allowed_origins"] == ["chrome-extension://" + expected + "/"]
+        assert value["allowed_origins"] == browser_install.allowed_origins(
+            json.loads(manifest.read_text())["key"]
+        )
     # An old uninstaller must not remove a registration belonging to a newer bundle.
     edge.write_text(json.dumps(value | {"path": str(tmp_path / "new/browser-host")}))
     browser_install.uninstall(root)

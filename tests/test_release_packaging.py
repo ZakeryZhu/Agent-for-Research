@@ -22,6 +22,21 @@ def module(name):
     return result
 
 
+def test_windows_release_verifier_reads_formatted_integrity_pins():
+    verifier = module("release_runtime_checks")
+    source = (SCRIPTS.parent / "plugin/runtime-installer.js").read_text("utf-8")
+    windows = source.split("    win: {", 1)[1].split("\n    }", 1)[0]
+    for name in ("sha256", "launcherHash", "manifestHash"):
+        value = verifier.string_pin(windows, name)
+        assert len(value) == 64
+        int(value, 16)
+    assert verifier.string_pin("asset: \n  'runtime.zip'", "asset") == "runtime.zip"
+    with pytest.raises(ValueError, match="missing or duplicated"):
+        verifier.string_pin("asset: 'a', asset: 'b'", "asset")
+    with pytest.raises(ValueError, match="missing or duplicated"):
+        verifier.string_pin("", "sha256")
+
+
 def fixture(root):
     files = {
         "versions.json": json.dumps(

@@ -29,6 +29,8 @@ var ZRAChatView = (() => {
     check: 'm5 12 4 4 10-10',
     scope: 'M3 6h7l2 2h9v11H3z',
     latest: 'M12 5v13m-5-5 5 5 5-5',
+    globe:
+      'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M3 12h18 M12 3c-5 5-5 13 0 18 M12 3c5 5 5 13 0 18',
     capture: 'M4 9V4h5m6 0h5v5m0 6v5h-5m-6 0H4v-5 M8 8h8v8H8z'
   };
   const scopes = [
@@ -186,6 +188,9 @@ var ZRAChatView = (() => {
       this.buildComposer();
       this.buildIndex();
       this.buildCitationPopover();
+      this.listen(this.win, 'focus', () => {
+        this.app.refreshBrowsers().catch(() => {});
+      });
       this.listen(this.doc, 'selectionchange', () => this.selectionChanged());
       this.listen(
         this.doc,
@@ -369,7 +374,7 @@ var ZRAChatView = (() => {
       font.title = zraT('聊天字号 / Font size');
       this.font = this.el('select');
       this.font.setAttribute('aria-label', zraT('聊天字号 / Font size'));
-      for (const n of [14, 17, 19, 22, 25]) {
+      for (const n of this.app.chatFontSizes) {
         const opt = this.el(
           'option',
           n + ' px' + (n === 17 ? zraT('（默认）') : '')
@@ -380,18 +385,23 @@ var ZRAChatView = (() => {
       this.font.onchange = () => this.app.setChatFont(Number(this.font.value));
       font.append(this.font);
       this.header.insertBefore(font, this.header.lastChild);
-      this.applyFont(Number(this.app.getPref('chatFontSize', 17)));
+      this.applyAppearance();
       this.history = this.el('div', undefined, 'zra-history-pop');
       this.history.hidden = true;
       this.history.setAttribute('role', 'dialog');
       this.history.setAttribute('aria-label', zraT('历史会话'));
       this.header.append(this.history);
     }
+    applyAppearance() {
+      ZRASettingsUI.apply(this.app, this.box);
+      this.applyFont(this.app.chatFontSize());
+    }
     applyFont(size) {
-      if (![14, 17, 19, 22, 25].includes(size)) size = 17;
+      const family = this.box.style.getPropertyValue('--interface-font');
       this.font.value = String(size);
-      if (this.fontSize === size) return;
+      if (this.fontSize === size && this.fontFamily === family) return;
       this.fontSize = size;
+      this.fontFamily = family;
       for (const group of this.groups.values())
         if (group.parked) this.restoreGroup(group, true);
       for (const row of this.items.values())
@@ -1168,28 +1178,24 @@ var ZRAChatView = (() => {
       );
       this.recoverDraft.hidden = true;
       this.composer.append(this.recoverDraft);
-      this.onlineSearch = this.el('input');
-      this.onlineSearch.type = 'checkbox';
-      this.onlineSearch.checked = !!this.app.getPref(
-        'onlineSearchEnabled',
-        false
+      this.onlineSearch = this.button(
+        zraT('联网检索'),
+        () => this.app.toggleWebSearch(),
+        'zra-icon zra-online-search',
+        'globe'
       );
-      this.onlineSearch.addEventListener('change', () => {
-        this.app.setPref('onlineSearchEnabled', this.onlineSearch.checked);
-        for (const view of this.app.views.values()) view.renderComposer();
-      });
-      this.onlineLabel = this.el('label', undefined, 'zra-online-search');
-      this.onlineLabel.hidden = true;
-      this.onlineLabel.append(
-        this.onlineSearch,
-        this.el('span', zraT('联网检索'))
-      );
-      this.onlineLabel.addEventListener('mouseenter', async () => {
+      this.onlineSearch.hidden = true;
+      this.onlineSearch.addEventListener('mouseenter', async () => {
         await this.app.refreshBrowsers().catch(() => {});
         this.renderComposer();
       });
       const sendQuestion = async () => {
-        await this.app.send(this.input.value, this.onlineSearch.checked);
+        await this.app.send(
+          this.input.value,
+          !this.onlineSearch.hidden &&
+            this.app.onlineReady() &&
+            this.app.webSearchEnabled()
+        );
         this.renderComposer();
       };
       const tools = this.el('div', undefined, 'zra-tools');
@@ -1204,7 +1210,7 @@ var ZRAChatView = (() => {
         'zra-icon zra-capture',
         'capture'
       );
-      researchTools.append(this.capture, this.onlineLabel);
+      researchTools.append(this.capture, this.onlineSearch);
       this.scope.select.onchange = () => {
         this.app.setPref('scope', this.scope.select.value);
         this.app.render();
@@ -1446,9 +1452,6 @@ var ZRAChatView = (() => {
           );
           button.dataset.modelChoice = choice.id;
           button.setAttribute('role', 'radio');
-          const connection = this.app.settings?.connections.find(
-            (c) => c.id === choice.connection
-          );
           const info = this.el('span', undefined, 'zra-model-info');
           info.append(
             this.el('span', this.app.chatModelName(choice)),
@@ -1456,7 +1459,7 @@ var ZRAChatView = (() => {
               'small',
               choice.backend
                 ? zraT('本机客户端')
-                : (connection?.name || choice.connection) +
+                : this.app.chatConnectionName(choice.connection) +
                     (choice.name !== choice.model ? ' · ' + choice.model : '')
             )
           );
@@ -1728,19 +1731,22 @@ var ZRAChatView = (() => {
         (preparing && submission.cancelled);
       const canStop = active || preparing;
       const clientMode = !!this.app.selectedModelChoice()?.backend;
-      this.onlineLabel.hidden = !this.app.settings || clientMode;
-      this.onlineSearch.disabled =
-        clientMode ||
-        !this.app.onlineReady() ||
-        active ||
-        !!this.app.submitting;
-      this.onlineSearch.checked =
-        !clientMode && !!this.app.getPref('onlineSearchEnabled', false);
-      this.onlineLabel.title = clientMode
-        ? ''
-        : this.app.onlineReady()
-          ? zraT('开启后可在问题中指定网站，自动使用已连接网页；再次点击关闭')
-          : zraT('在设置中连接网站或配置公网检索');
+      const globe = this.onlineSearch;
+      globe.hidden = !this.app.settings || clientMode;
+      globe.disabled =
+        clientMode || active || !!this.app.submitting || !this.app.conversation;
+      if (this.app.onlineReady()) {
+        const enabled = this.app.webSearchEnabled();
+        globe.setAttribute('aria-pressed', String(enabled));
+        globe.setAttribute('aria-label', zraT('联网检索'));
+        globe.title = enabled
+          ? zraT('联网检索 · 已开启')
+          : zraT('联网检索 · 已关闭');
+      } else {
+        globe.removeAttribute('aria-pressed');
+        globe.title = zraT('暂无可用渠道，点击打开联网检索设置');
+        globe.setAttribute('aria-label', globe.title);
+      }
       this.renderClientRequest();
       if (this.sending !== canStop) {
         this.sending = canStop;
@@ -1865,15 +1871,20 @@ var ZRAChatView = (() => {
       if (this.clientRequestId !== request.id) {
         this.clientRequestId = request.id;
         const cid = this.app.conversation;
+        const approval = request.detail && !request.questions?.length;
+        const title =
+          approval && request.title !== '客户端请求操作确认'
+            ? zraT('请确认操作：{0}', request.title)
+            : zraT(request.title);
         this.clientRequest.replaceChildren(
           this.el(
             'strong',
-            (request.client ? request.client + ' · ' : '') + zraT(request.title)
+            (request.client ? request.client + ' · ' : '') + title
           )
         );
         if (request.detail) {
           const details = this.el('details');
-          details.open = true;
+          details.open = !approval;
           details.append(
             this.el('summary', zraT('查看操作内容')),
             this.el('pre', request.detail)
@@ -2791,6 +2802,14 @@ var ZRAChatView = (() => {
         }
         if (ref.chunk_id)
           source.append(this.el('code', ref.chunk_id, 'zra-source-chunk'));
+        const excerptLabel = {
+          abstract: '摘要片段',
+          body: '正文片段',
+          snippet: '检索片段',
+          unavailable: '未保存原文片段，可点击标题查看来源。'
+        }[ref.excerpt_kind];
+        if (excerptLabel)
+          source.append(this.el('div', zraT(excerptLabel), 'zra-source-pages'));
         const hasGaps = ref.excerpt_parts?.some((part) => part.gap_before);
         if (hasGaps || ref.excerpt_status === 'unverified_encoding')
           source.append(

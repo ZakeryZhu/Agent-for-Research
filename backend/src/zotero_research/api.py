@@ -50,7 +50,9 @@ def create_app(token, runtime_factory=None, shutdown=None):
     from .browser_bridge import BrowserBridge
     from .client_login import ClientLogins
 
-    browsers = BrowserBridge()
+    from .paths import home
+
+    browsers = BrowserBridge(home() / "browser-preferences.json")
     logins = ClientLogins()
     runtimes = {}
     lock = threading.RLock()
@@ -229,11 +231,15 @@ def create_app(token, runtime_factory=None, shutdown=None):
     def browser_status():
         return browsers.public()
 
+    @app.put("/v1/browser/preferences")
+    def browser_preferences(payload: dict):
+        return browsers.set_enabled(payload)
+
     @app.post("/v1/browser/install")
-    def browser_install():
+    def browser_install(store: bool = False):
         from .browser_install import install
 
-        return install()
+        return install(export_extension=not store)
 
     @app.post("/v1/browser/hello")
     def browser_hello(payload: dict):
@@ -283,6 +289,10 @@ def create_app(token, runtime_factory=None, shutdown=None):
     @app.put("/v1/{ns}/settings/review-skill")
     def save_review_skill(ns: str, payload: dict):
         return runtime(ns).settings.save_review_skill(payload)
+
+    @app.put("/v1/{ns}/settings/rerank")
+    def save_rerank(ns: str, payload: dict):
+        return runtime(ns).settings.save_rerank(payload)
 
     @app.post("/v1/{ns}/settings/test/tinyfish")
     def test_tinyfish(ns: str):

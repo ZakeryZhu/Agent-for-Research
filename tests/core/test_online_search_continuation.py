@@ -171,3 +171,65 @@ def test_catalogue_search_does_not_inherit_fulltext_requirement_from_scope_note(
     assert outcome["status"] == "completed"
     assert [action for action, _ in binding.calls] == ["search"]
     assert len(model.requests) == 2
+
+
+def test_general_search_finishes_after_reading_a_paper_from_another_site(tmp_path):
+    question = "Find one recent machine learning paper and read its full text."
+    article = paper(
+        2,
+        url="https://arxiv.org/abs/2612.00001",
+        sections=[
+            {"title": "Results", "text": "Actual machine learning results. " * 50}
+        ],
+    )
+
+    binding = Binding(
+        [
+            {"kind": "results", "candidates": [paper(1)], "has_next": True},
+            {"kind": "results", "candidates": [article], "has_next": False},
+            {"kind": "article", "candidates": [article]},
+        ]
+    )
+
+    def script(step, messages):
+        if step == 1:
+            return call(
+                "search_online_papers", {"query": "machine learning"}, "search-1"
+            )
+        if step == 2:
+            binding.tab = {"url": "https://arxiv.org/search", "title": "arXiv"}
+            return call(
+                "search_online_papers", {"query": "machine learning arxiv"}, "search-2"
+            )
+        if step == 3:
+            return call(
+                "read_online_paper",
+                {
+                    "source": "〔网2〕",
+                    "section": 1,
+                    "purpose": "Verify the machine learning results in the original paper.",
+                },
+                "read-2",
+            )
+        if step == 4:
+            delivered = [m.content for m in messages if m.type == "tool"][-1]
+            assert "Actual machine learning results" in delivered, delivered
+        assert step == 4, messages[-1].content
+        return final("This paper reports actual machine learning results.〔网2〕")
+
+    model = CapturedModel(script)
+    _, _, tid, agent = prepare(tmp_path, model, question=question)
+    reader = BrowserPaperReader(binding, lambda: None, agent._tokenizer)
+    outcome = agent.run(tid, question, online_reader=reader)
+    assert outcome["status"] == "completed"
+    assert reader.task_reads["〔网2〕"] & {"body", "conclusion", "ending"}
+    assert not reader.pending_fulltext_work(question)
+    # Reading another site's paper cannot satisfy an explicit site requirement.
+    assert (
+        reader.pending_fulltext_work(
+            "Find one paper on publisher.example and read its full text."
+        )[0]["domain"]
+        == "publisher.example"
+    )
+    for request in model.requests:
+        assert_complete_tool_groups(request["messages"])

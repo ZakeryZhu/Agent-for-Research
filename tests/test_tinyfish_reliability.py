@@ -203,6 +203,63 @@ def test_saved_key_survives_failed_test_and_both_services_are_checked(
         )
 
 
+@pytest.mark.parametrize("session_only", [False, True])
+def test_disabled_tinyfish_keeps_key_and_can_test_without_reenabling(
+    tmp_path, monkeypatch, session_only
+):
+    settings = Settings(tmp_path, "disabled-test", Vault("fixture", MemoryVault()))
+    calls = []
+    monkeypatch.setattr(
+        tinyfish, "test_connection", lambda key: calls.append(key) or {"ok": True}
+    )
+    runtime = SimpleNamespace(
+        settings=settings, worker=SimpleNamespace(close=lambda: None)
+    )
+    monkeypatch.setenv("ZRA_HOME", str(tmp_path / "local"))
+    headers = {"Authorization": "Bearer fixture"}
+    with TestClient(create_app("fixture", lambda *args: runtime)) as client:
+        url = "/v1/disabled-test/settings/tinyfish"
+        response = client.put(
+            url,
+            headers=headers,
+            json={"api_key": "synthetic-secret", "session_only": session_only},
+        )
+        assert response.json()["enabled"] is True
+        for invalid in [None, 0, 1, "false"]:
+            assert (
+                client.put(
+                    url, headers=headers, json={"enabled": invalid, "clear": True}
+                ).status_code
+                == 422
+            )
+            assert settings.tinyfish_key() == "synthetic-secret"
+        response = client.put(url, headers=headers, json={"enabled": False})
+        assert response.json() == {
+            "enabled": False,
+            "has_key": True,
+            "key_storage": "session" if session_only else "system",
+        }
+        assert settings.tinyfish_key() is None and not calls
+        assert "synthetic-secret" not in settings.path.read_text("utf-8")
+        # Updating a key is independent of enabling the service.
+        client.put(
+            url,
+            headers=headers,
+            json={"api_key": "replacement-secret", "session_only": session_only},
+        )
+        result = client.post(
+            "/v1/disabled-test/settings/test/tinyfish", headers=headers
+        )
+        assert result.json()["ok"] and calls == ["replacement-secret"]
+        assert settings.tinyfish_key() is None
+        restored = Settings(tmp_path, "disabled-test", settings.vault)
+        assert restored.tinyfish_status()["enabled"] is False
+        assert restored.tinyfish_key() is None
+        response = client.put(url, headers=headers, json={"enabled": True})
+        assert response.json()["has_key"] and response.json()["enabled"]
+        assert settings.tinyfish_key() == "replacement-secret"
+
+
 def test_local_proxy_failure_recovers_direct_and_reuses_successful_route(monkeypatch):
     calls = []
 

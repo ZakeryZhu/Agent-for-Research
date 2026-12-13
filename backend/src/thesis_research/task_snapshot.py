@@ -29,6 +29,7 @@ FIELDS = (
     "agent_reasoning_options",
     "expansion_reasoning_options",
     "agent_cache_options",
+    "rerank_enabled",
 )
 
 

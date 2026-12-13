@@ -245,7 +245,7 @@ async function runChecks() {
       task_id: 'hover-fixture',
       status: 'completed',
       text: 'Citation hover fixture',
-      html: '<p>测试文献论证 <a href="#zra-cite-1">〔1〕</a>。另一篇文献 <a href="#zra-cite-2">〔2〕</a>。</p>',
+      html: '<p>测试文献论证 <a href="#zra-cite-1">〔1〕</a>。另一篇文献 <a href="#zra-cite-2">〔2〕</a>。Historical source <a href="#zra-cite-3">〔3〕</a>.</p>',
       timestamp: '2026-12-09T00:00:00Z'
     });
     a.render();
@@ -259,7 +259,7 @@ async function runChecks() {
     );
     check(
       'Inline citations remain keyboard accessible',
-      links.length === 2 && links[0].localName === 'a'
+      links.length === 3 && links[0].localName === 'a'
     );
     const refs = [
       {
@@ -289,6 +289,16 @@ async function runChecks() {
         pages: [7],
         excerpt: '另一个引用的独立内容。',
         chunk_id: 'doc_fedcba9876543210_chunk_0001'
+      },
+      {
+        citation_number: 3,
+        name: 'Historical online publication',
+        pages: [],
+        excerpt_kind: 'abstract',
+        excerpt:
+          'An original paragraph about rhetoric. '.repeat(28) +
+          '\n\nA second original paragraph.',
+        url: 'https://example.invalid/paper'
       }
     ];
     let delayed = false;
@@ -398,6 +408,34 @@ async function runChecks() {
       );
     }
     await snapshot(v, 'citation-hover.png');
+    for (const width of [340, 570]) {
+      a.resizePanel(win, width, true);
+      await frame();
+      links[2].scrollIntoView({ block: 'center' });
+      await frame();
+      await v.showCitation(row, links[2], true);
+      await frame();
+      check(
+        'Historical citation displays its saved abstract ' + width,
+        v.citationPopover.querySelector('.zra-source-excerpt').textContent ===
+          refs[3].excerpt &&
+          !v.citationPopover.textContent.includes('沿用历史来源') &&
+          v.citationPopover.textContent.includes(
+            en ? 'Abstract excerpt' : '摘要片段'
+          )
+      );
+      check(
+        'Historical excerpt retains a clickable source ' + width,
+        !!v.citationPopover.querySelector('.zra-source-link') &&
+          !v.citationPopover.querySelector('.zra-source-chunk')
+      );
+      check(
+        'Long online excerpt fits the citation popup ' + width,
+        v.citationPopover.scrollWidth <= v.citationPopover.clientWidth + 1 &&
+          meter(v.citationPopover).bottom <= meter(v.box).bottom + 1
+      );
+    }
+    await snapshot(v, 'online-citation-hover.png');
     delayed = true;
     const first = v.showCitation(row, links[0]),
       second = v.showCitation(row, links[1]);
@@ -441,7 +479,7 @@ async function runChecks() {
     check(
       'Black and white circular send button',
       style.borderRadius === '50%' &&
-        style.backgroundColor === 'rgb(17, 17, 17)' &&
+        style.backgroundColor === 'rgb(51, 51, 51)' &&
         style.color === 'rgb(255, 255, 255)' &&
         Math.abs(button.width - button.height) < 1
     );

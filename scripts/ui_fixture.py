@@ -171,6 +171,11 @@ def seed_projection(directory):
 
 class Fixture:
     def __init__(self):
+        from zotero_research.browser_bridge import BrowserBridge
+
+        self.browser_bridge = BrowserBridge()
+        for browser in ("Chrome", "Edge"):
+            self.browser_bridge.register({"browser": browser, "tabs": []})
         self.cv = threading.Condition()
         self.tasks = {}
         self.requests = []
@@ -640,6 +645,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.headers.get("Authorization") != "Bearer ui-test":
             return self.json({}, 401)
         a.requests.append({"method": self.command, "path": path, "body": body})
+        if path == "/v1/browser":
+            return self.json(a.browser_bridge.public())
+        if path == "/v1/browser/preferences" and self.command == "PUT":
+            return self.json(a.browser_bridge.set_enabled(body))
         if path == "/v1/health":
             from zotero_research import VERSION
 
@@ -673,6 +682,11 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.json({"detail": str(exc)}, 422)
             return self.json(a.public_settings()["review_skill"])
+        if parts == ["settings", "rerank"] and self.command == "PUT":
+            try:
+                return self.json(a.settings_store.save_rerank(body))
+            except ValueError as exc:
+                return self.json({"detail": str(exc)}, 422)
         if parts == ["settings", "models"]:
             conn = body.get("connection", {})
             kind = body.get("kind", "chat")
@@ -737,7 +751,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"ok": True, "seconds": 0, "usage": {"fixture": True}})
         if parts == ["settings", "test", "tinyfish"]:
             time.sleep(0.1)
-            if not a.settings_store.tinyfish_key():
+            if not a.settings_store.tinyfish_status()["has_key"]:
                 return self.json({"detail": "请先保存 Key"}, 422)
             return self.json(
                 {

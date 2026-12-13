@@ -71,7 +71,8 @@ async function researchPage(action, payload = {}) {
     host = location.hostname;
   const publicLink = (value) => {
     try {
-      const u = new URL(value);
+      if (typeof value !== 'string' || !value.trim()) return '';
+      const u = new URL(value, url);
       // WoS gateway URLs can embed a session ID and HMAC. Expose the public
       // DOI/destination instead, without forwarding the browser's session URL.
       if (
@@ -164,7 +165,7 @@ async function researchPage(action, payload = {}) {
       .slice(0, 300);
   // Hidden captcha widgets and an ordinary personal sign-in link are not blocks.
   const gate = all(
-    'iframe[src*="captcha"],iframe[src*="recaptcha"],iframe[src*="hcaptcha"],.geetest_panel,.yidun_modal,.verifybox,#tCaptchaDyMainWrap,.frc-captcha,.frc-container,[role="dialog"]'
+    'iframe[src*="captcha"],iframe[src*="recaptcha"],iframe[src*="hcaptcha"],.geetest_panel,.yidun_modal,.verifybox,#tCaptchaDyMainWrap,#tCaptchaDyContent,.tencent-captcha-dy__content,.frc-captcha,.frc-container,[role="dialog"]'
   ).find(
     (e) =>
       onScreen(e) &&
@@ -221,8 +222,19 @@ async function researchPage(action, payload = {}) {
       url
     };
   const cnki = host === 'cnki.net' || host.endsWith('.cnki.net');
+  const pdfReader =
+    cnki && location.pathname === '/reader/flowpdf'
+      ? first('#read_scollbox')
+      : null;
+  const pdfPages = () =>
+    pdfReader
+      ? all('[id^="load-box"]', pdfReader).filter(
+          (e) => /^load-box[1-9]\d*$/.test(e.id) && visible(e)
+        )
+      : [];
   const wos = host === 'webofscience.com' || host.endsWith('.webofscience.com');
   const hust = host === 'lib.hust.edu.cn';
+  const arxiv = host === 'arxiv.org' || host.endsWith('.arxiv.org');
   const searchLabel = /search|find|query|关键词|检\s*索|搜\s*索/i;
   const controlLabel = (e) =>
     [
@@ -237,7 +249,7 @@ async function researchPage(action, payload = {}) {
   const searchButton = (e) =>
     visible(e) &&
     searchLabel.test(controlLabel(e)) &&
-    !/advanced|reset|clear|cancel|subscribe|高级|清空|取消|订阅/i.test(
+    !/advanced|reset|clear|cancel|subscribe|voice|visual|image|camera|microphone|高级|清空|取消|订阅|语音|图片|图像|拍照/i.test(
       controlLabel(e)
     );
   const queryInput = (e) =>
@@ -300,6 +312,20 @@ async function researchPage(action, payload = {}) {
             : null;
       const buttons = searchButtons(form);
       if (input && buttons.length === 1) return { input, button: buttons[0] };
+      // Some search overlays submit on Enter and have no button. Use their
+      // observed GET form, keeping native validation and submit handlers.
+      const actionURL = publicLink(form.getAttribute('action') || url);
+      if (
+        input &&
+        inputs.length === 1 &&
+        !all('button,input[type="submit"],input[type="button"]', form).length &&
+        (form.getAttribute('method') || 'get').toLowerCase() === 'get' &&
+        actionURL &&
+        new URL(actionURL).origin === location.origin &&
+        /search/i.test(new URL(actionURL).pathname) &&
+        typeof form.requestSubmit === 'function'
+      )
+        return { input, form };
     }
     const groups = [];
     for (const input of all('input').filter(
@@ -329,6 +355,13 @@ async function researchPage(action, payload = {}) {
     return groups.length === 1 ? groups[0] : null;
   };
   const generic = !cnki && !wos ? genericSearch() : null;
+  // arXiv separates the paper title from its identifier link. Treat that
+  // observed record structure as a result, without turning author/PDF links
+  // or arbitrary navigation links into separate papers.
+  const resultLink =
+    'h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]' +
+    (hust ? ',dt a.title[href*="/asset/detail/"]' : '') +
+    (arxiv ? ',.list-title > a[href*="/abs/"]' : '');
   const resultRows = () =>
     all(
       'article,[role="article"],li,[role="listitem"]' +
@@ -340,11 +373,7 @@ async function researchPage(action, payload = {}) {
           !row.closest(
             'nav,header,footer,aside,[role="navigation"],[role="banner"],[role="contentinfo"]'
           ) &&
-          all(
-            'h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]' +
-              (hust ? ',dt a.title[href*="/asset/detail/"]' : ''),
-            row
-          ).filter(visible).length === 1
+          all(resultLink, row).filter(visible).length === 1
       )
       .filter(
         (row, index, rows) =>
@@ -458,6 +487,17 @@ async function researchPage(action, payload = {}) {
     }
     return { acted: true, url };
   }
+  if (action === 'materialize_pdf_page') {
+    // CNKI renders each authorized PDF page lazily into its visible text layer.
+    // Scroll the actual page container; never call private reader/download APIs.
+    const page = Number.isInteger(payload.page)
+      ? pdfPages().find((e) => e.id === 'load-box' + payload.page)
+      : null;
+    if (!page) return { error: '未找到此阅读器页码', url };
+    current();
+    page.scrollIntoView({ block: 'start', behavior: 'instant' });
+    return { acted: true, url };
+  }
   if (action === 'follow_link') {
     const link = all('a[href]').find(
       (a) =>
@@ -569,7 +609,9 @@ async function researchPage(action, payload = {}) {
       if (generic) return { ready: true, url };
       // Many publishers expose Search as an accessible disclosure before its
       // form appears. Expand only its declared search panel, never arbitrary UI.
-      const toggle = all('button[aria-controls][aria-expanded]').find(
+      const toggle = all(
+        'button[aria-controls][aria-expanded],a[aria-controls][aria-expanded]'
+      ).find(
         (e) =>
           visible(e) &&
           /^(?:search|搜索|检索)$/i.test(
@@ -591,11 +633,13 @@ async function researchPage(action, payload = {}) {
       const entry = all('a[href]').find(
         (a) =>
           visible(a) &&
-          new URL(a.href).origin === location.origin &&
+          publicLink(a.getAttribute('href')) &&
+          new URL(publicLink(a.getAttribute('href'))).origin ===
+            location.origin &&
           /^(?:advanced )?search$|^(?:高级)?检索$|^搜索$/i.test(text(a))
       );
       return entry
-        ? { navigate: publicLink(entry.href), url }
+        ? { navigate: publicLink(entry.getAttribute('href')), url }
         : {
             error:
               '当前网站没有可识别的站内检索表单；尚未执行检索，不能据此声称没有可读文献。',
@@ -640,8 +684,8 @@ async function researchPage(action, payload = {}) {
       count: rows.length
     };
   }
-  async function submit(input, button, waitForReady = false) {
-    if (!input || !button)
+  async function submit(input, button, waitForReady = false, form = null) {
+    if (!input || (!button && !form))
       return {
         error: '当前网页没有可用的检索框。请先打开该网站的文献检索页面。',
         url
@@ -655,6 +699,11 @@ async function researchPage(action, payload = {}) {
     setter.call(input, payload.query);
     input.dispatchEvent(new Event('input', { bubbles: true }));
     input.dispatchEvent(new Event('change', { bubbles: true }));
+    if (!button && form) {
+      current();
+      form.requestSubmit();
+      return { acted: true, url };
+    }
     // CNKI does not need WoS's asynchronous button validation. Timers inside
     // hidden tabs can be throttled to a minute, so do not add one for CNKI.
     if (waitForReady) await new Promise((resolve) => setTimeout(resolve, 150));
@@ -715,7 +764,8 @@ async function researchPage(action, payload = {}) {
       const params = new URL(url).searchParams;
       const firstPage =
         Number(params.get('startPage') || 0) === 0 &&
-        Number(params.get('page') || 1) <= 1;
+        Number(params.get('page') || 1) <= 1 &&
+        (!arxiv || Number(params.get('start') || 0) === 0);
       if (
         firstPage &&
         currentQuery &&
@@ -723,7 +773,7 @@ async function researchPage(action, payload = {}) {
         resultRows().length
       )
         return { reuse_results: true, url };
-      return submit(generic.input, generic.button, true);
+      return submit(generic.input, generic.button, true, generic.form);
     }
     return {
       error:
@@ -753,16 +803,16 @@ async function researchPage(action, payload = {}) {
   if (!cnki && !wos && generic && currentQuery) {
     for (const row of resultRows()) {
       if (!visible(row)) continue;
-      const a = all(
-        'h2 a[href],h3 a[href],h4 a[href],[role="heading"] a[href]' +
-          (hust ? ',dt a.title[href*="/asset/detail/"]' : ''),
-        row
-      ).find(visible);
-      if (!a || !publicLink(a.href) || text(a).length < 8) continue;
+      const a = all(resultLink, row).find(visible);
+      const resultTitle = arxiv ? text(row.querySelector('p.title')) : text(a);
+      if (!a || !publicLink(a.href) || resultTitle.length < 8) continue;
       const authorRow = hust
         ? all('dd', row).find((e) => visible(e) && /^作者[：:]/.test(text(e)))
         : null;
-      const authors = all('[rel="author"],[itemprop="author"],.author a', row)
+      const authors = all(
+        '[rel="author"],[itemprop="author"],.author a,.authors a',
+        row
+      )
         .filter(visible)
         .map(text)
         .filter(Boolean);
@@ -776,7 +826,7 @@ async function researchPage(action, payload = {}) {
         .filter((t) => /access|开放|授权/i.test(t))
         .join(' ');
       candidates.push({
-        title: text(a),
+        title: resultTitle,
         url: publicLink(a.href),
         authors,
         doi: row.getAttribute('data-doi') || '',
@@ -784,7 +834,8 @@ async function researchPage(action, payload = {}) {
           text(
             row.querySelector(
               'time,.publication-year,[itemprop="datePublished"]' +
-                (hust ? ',dd.from' : '')
+                (hust ? ',dd.from' : '') +
+                (arxiv ? ',p.is-size-7' : '')
             )
           )
         ),
@@ -935,6 +986,58 @@ async function researchPage(action, payload = {}) {
       has_next = false;
     }
   }
+  let pagedReader = null;
+  if (pdfReader) {
+    const h = first('h1 .study-name'),
+      pages = pdfPages();
+    if (h && pages.length) {
+      let remaining = 500000;
+      const sections = [];
+      for (const page of pages) {
+        const layer = all('.textLayer', page).find(visible);
+        if (!layer) continue;
+        // innerText adds a line break between every absolutely positioned span.
+        // Preserve the reader's real line breaks and the text of its spans.
+        const value = Array.from(layer.childNodes)
+          .map((n) => (n.nodeName === 'BR' ? '\n' : n.textContent || ''))
+          .join('')
+          .replace(/[ \t]+/g, ' ')
+          .replace(/ *\n */g, '\n')
+          .trim();
+        if (!value || remaining <= 0) continue;
+        sections.push({
+          title: 'PDF file page ' + page.id.slice(8),
+          text: value.slice(0, remaining)
+        });
+        remaining -= value.length;
+      }
+      const record = new URL(url);
+      pagedReader = {
+        id: [
+          host,
+          record.searchParams.get('filename'),
+          record.searchParams.get('tablename'),
+          text(h)
+        ].join('|'),
+        pages: pages.map((e) => Number(e.id.slice(8))),
+        loaded: sections.map((s) => Number(s.title.slice(14))),
+        text_truncated: remaining < 0
+      };
+      candidates = [
+        {
+          title: text(h),
+          url,
+          authors: [],
+          abstract: '',
+          venue: text(first('h1 .pdfhref')),
+          sections,
+          body_truncated: sections.length !== pages.length || remaining < 0
+        }
+      ];
+      kind = 'article';
+      has_next = false;
+    }
+  }
   const xml = cnki ? first('#XMLContent') : null;
   if (xml) {
     const h = all('h1', xml).find(visible);
@@ -1000,9 +1103,73 @@ async function researchPage(action, payload = {}) {
       kind = 'article';
     }
   }
+  // Public reference and documentation pages may have no scholarly metadata.
+  // Accept a single identified article body, never the whole page or a search
+  // listing. Keep the same visible-text and access checks as scholarly pages.
+  let webBody = null;
+  if (!candidates.length && !currentQuery) {
+    const headings = all('h1').filter(visible);
+    const normalizedTitle = (s) =>
+      s.toLocaleLowerCase().replace(/[^\p{L}\p{N}]/gu, '');
+    const declaredTitle = meta('og:type') === 'article' ? meta('og:title') : '';
+    // Blogs may use H2 for the article title and H1 for every chapter. Match
+    // declared article identity to a visible heading before accepting them.
+    const titleHeading =
+      (declaredTitle &&
+        all('h1,h2')
+          .filter(visible)
+          .find(
+            (h) => normalizedTitle(text(h)) === normalizedTitle(declaredTitle)
+          )) ||
+      (headings.length === 1 ? headings[0] : null);
+    if (titleHeading && text(titleHeading)) {
+      const roots = all(
+        'article,article .article-content,main .vp-doc,[itemprop="articleBody"],[role="doc-body"],.article-body,.article__body,.article-body-content,.c-article-body' +
+          (/(^|\.)wikipedia\.org$/.test(host) ? ',.mw-parser-output' : '') +
+          (/(^|\.)geeksforgeeks\.org$/.test(host) &&
+          meta('og:type') === 'article'
+            ? ',.text:has(.html-chunk)'
+            : '')
+      ).filter(visible);
+      const bodies = roots
+        .filter((e) => {
+          const ownTitles = all('h1', e).filter(visible);
+          const article = e.closest('article') || e;
+          if (
+            !article.contains(titleHeading) &&
+            ownTitles.length &&
+            !ownTitles.includes(titleHeading)
+          )
+            return false;
+          return (
+            all('p', e)
+              .filter(visible)
+              .filter(
+                (p) =>
+                  !p.closest(
+                    'nav,aside,header,footer,.abstract,[role="doc-abstract"],.infobox,.navbox'
+                  )
+              )
+              .reduce((n, p) => n + text(p).length, 0) >= 400
+          );
+        })
+        .filter(
+          (e, _, list) =>
+            !list.some((other) => other !== e && e.contains(other))
+        );
+      if (bodies.length === 1) {
+        webBody = bodies[0];
+        candidates = [
+          { title: text(titleHeading), url, authors: [], abstract: '' }
+        ];
+        kind = 'article';
+      }
+    }
+  }
   if (kind === 'article' && candidates.length === 1) {
     let body =
       xml ||
+      webBody ||
       first(
         '[itemprop="articleBody"],[role="doc-body"],.article-body,.article__body,.article-body-content,.c-article-body'
       );
@@ -1052,13 +1219,17 @@ async function researchPage(action, payload = {}) {
       };
       // Structural paragraphs only; never scrape a result list, abstract panel,
       // bibliography, sidebar or hidden trial text as the paper's body.
-      for (const e of all('h1,h2,h3,h4,p,table', body).filter(visible)) {
+      for (const e of all(
+        'h1,h2,h3,h4,p,table' + (webBody ? ',li' : ''),
+        body
+      ).filter(visible)) {
         if (
           e.closest(
-            '.references-box,.source-info,.para,.abstract,.hlFld-Abstract,[role="doc-abstract"],section[aria-label="Abstract"],section[aria-label="Similar content being viewed by others"],section[aria-label="Explore related subjects"],#Abs1-section,[data-test="inline-recommendations"],nav,aside'
+            '.references-box,.source-info,.para,.abstract,.hlFld-Abstract,[role="doc-abstract"],section[aria-label="Abstract"],section[aria-label="Similar content being viewed by others"],section[aria-label="Explore related subjects"],#Abs1-section,[data-test="inline-recommendations"],.infobox,.navbox,nav,aside,header,footer'
           )
         )
           continue;
+        if (webBody && e.parentElement?.closest('li')) continue;
         if (e.closest('table') && e.tagName !== 'TABLE') continue;
         const value = text(e);
         if (/^H/.test(e.tagName)) {
@@ -1122,7 +1293,10 @@ async function researchPage(action, payload = {}) {
       )
     );
   const denied =
-    kind !== 'results' && ((restriction && needsSubscription) || accessPanel);
+    kind !== 'results' &&
+    ((restriction && needsSubscription) ||
+      accessPanel ||
+      (cnki && /机构账户没有订购此产品/.test(challengeText)));
   if (denied || preview) {
     for (const row of candidates) {
       delete row.sections;
@@ -1141,6 +1315,23 @@ async function researchPage(action, payload = {}) {
     };
   }
   const loading = !!first('[aria-busy="true"],.loading-mask,mat-progress-bar');
+  // CNKI's completed failure response is neither a loading shell nor proof of
+  // zero matches. Report the actual visible notice so the caller can adjust
+  // an over-specific query instead of repeatedly submitting it unchanged.
+  const searchFailure = cnki && first('#briefBox .no-content');
+  if (
+    !loading &&
+    !candidates.length &&
+    searchFailure &&
+    /^抱歉，暂无数据，请稍后重试[。.]?$/.test(text(searchFailure))
+  )
+    return {
+      url,
+      kind: 'navigation',
+      candidates: [],
+      error:
+        '知网提示“暂无数据，请稍后重试”。未取得检索结果，不能据此断言没有文献。可简化检索词，例如先只搜题名，不要立即重复提交相同组合。'
+    };
   // An empty shell is not a zero-hit search. Require an explicit visible notice.
   const libraryEmpty =
     hust && !!libraryQuery && /^共\s*0\s*条/.test(text(first('#search-count')));
@@ -1175,6 +1366,7 @@ async function researchPage(action, payload = {}) {
     has_next,
     links: links(),
     reader_menu: !!readerMenu,
+    paged_reader: pagedReader,
     loading,
     no_results: noResults,
     message: noResults

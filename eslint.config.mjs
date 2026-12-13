@@ -53,6 +53,7 @@ export default [
           'ZRAChatPresentation',
           'ZRARuntime',
           'ZRAClientSettings',
+          'ZRASettingsUI',
           'ZRAShots'
         ])
       }
@@ -93,6 +94,7 @@ export default [
     'plugin/chat-presentation.js': 'ZRAChatPresentation',
     'plugin/runtime-installer.js': 'ZRARuntime',
     'plugin/client-settings.js': 'ZRAClientSettings',
+    'plugin/settings-ui.js': 'ZRASettingsUI',
     'plugin/screenshot.js': 'ZRAShots',
     'ui/runtime.js': 'ZRAI18n'
   }).map(([file, name]) => ({

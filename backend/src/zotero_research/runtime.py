@@ -44,6 +44,7 @@ def research_config(directory, roles):
         rerank_model=rerank["model"],
         rerank_api_base=rerank["base_url"],
         rerank_api_key=rerank["key"],
+        rerank_enabled=rerank.get("enabled", True),
         expansion_provider=expansion["provider"],
         expansion_model=expansion["model"],
         expansion_api_base=expansion["base_url"],
@@ -463,7 +464,8 @@ class PluginWorkspace(ChatWorkspace):
             online_search_key = self.runtime.settings.tinyfish_key()
             if not online_search_key and not online_routes.sessions:
                 raise HTTPException(
-                    422, "请先授权连接 Chrome / Edge 浏览器，或在设置中配置公网检索。"
+                    422,
+                    "请先授权连接 Chrome / Edge 浏览器，或在设置中启用 TinyFish 并保存 Key。",
                 )
         scope = (
             self.runtime.registry.snapshot(request.scope, allow_online_only=True)

@@ -36,7 +36,11 @@ function worker(browser, storage, permissions, tabs) {
       session: { remove: async () => {} }
     },
     action: { setBadgeText() {} },
-    permissions: { contains: async () => permissions.all, onRemoved: event() },
+    permissions: {
+      contains: async () => permissions.all,
+      onRemoved: event(),
+      onAdded: event()
+    },
     alarms: {
       create: async (name) => alarms.add(name),
       clear: async (name) => alarms.delete(name),
@@ -46,6 +50,7 @@ function worker(browser, storage, permissions, tabs) {
       id: 'self',
       onMessage: event(),
       onStartup: event(),
+      onInstalled: event(),
       connectNative() {
         const p = {
           onMessage: event(),
@@ -151,12 +156,13 @@ function worker(browser, storage, permissions, tabs) {
     assert.equal(w.ports.length, 0);
     assert.ok((await w.request({ type: 'connect' })).error);
     assert.equal(
-      saved.browserEnabled,
-      undefined,
-      'per-page grants cannot silently upgrade'
+      saved.browserPaused,
+      false,
+      'withheld access must not be confused with a manual pause'
     );
     permissions.all = true;
-    await w.request({ type: 'connect' });
+    await w.chrome.permissions.onAdded.fire({ origins: ['https://*/*'] });
+    await flush();
     const first = w.ports[0];
     assert.equal(saved.browserEnabled, true);
     assert.equal(first.sent[0].browser, browser);
@@ -229,14 +235,55 @@ function worker(browser, storage, permissions, tabs) {
     w = worker(browser, saved, permissions, tabs);
     await w.ready;
     assert.equal(w.ports.length, 0, 'manual disconnect persists');
+    await w.chrome.runtime.onInstalled.fire({ reason: 'update' });
+    await w.chrome.permissions.onAdded.fire({ permissions: ['downloads'] });
+    await flush();
+    assert.equal(
+      w.ports.length,
+      0,
+      'updates and permission events respect pause'
+    );
     await w.request({ type: 'connect' });
     permissions.all = false;
     await w.chrome.permissions.onRemoved.fire({ origins: ['https://*/*'] });
     await flush();
     assert.equal(saved.browserEnabled, false);
     assert.equal((await w.request({ type: 'status' })).enabled, false);
+    permissions.all = true;
+    await w.chrome.permissions.onAdded.fire({ origins: ['https://*/*'] });
+    await flush();
+    assert.equal((await w.request({ type: 'status' })).enabled, true);
+    // A store installation with its permissions granted needs no popup action.
+    const fresh = worker(browser, {}, permissions, tabs);
+    await fresh.ready;
+    assert.equal(fresh.ports.length, 1, 'fresh install connects automatically');
+    await fresh.chrome.runtime.onInstalled.fire({ reason: 'install' });
+    await fresh.chrome.runtime.onStartup.fire();
+    await flush();
+    assert.equal(
+      fresh.ports.length,
+      1,
+      'startup events do not create duplicate ports'
+    );
+    assert.equal(
+      fresh.scripts.length,
+      0,
+      'connecting does not read any page body'
+    );
+    const previouslyPaused = worker(
+      browser,
+      { browserEnabled: false },
+      permissions,
+      tabs
+    );
+    await previouslyPaused.ready;
+    assert.equal(
+      previouslyPaused.ports.length,
+      0,
+      'legacy disconnect is preserved'
+    );
     console.log(
-      `PASS ${browser}: once-only consent, all pages, empty/new tabs, host recovery, restart, stale port, revoke/disconnect, no background reading`
+      `PASS ${browser}: install-time consent, automatic connection, host recovery, restart, revoke/restore, persistent pause, no unsolicited reading`
     );
   }
 })().catch((e) => {

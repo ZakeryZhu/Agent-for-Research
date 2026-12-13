@@ -218,6 +218,107 @@ def test_claude_question_and_native_web_permission():
     }
 
 
+def antigravity_call(tool="library_status", **arguments):
+    target = {
+        "Arguments": arguments,
+        "ServerName": "agent_for_research",
+        "ToolName": tool,
+    }
+    return {
+        "toolCallId": "tool-1",
+        "name": "call_mcp_tool",
+        "title": "MCP Tool " + tool,
+        "kind": "execute",
+        "status": "pending",
+        "sessionUpdate": "tool_call",
+        "args": target,
+        "rawInput": target.copy(),
+    }
+
+
+ACP_ONCE = {"optionId": "allow", "kind": "allow_once", "name": "Allow"}
+ACP_DENY = {"optionId": "deny", "kind": "reject_once", "name": "Deny"}
+ACP_ALWAYS = {"optionId": "always", "kind": "allow_always", "name": "Always"}
+
+
+@pytest.mark.parametrize(
+    "call",
+    [
+        antigravity_call(),
+        antigravity_call("library_list", limit=10),
+        antigravity_call("library_search", query="ocean"),
+        antigravity_call("document_read", document_id="paper"),
+        antigravity_call("chunk_read", chunk_id="passage"),
+        antigravity_call("citation_get", document_id="paper"),
+    ],
+)
+def test_antigravity_repeated_scoped_reads_need_no_composer_approval(call):
+    for request, previous in [
+        (call, {}),
+        ({"toolCallId": "tool-1"}, {"tool-1": call}),
+        (call, {"tool-1": call}),
+    ]:
+        response = acp_permission(
+            {"toolCall": request, "options": [ACP_ALWAYS, ACP_DENY, ACP_ONCE]},
+            lambda _: pytest.fail("Unexpected approval for a read-only tool"),
+            previous,
+        )
+        assert response["result"]["outcome"] == {
+            "outcome": "selected",
+            "optionId": "allow",
+        }
+
+
+@pytest.mark.parametrize(
+    "change",
+    [
+        {"title": "MCP Tool document_read"},
+        {"name": "run_command"},
+        {"name": "write_file", "title": "agent_for_research: library_status"},
+        {"args": None},
+        {"rawInput": {"ServerName": "other", "ToolName": "library_status"}},
+    ],
+)
+def test_antigravity_does_not_auto_approve_conflicting_or_non_mcp_calls(change):
+    response = acp_permission(
+        {"toolCall": antigravity_call() | change, "options": [ACP_ONCE, ACP_DENY]},
+        lambda _: {"option": "cancel"},
+        {},
+    )
+    assert response["result"]["outcome"] == {"outcome": "cancelled"}
+
+
+def test_antigravity_requires_specific_server_valid_tool_and_once_option():
+    call = antigravity_call()
+    other = call["args"] | {"ServerName": "other"}
+    third_party = call | {"args": other, "rawInput": other}
+    seen = []
+
+    def deny(request):
+        seen.append(request)
+        return {"option": "deny"}
+
+    for current, previous, grants in [
+        (third_party, {}, [ACP_ONCE]),
+        ({"title": call["title"]}, {}, [ACP_ONCE]),
+        ({"toolCallId": "other-id"}, {"tool-1": call}, [ACP_ONCE]),
+        (call, {"tool-1": third_party}, [ACP_ONCE]),
+        (antigravity_call("library_delete"), {}, [ACP_ONCE]),
+        (antigravity_call("document_read", namespace="other"), {}, [ACP_ONCE]),
+        (call, {}, [ACP_ALWAYS]),
+        (call, {}, [ACP_ONCE, ACP_ALWAYS | {"optionId": "allow"}]),
+    ]:
+        response = acp_permission(
+            {"toolCall": current, "options": [*grants, ACP_DENY]}, deny, previous
+        )
+        assert response["result"]["outcome"] == {
+            "outcome": "selected",
+            "optionId": "deny",
+        }
+    assert seen[0]["title"] == "other / library_status"
+    assert [o["label"] for o in seen[0]["options"]] == ["允许本次", "拒绝", "取消"]
+
+
 def test_acp_permission_preserves_native_choices_and_elicitation():
     seen = []
 

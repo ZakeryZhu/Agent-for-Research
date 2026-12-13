@@ -34,8 +34,10 @@ var ZRA = {
   syncRows: null,
   streamUpdates: new Map(),
   timelines: new Map(),
-  settingsModelViews: new Set(),
   browserSessions: [],
+  browserEnabled: null,
+  browserSettingsViews: new Map(),
+  browserStateRevision: 0,
   contextUsage: new Map(),
   tokenUsage: new Map(),
   adoptTokenUsage(cid, value) {
@@ -96,13 +98,83 @@ var ZRA = {
   },
   onlineReady() {
     return !!(
-      this.browserSessions.length > 0 || this.settings?.tinyfish?.has_key
+      this.browserSessions.length > 0 ||
+      (this.settings?.tinyfish?.has_key &&
+        this.settings.tinyfish.enabled !== false)
     );
   },
-  async refreshBrowsers() {
-    const data = await this.api('/v1/browser');
-    this.browserSessions = data.sessions || [];
-    return data;
+  webSearchPref(cid = this.conversation) {
+    return 'webSearch.' + this.namespace + '.' + cid;
+  },
+  webSearchEnabled() {
+    return (
+      !!this.conversation && this.getPref(this.webSearchPref(), false) === true
+    );
+  },
+  toggleWebSearch() {
+    if (!this.onlineReady()) return this.openSettings('online');
+    if (
+      !this.conversation ||
+      this.selectedModelChoice()?.backend ||
+      this.active ||
+      this.submitting
+    )
+      return;
+    if (this.webSearchEnabled())
+      Zotero.Prefs.clear(this.pref + this.webSearchPref(), true);
+    else this.setPref(this.webSearchPref(), true);
+    for (const view of this.views.values()) view.renderComposer();
+  },
+  adoptBrowsers(data) {
+    if (this.destroyed) return;
+    const wasReady = this.onlineReady();
+    this.browserSessions = Array.isArray(data.sessions) ? data.sessions : [];
+    this.browserEnabled =
+      typeof data.enabled?.Chrome === 'boolean' &&
+      typeof data.enabled?.Edge === 'boolean'
+        ? data.enabled
+        : null;
+    if (wasReady !== this.onlineReady())
+      for (const view of this.visibleViews()) view.renderComposer();
+    this.updateBrowserSettings();
+  },
+  updateBrowserSettings() {
+    for (const [panel, paint] of this.browserSettingsViews) {
+      if (!panel.isConnected || panel.ownerDocument.defaultView?.closed)
+        this.browserSettingsViews.delete(panel);
+      else paint();
+    }
+  },
+  refreshBrowsers() {
+    if (this.destroyed || !this.base)
+      return Promise.resolve({ sessions: this.browserSessions });
+    if (this.browserRefresh) return this.browserRefresh;
+    const win = Zotero.getMainWindow(),
+      controller = new win.AbortController(),
+      timer = win.setTimeout(() => controller.abort(), 5000);
+    this.browserAbort = controller;
+    const revision = this.browserStateRevision;
+    this.browserRefresh = (async () => {
+      try {
+        const data = await this.api(
+          '/v1/browser',
+          'GET',
+          undefined,
+          controller.signal
+        );
+        if (revision === this.browserStateRevision) this.adoptBrowsers(data);
+        return data;
+      } catch (e) {
+        if (revision === this.browserStateRevision)
+          this.adoptBrowsers({ sessions: [] });
+        throw e;
+      } finally {
+        win.clearTimeout(timer);
+        this.browserRefresh = null;
+        this.browserAbort = null;
+      }
+    })();
+    return this.browserRefresh;
   },
   addProgress(tid, text) {
     if (!text || !tid) return;
@@ -124,8 +196,13 @@ var ZRA = {
   capture(win) {
     return ZRAShots.start(this, win);
   },
+  chatFontSizes: [12, 13, 14, 15, 16, 17, 18, 19, 20, 22, 24, 25, 28, 32],
+  chatFontSize() {
+    const size = Number(this.getPref('chatFontSize', 17));
+    return this.chatFontSizes.includes(size) ? size : 17;
+  },
   setChatFont(size) {
-    if (![14, 17, 19, 22, 25].includes(size)) return;
+    if (!this.chatFontSizes.includes(size)) return;
     this.setPref('chatFontSize', size);
     for (const v of this.views.values()) v.applyFont(size);
   },
@@ -412,6 +489,7 @@ var ZRA = {
       view?.render();
       view?.resizeInput();
       view?.positionFeed();
+      this.refreshBrowsers().catch(() => {});
       this.updateIndexStatus().catch((e) => this.error(e));
     }
   },
@@ -423,14 +501,25 @@ var ZRA = {
       a.pane.parentNode.classList.remove('zra-panel-open');
     } else win.close();
   },
-  async openSettings() {
-    Zotero.Utilities.Internal.openPreferences(this.pane);
+  async openSettings(tab) {
+    // A new preferences window renders its tabs after openPreferences returns.
+    this.requestedSettingsTab = tab;
+    const win = Zotero.Utilities.Internal.openPreferences(this.pane);
+    const button = tab && win?.document?.getElementById('zra-tab-' + tab);
+    if (button) {
+      this.requestedSettingsTab = null;
+      button.click();
+    }
   },
   runtimeStatus(message) {
     if (this.destroyed || this.runtimeNotice === message) return;
     this.notice = this.runtimeNotice = message;
-    if (this.runtimeFeedback?.isConnected)
+    if (this.runtimeFeedback?.isConnected) {
       this.runtimeFeedback.textContent = message;
+      this.runtimeFeedback.parentElement.dataset.connected = String(
+        message === zraT('本地组件已连接')
+      );
+    }
     this.refreshStatus();
   },
   async readBackend() {
@@ -534,8 +623,10 @@ var ZRA = {
       this.uiError = '';
     } catch (e) {
       this.runtimeNotice = '';
-      if (this.runtimeFeedback?.isConnected)
+      if (this.runtimeFeedback?.isConnected) {
         this.runtimeFeedback.textContent = zraT(e.message);
+        this.runtimeFeedback.parentElement.dataset.connected = 'false';
+      }
       throw e;
     }
     if (this.destroyed) return false;
@@ -567,10 +658,10 @@ var ZRA = {
     this.fullSyncPending = true;
     this.scheduleSync();
     if (!this.statusTimer)
-      this.statusTimer = Zotero.getMainWindow().setInterval(
-        () => this.updateIndexStatus().catch(() => {}),
-        5000
-      );
+      this.statusTimer = Zotero.getMainWindow().setInterval(() => {
+        this.refreshBrowsers().catch(() => {});
+        this.updateIndexStatus().catch(() => {});
+      }, 5000);
     await this.updateIndexStatus();
     this.render();
     return true;
@@ -593,10 +684,18 @@ var ZRA = {
       if (this.lifecycleLost) {
         this.fullSyncPending = true;
         this.scheduleSync();
+        if (this.runtimeFeedback?.isConnected) {
+          this.runtimeFeedback.textContent = zraT('本地组件已连接');
+          this.runtimeFeedback.parentElement.dataset.connected = 'true';
+        }
       }
       this.lifecycleLost = false;
     } catch (e) {
       this.lifecycleLost = true;
+      if (this.runtimeFeedback?.isConnected) {
+        this.runtimeFeedback.textContent = zraT('本地组件连接失败。');
+        this.runtimeFeedback.parentElement.dataset.connected = 'false';
+      }
       throw e;
     } finally {
       win.clearTimeout(timer);
@@ -746,6 +845,7 @@ var ZRA = {
     await this.api(this.path('/conversations/' + cid), 'DELETE');
     this.conversations = this.conversations.filter((c) => c.id !== cid);
     this.drafts.delete(cid);
+    Zotero.Prefs.clear(this.pref + this.webSearchPref(cid), true);
     this.failedDrafts?.delete(cid);
     if (this.conversation === cid) {
       // Do not save the removed conversation's draft into the next chat.
@@ -966,6 +1066,10 @@ var ZRA = {
     this.model = value;
     this.render();
   },
+  chatConnectionName(id) {
+    const connection = this.settings?.connections?.find((c) => c.id === id);
+    return (connection && this.modelProviders.providerLabel(connection)) || id;
+  },
   chatModelTitle(choice) {
     if (!choice) return zraT('未配置聊天模型');
     if (choice.backend) {
@@ -979,13 +1083,10 @@ var ZRA = {
         .filter(Boolean)
         .join(' · ');
     }
-    const connection = this.settings?.connections.find(
-      (c) => c.id === choice.connection
-    );
     return (
       this.chatModelName(choice) +
       ' · ' +
-      (connection?.name || choice.connection) +
+      this.chatConnectionName(choice.connection) +
       ' · ' +
       choice.model
     );
@@ -1455,24 +1556,6 @@ var ZRA = {
       }
     };
   },
-  refreshSettingsModels() {
-    for (const node of this.settingsModelViews) {
-      if (!node.isConnected || node.ownerDocument.defaultView?.closed) {
-        this.settingsModelViews.delete(node);
-        continue;
-      }
-      const choice = this.selectedModelChoice(),
-        connection = this.settings?.connections.find(
-          (c) => c.id === choice?.connection
-        );
-      node.textContent = this.conversation
-        ? zraT('当前聊天使用：') +
-          this.chatModelName(choice) +
-          (connection ? ' · ' + connection.name : '')
-        : zraT('尚未打开聊天');
-      node.title = this.conversation ? this.chatModelTitle(choice) : '';
-    }
-  },
   copyText(text) {
     Components.classes['@mozilla.org/widget/clipboardhelper;1']
       .getService(Components.interfaces.nsIClipboardHelper)
@@ -1523,7 +1606,6 @@ var ZRA = {
   },
   render() {
     for (const view of this.visibleViews()) view.render();
-    this.refreshSettingsModels();
   },
   refreshStatus() {
     for (const view of this.visibleViews()) view.updateStatus();
@@ -2233,51 +2315,102 @@ var ZRA = {
     this.hasIndex = true;
     this.refreshStatus();
   },
-  async renderModelSettings(win, root, feedback, action) {
-    const doc = win.document;
-    let data = await this.api(this.path('/settings')),
-      busy = false;
+  modelProviders: (() => {
+    const compatible = (name, base_url, api_protocol = 'chat_completions') => ({
+      name,
+      base_url,
+      api_protocol,
+      provider: 'openai_compatible'
+    });
     const presets = {
-      siliconflow: {
-        name: 'SiliconFlow',
-        provider: 'siliconflow',
-        base_url: 'https://api.siliconflow.cn/v1'
-      },
+      openai: compatible('OpenAI', 'https://api.openai.com/v1', 'responses'),
       deepseek: {
         name: 'DeepSeek',
         provider: 'deepseek',
         base_url: 'https://api.deepseek.com'
       },
-      openai: {
-        name: 'OpenAI',
-        provider: 'openai_compatible',
-        base_url: 'https://api.openai.com/v1',
-        api_protocol: 'responses'
+      siliconflow: {
+        name: 'SiliconFlow',
+        provider: 'siliconflow',
+        base_url: 'https://api.siliconflow.cn/v1'
       },
-      zhipu: {
-        name: zraT('智谱'),
-        provider: 'openai_compatible',
-        base_url: 'https://open.bigmodel.cn/api/paas/v4'
-      },
+      anthropic: compatible(
+        'Anthropic (Claude)',
+        'https://api.anthropic.com/v1'
+      ),
+      gemini: compatible(
+        'Google Gemini',
+        'https://generativelanguage.googleapis.com/v1beta/openai'
+      ),
+      xai: compatible('xAI (Grok)', 'https://api.x.ai/v1'),
+      qwen: compatible(
+        '阿里云百炼（通义）',
+        'https://dashscope.aliyuncs.com/compatible-mode/v1'
+      ),
+      moonshot: compatible('Moonshot (Kimi)', 'https://api.moonshot.cn/v1'),
+      zhipu: compatible('智谱（GLM）', 'https://open.bigmodel.cn/api/paas/v4'),
+      volcengine: compatible(
+        '火山方舟（豆包）',
+        'https://ark.cn-beijing.volces.com/api/v3'
+      ),
+      minimax: compatible('MiniMax', 'https://api.minimax.io/v1'),
+      openrouter: compatible('OpenRouter', 'https://openrouter.ai/api/v1'),
+      mistral: compatible('Mistral AI', 'https://api.mistral.ai/v1'),
+      groq: compatible('Groq', 'https://api.groq.com/openai/v1'),
+      together: compatible('Together AI', 'https://api.together.xyz/v1'),
+      fireworks: compatible(
+        'Fireworks AI',
+        'https://api.fireworks.ai/inference/v1'
+      ),
+      nvidia: compatible('NVIDIA NIM', 'https://integrate.api.nvidia.com/v1'),
+      deepinfra: compatible('DeepInfra', 'https://api.deepinfra.com/v1/openai'),
       custom: {
-        name: zraT('自定义服务'),
+        name: '自定义服务',
         provider: 'openai_compatible',
         base_url: ''
       }
     };
     const normalizeURL = (url) => (url || '').replace(/\/+$/, '');
-    const presetFor = (c) =>
-      !c.provider
-        ? ''
-        : c.provider === 'siliconflow'
-          ? 'siliconflow'
-          : c.provider === 'deepseek'
-            ? 'deepseek'
-            : normalizeURL(c.base_url) === presets.openai.base_url
-              ? 'openai'
-              : normalizeURL(c.base_url) === presets.zhipu.base_url
-                ? 'zhipu'
-                : 'custom';
+    const presetFor = (c) => {
+      if (!c.provider) return '';
+      if (c.provider === 'siliconflow' || c.provider === 'deepseek')
+        return c.provider;
+      return (
+        Object.keys(presets).find(
+          (id) => presets[id].base_url === normalizeURL(c.base_url)
+        ) || 'custom'
+      );
+    };
+    const providerLabel = (connection, id = presetFor(connection)) => {
+      const alias = connection.name?.trim();
+      const preset = presets[id];
+      if (!preset) return alias;
+      // Older versions saved the localized preset name in the alias field.
+      // Match only this endpoint's exact defaults, never arbitrary user text.
+      const matches = (key) =>
+        globalThis.ZRAI18n?.isLabel?.(key, alias) ?? alias === key;
+      if (
+        !alias ||
+        matches(presets.custom.name) ||
+        matches(preset.name) ||
+        (id === 'zhipu' && (matches('智谱') || alias === 'Zhipu (GLM)'))
+      )
+        return zraT(preset.name);
+      return alias;
+    };
+    return { presets, normalizeURL, presetFor, providerLabel };
+  })(),
+  async renderModelSettings(win, root, feedback, action) {
+    const doc = win.document;
+    let data = await this.api(this.path('/settings')),
+      busy = false;
+    const { normalizeURL, presetFor, providerLabel } = this.modelProviders;
+    const presets = Object.fromEntries(
+      Object.entries(this.modelProviders.presets).map(([id, p]) => [
+        id,
+        { ...p, name: zraT(p.name) }
+      ])
+    );
     const optionSelect = (key, values, value) => {
       const input = this.el(doc, 'select');
       input.dataset.field = key;
@@ -2302,6 +2435,10 @@ var ZRA = {
       connectionSelects = new Set(),
       pickers = new Set(),
       models = new Map();
+    const connectionName = (id) => {
+      const entry = connections.get(id);
+      return entry ? providerLabel(entry.get()) || zraT('未命名服务') : id;
+    };
     const roleValues = Object.fromEntries(
       Object.entries(data.roles).map(([k, v]) => [k, { ...v }])
     );
@@ -2312,50 +2449,41 @@ var ZRA = {
           c.connection === data.roles.main.connection &&
           c.model === data.roles.main.model
       )?.id;
-    const section = (title, cls) => {
-      const node = this.el(
-        doc,
-        'details',
-        undefined,
-        'zra-settings-section ' + cls
-      );
-      node.append(this.el(doc, 'summary', title));
-      root.append(node);
-      return node;
-    };
-    const modelServices = section(zraT('模型服务'), 'zra-model-services');
-    modelServices.open = true;
+    const modelServices = this.el(
+      doc,
+      'section',
+      undefined,
+      'zra-model-services'
+    );
+    root.append(modelServices);
     const services = this.el(
       doc,
-      'details',
+      'section',
       undefined,
       'zra-settings-section zra-service-settings'
     );
-    services.append(this.el(doc, 'summary', zraT('API连接')));
-    services.open = true;
+    const serviceHeader = this.el(doc, 'div', undefined, 'zra-section-header');
+    const serviceTitle = this.el(doc, 'h2');
+    const paintServiceTitle = () => {
+      serviceTitle.textContent = zraT(
+        'API 连接（{0}）',
+        data.connections.length
+      );
+    };
+    paintServiceTitle();
+    serviceHeader.append(serviceTitle);
     modelServices.append(services);
     let attachPicker;
-    services.append(
-      this.el(
-        doc,
-        'p',
-        zraT(
-          '选平台 → 填 API Key → 搜索并勾选模型 → 保存。已收录模型的容量自动配置。'
-        ),
-        'zra-note'
-      )
-    );
-    const serviceList = this.el(doc, 'div');
-    services.append(serviceList);
+    const serviceList = this.el(doc, 'div', undefined, 'zra-card-list');
+    services.append(serviceHeader, serviceList);
     const refreshConnections = () => {
       for (const select of connectionSelects) {
         const selected = select.value;
         select.replaceChildren(
-          ...[...connections].map(([id, e]) =>
-            Object.assign(
-              this.el(doc, 'option', e.get().name || zraT('未命名服务')),
-              { value: id }
-            )
+          ...[...connections.keys()].map((id) =>
+            Object.assign(this.el(doc, 'option', connectionName(id)), {
+              value: id
+            })
           )
         );
         select.value = connections.has(selected)
@@ -2366,6 +2494,8 @@ var ZRA = {
       }
       for (const editor of models.values()) editor.paint();
       for (const view of roleViews.values()) view.paint();
+      for (const connection of connections.values()) connection.paint();
+      paintServiceTitle();
     };
     const invalidateConnections = (id) => {
       for (const picker of pickers)
@@ -2377,22 +2507,46 @@ var ZRA = {
       let saved = { ...c },
         provider = c.provider,
         revision = 0;
-      const card = this.el(doc, 'article', undefined, 'zra-service-card');
+      const card = this.el(doc, 'details', undefined, 'zra-service-card');
       card.dataset.connectionId = c.id;
+      card.open = !c.provider;
+      const header = this.el(doc, 'summary', undefined, 'zra-card-summary');
+      const brand = this.el(doc, 'img', undefined, 'zra-card-icon');
+      brand.alt = '';
+      const heading = this.el(doc, 'span', undefined, 'zra-card-heading');
+      const title = this.el(doc, 'strong');
+      const badge = this.el(doc, 'span', zraT('已保存'), 'zra-settings-badge');
+      const count = this.el(doc, 'span', undefined, 'zra-card-caption');
+      const labels = this.el(doc, 'span', undefined, 'zra-card-labels');
+      heading.append(title, badge);
+      labels.append(heading, count);
+      header.append(brand, labels);
+      const body = this.el(doc, 'div', undefined, 'zra-card-body');
+      card.append(header, body);
       const row = this.el(doc, 'div', undefined, 'zra-service-row'),
         preset = this.el(doc, 'select');
       preset.dataset.field = 'preset';
-      preset.setAttribute('aria-label', zraT('模型服务平台'));
       preset.append(
-        Object.assign(this.el(doc, 'option', zraT('选择平台')), { value: '' })
+        Object.assign(this.el(doc, 'option', zraT('选择模型服务商')), {
+          value: ''
+        })
       );
       for (const [id, p] of Object.entries(presets))
         preset.append(
           Object.assign(this.el(doc, 'option', p.name), { value: id })
         );
       preset.value = presetFor(c);
-      const platform = this.el(doc, 'label', zraT('平台'));
-      platform.append(preset);
+      const caption = zraT('模型服务商');
+      const platform = this.el(doc, 'div', undefined, 'zra-provider-field');
+      const menu = ZRASettingsUI.providerMenu(
+        this,
+        doc,
+        preset,
+        presets,
+        caption,
+        rootURI
+      );
+      platform.append(this.el(doc, 'span', caption), menu.wrapper);
       row.append(platform);
       const keyLabel = this.el(doc, 'label'),
         keyCaption = this.el(doc, 'span'),
@@ -2403,13 +2557,56 @@ var ZRA = {
       key.setAttribute('aria-label', 'API Key');
       keyLabel.append(keyCaption, key);
       row.append(keyLabel);
-      card.append(row);
+      body.append(row);
+      const chips = this.el(doc, 'div', undefined, 'zra-model-chips');
+      body.append(chips);
       const detail = this.el(doc, 'details', undefined, 'zra-service-extra');
-      detail.append(this.el(doc, 'summary', zraT('高级')));
-      card.append(detail);
+      detail.append(this.el(doc, 'summary', zraT('高级设置（Base URL）')));
+      const footer = this.el(doc, 'div', undefined, 'zra-service-footer');
+      const remove = action(zraT('移除此配置'), async () => {
+        if (
+          [...models.values()].some((m) => m.get().connection === c.id) ||
+          ['rerank', 'embedding'].some(
+            (role) =>
+              roleValues[role]?.connection === c.id && roleValues[role].model
+          )
+        ) {
+          state.textContent = zraT(
+            '模型仍在使用此连接。请先移除这些模型或为它们更换服务商。'
+          );
+          return;
+        }
+        if (data.connections.some((connection) => connection.id === c.id)) {
+          if (
+            !this.confirmProcessing(
+              zraT('移除此配置'),
+              zraT('移除此服务商连接？')
+            )
+          )
+            return;
+          await locked(async () => {
+            await persist(state, undefined, c.id);
+            removeConnection();
+          }, state);
+        } else removeConnection();
+      });
+      remove.classList.add('zra-text-action');
+      remove.dataset.action = 'remove-connection';
+      const removeConnection = () => {
+        for (const picker of pickers) {
+          if (!picker.fixed || picker.connection.value !== c.id) continue;
+          picker.invalidate('');
+          pickers.delete(picker);
+        }
+        connections.delete(c.id);
+        card.remove();
+        refreshConnections();
+      };
+      footer.append(detail, remove);
+      body.append(footer);
       const name = this.el(doc, 'input'),
         base = this.el(doc, 'input');
-      name.value = c.name;
+      name.value = providerLabel(c) || '';
       base.value = c.base_url;
       name.dataset.field = 'name';
       base.dataset.field = 'base_url';
@@ -2465,7 +2662,7 @@ var ZRA = {
       detail.append(note);
       const state = this.el(doc, 'p', '', 'zra-key-state');
       state.setAttribute('role', 'status');
-      card.append(state);
+      row.after(state);
       serviceList.append(card);
       const storedUsable = () =>
         saved.has_key &&
@@ -2485,17 +2682,61 @@ var ZRA = {
             ? zraT('服务地址已变更，请填写对应的新 Key。')
             : '';
       };
+      const paint = () => {
+        const id = preset.value;
+        const branded = !!id && id !== 'custom';
+        brand.src =
+          rootURI +
+          (branded ? 'icons/providers/' + id + '.png' : 'icons/agent-64.png');
+        title.textContent =
+          providerLabel({ name: name.value }, id) || zraT('添加服务商');
+        badge.hidden = !storedUsable();
+        const chat = data.chat_models
+          .filter((model) => model.connection === c.id)
+          .map((model) => ({ name: model.name || model.model, id: model.id }));
+        const assigned = ['rerank', 'embedding']
+          .map((role) => data.roles[role])
+          .filter((role) => role?.connection === c.id && role.model)
+          .map((role) => ({ name: this.modelName(role.model) }));
+        const installed = [...chat, ...assigned];
+        const names = installed.map((model) => model.name).join(', ');
+        count.textContent =
+          (installed.length === 1
+            ? zraT('已添加 1 个模型')
+            : zraT('已添加 {0} 个模型', installed.length)) +
+          (names ? ' · ' + names : '');
+        count.title = count.textContent;
+        chips.replaceChildren(
+          ...installed.map((model) => {
+            const chip = this.el(doc, 'span', model.name, 'zra-model-chip');
+            if (model.id) {
+              const close = action('×', () => removeChatModel(model.id, state));
+              close.title = zraT('移除此聊天模型') + ' · ' + model.name;
+              close.setAttribute('aria-label', close.title);
+              chip.append(close);
+            }
+            return chip;
+          })
+        );
+      };
       const changed = () => {
         revision++;
         paintKey();
+        badge.hidden = !storedUsable();
         invalidateConnections(c.id);
       };
       const entry = {
-        card,
-        row,
+        body,
+        chips,
+        paint,
         get: () => ({
           id: c.id,
-          name: name.value.trim() || presets[preset.value]?.name || '',
+          name:
+            saved.name &&
+            preset.value === presetFor(saved) &&
+            name.value === providerLabel(saved)
+              ? saved.name
+              : name.value.trim() || presets[preset.value]?.name || '',
           provider,
           base_url: base.value.trim(),
           api_protocol: protocol.value || null,
@@ -2508,11 +2749,12 @@ var ZRA = {
         update: (next) => {
           saved = { ...next };
           provider = next.provider;
-          name.value = next.name;
+          name.value = providerLabel(next) || '';
           base.value = next.base_url;
           protocol.value = next.api_protocol || '';
           outputParameter.value = next.output_token_parameter || '';
           preset.value = presetFor(next);
+          menu.paint();
           key.value = '';
           clear.checked = false;
           session.checked = false;
@@ -2556,6 +2798,7 @@ var ZRA = {
           if (input === name) refreshConnections();
         });
       paintKey();
+      paint();
     };
     const blankConnection = () => ({
       id: 'connection-' + Services.uuid.generateUUID().toString().slice(1, -1),
@@ -2565,106 +2808,61 @@ var ZRA = {
     });
     data.connections.forEach(renderConnection);
     if (!data.connections.length) renderConnection(blankConnection());
-    const addConnection = action(zraT('添加平台'), async () => {
+    const addConnection = action(zraT('添加服务商'), async () => {
       renderConnection(blankConnection());
       refreshConnections();
       attachPicker?.([...connections.keys()].at(-1));
-      serviceList.lastElementChild.querySelector('[data-field=preset]').focus();
+      serviceList.lastElementChild
+        .querySelector('.zra-provider-trigger')
+        .focus();
     });
     addConnection.dataset.action = 'add-connection';
-    services.append(addConnection);
+    addConnection.prepend(this.el(doc, 'span', '+'));
+    addConnection.firstChild.setAttribute('aria-hidden', 'true');
+    addConnection.classList.add('zra-text-action');
+    serviceHeader.append(addConnection);
     const modelSection = this.el(doc, 'div', undefined, 'zra-model-catalog');
     services.append(modelSection);
-    modelSection.append(
-      this.el(
-        doc,
-        'p',
-        zraT(
-          '默认模型用于新聊天；聊天中切换模型后，下一轮使用所选模型及其对应连接。'
-        ),
-        'zra-note'
-      )
-    );
-    const modelsList = this.el(doc, 'div', undefined, 'zra-selected-models'),
-      emptyModels = this.el(
-        doc,
-        'p',
-        zraT('先添加平台，再从服务商选择聊天模型。'),
-        'zra-note'
-      );
-    emptyModels.dataset.emptyChatModels = '';
-    modelSection.append(modelsList, emptyModels);
-    const current = this.el(doc, 'p', '', 'zra-current-chat-model');
-    current.dataset.currentChatModel = '';
-    current.setAttribute('role', 'status');
-    current.setAttribute('aria-live', 'polite');
-    const connectionName = (id) => connections.get(id)?.get().name || id;
-    const updateDefaults = () => {
-      emptyModels.hidden = !!models.size;
-      for (const [id, e] of models) {
-        e.radio.checked = id === defaultId;
-        e.defaultLabel.textContent =
-          id === defaultId ? zraT('默认') : zraT('设为默认');
-      }
+    const manager = this.el(doc, 'details', undefined, 'zra-model-manager');
+    manager.append(this.el(doc, 'summary', zraT('管理模型')));
+    const modelsList = this.el(doc, 'div', undefined, 'zra-selected-models');
+    manager.append(modelsList);
+    modelSection.append(manager);
+    const removeDraft = (id) => {
+      const entry = models.get(id);
+      if (!entry) return;
+      models.delete(id);
+      connectionSelects.delete(entry.connectionField);
+      entry.field.remove();
     };
+    const removeChatModel = (id, target) =>
+      locked(async () => {
+        if (models.size === 1)
+          throw Error(zraT('至少保留一个聊天模型，请先添加其他模型。'));
+        await persist(target, id);
+        removeDraft(id);
+      }, target);
     const renderChatModel = (source) => {
       const c = { ...source },
         field = this.el(doc, 'article', undefined, 'zra-selected-model');
       field.dataset.chatModelId = c.id;
-      const row = this.el(doc, 'div', undefined, 'zra-selected-model-row'),
-        radio = this.el(doc, 'input');
-      radio.type = 'radio';
-      radio.name = 'zra-default-chat-model';
-      radio.dataset.action = 'default-chat-model';
-      radio.setAttribute('aria-label', zraT('将此模型设为默认'));
-      const defaultLabel = this.el(doc, 'span'),
-        defaultWrap = this.el(doc, 'label', undefined, 'zra-default-choice');
-      defaultWrap.append(radio, defaultLabel);
+      const row = this.el(doc, 'div', undefined, 'zra-selected-model-row');
       const summary = this.el(doc, 'div', undefined, 'zra-selected-model-text'),
         title = this.el(doc, 'strong'),
         subtitle = this.el(doc, 'span');
       summary.append(title, subtitle);
-      const remove = action(zraT('移除'), async () => {
-        if (models.size === 1) {
-          feedback.textContent = zraT(
-            '至少保留一个聊天模型，请先添加其他模型。'
-          );
-          return;
-        }
-        models.delete(c.id);
-        field.remove();
-        if (defaultId === c.id) defaultId = models.keys().next().value;
-        updateDefaults();
-        feedback.textContent = zraT('模型列表已调整，保存后生效。');
-      });
+      const modelFeedback = this.el(doc, 'p', '', 'zra-settings-result');
+      modelFeedback.dataset.status = 'chat-model';
+      modelFeedback.setAttribute('role', 'status');
+      const remove = action(zraT('移除'), () =>
+        removeChatModel(c.id, modelFeedback)
+      );
       remove.dataset.action = 'remove-chat-model';
       remove.setAttribute('aria-label', zraT('移除此聊天模型'));
-      const testFeedback = this.el(doc, 'p', '', 'zra-settings-result');
-      testFeedback.dataset.status = 'chat-model';
-      testFeedback.setAttribute('role', 'status');
-      const test = action(zraT('测试并保存'), async () =>
-        locked(async () => {
-          await persist(testFeedback);
-          report(zraT('正在测试所选聊天模型…'), 'pending', testFeedback);
-          const result = await this.api(
-            this.path('/settings/test-model/' + encodeURIComponent(c.id)),
-            'POST'
-          );
-          report(
-            result.ok
-              ? zraT('设置已保存，所选模型连接成功')
-              : zraT('设置已保存，测试未通过：') + zraT(result.error),
-            result.ok ? 'success' : 'error',
-            testFeedback
-          );
-        }, testFeedback)
-      );
-      test.dataset.action = 'test-chat-model';
-      test.setAttribute('aria-label', zraT('测试并保存') + ' ' + c.name);
       const modelActions = this.el(doc, 'div', undefined, 'zra-model-actions');
-      modelActions.append(test, remove);
-      row.append(defaultWrap, summary, modelActions);
-      field.append(row, testFeedback);
+      modelActions.append(remove);
+      row.append(summary, modelActions);
+      field.append(row, modelFeedback);
       const detail = this.el(doc, 'details', undefined, 'zra-model-edit');
       detail.append(this.el(doc, 'summary', zraT('模型高级设置')));
       const grid = this.el(doc, 'div', undefined, 'zra-chat-model-grid'),
@@ -2676,9 +2874,11 @@ var ZRA = {
       select.dataset.field = 'connection';
       model.value = c.model;
       model.dataset.field = 'model';
-      for (const [id, e] of connections)
+      for (const id of connections.keys())
         select.append(
-          Object.assign(this.el(doc, 'option', e.get().name), { value: id })
+          Object.assign(this.el(doc, 'option', connectionName(id)), {
+            value: id
+          })
         );
       select.value = c.connection;
       connectionSelects.add(select);
@@ -2891,8 +3091,7 @@ var ZRA = {
       };
       const entry = {
         field,
-        radio,
-        defaultLabel,
+        connectionField: select,
         missingCapacity,
         paintCapacity: paint,
         paint: () => {
@@ -2942,12 +3141,6 @@ var ZRA = {
         }
       };
       models.set(c.id, entry);
-      radio.addEventListener('change', () => {
-        if (radio.checked) {
-          defaultId = c.id;
-          updateDefaults();
-        }
-      });
       for (const input of [name, select, model, protocol])
         input.addEventListener('input', entry.paint);
       for (const input of [contextWindow, maxOutput])
@@ -2957,50 +3150,72 @@ var ZRA = {
           paint();
         });
       paint();
-      if (!defaultId) defaultId = c.id;
-      updateDefaults();
+      const saveModel = action(zraT('保存更改'), () =>
+        locked(() => persist(modelFeedback), modelFeedback)
+      );
+      saveModel.dataset.action = 'save-chat-model';
+      detail.append(saveModel);
     };
     data.chat_models.forEach(renderChatModel);
-    const addChatModels = (connection, choices) => {
-      for (const chosen of choices) {
-        const existing = [...models.values()].find((e) => {
-          const m = e.get();
-          return m.connection === connection && m.model === chosen.id;
+    const addAndTestChatModels = (connection, choices, target) =>
+      locked(async () => {
+        const added = [];
+        const selected = choices.map((choice) => {
+          for (const [id, entry] of models) {
+            const current = entry.get();
+            if (
+              current.connection === connection &&
+              current.model === choice.id
+            )
+              return { id, name: current.name };
+          }
+          const id =
+            'model-' + Services.uuid.generateUUID().toString().slice(1, -1);
+          const name = choice.name || choice.id;
+          renderChatModel({
+            id,
+            name,
+            connection,
+            model: choice.id,
+            context_window: choice.context_window,
+            max_output_tokens: choice.max_output_tokens,
+            capabilities_source: choice.capabilities_source,
+            capacity_defaults: choice.capacity_defaults
+          });
+          added.push(id);
+          return { id, name };
         });
-        if (existing) {
-          const old = existing.get();
-          if (
-            chosen.context_window ||
-            chosen.max_output_tokens ||
-            chosen.capacity_defaults
-          )
-            existing.update({
-              ...old,
-              capacity_defaults:
-                chosen.capacity_defaults || old.capacity_defaults,
-              context_window: old.context_window || chosen.context_window,
-              max_output_tokens:
-                old.max_output_tokens || chosen.max_output_tokens,
-              capabilities_source:
-                old.context_window && old.max_output_tokens
-                  ? old.capabilities_source
-                  : 'provider'
-            });
-          continue;
+        try {
+          await persist(target);
+        } catch (e) {
+          for (const id of added) removeDraft(id);
+          throw e;
         }
-        renderChatModel({
-          id: 'model-' + Services.uuid.generateUUID().toString().slice(1, -1),
-          name: chosen.name || chosen.id,
-          connection,
-          model: chosen.id,
-          context_window: chosen.context_window,
-          max_output_tokens: chosen.max_output_tokens,
-          capabilities_source: chosen.capabilities_source,
-          capacity_defaults: chosen.capacity_defaults
-        });
-      }
-      feedback.textContent = zraT('模型已加入聊天列表，保存后可在聊天中切换。');
-    };
+        const errors = [];
+        for (const [index, { id, name }] of selected.entries()) {
+          report(
+            zraT('正在测试模型 {0}/{1}：{2}', index + 1, selected.length, name),
+            'pending',
+            target
+          );
+          try {
+            const result = await this.api(
+              this.path('/settings/test-model/' + encodeURIComponent(id)),
+              'POST'
+            );
+            if (!result.ok) errors.push(name + ' · ' + zraT(result.error));
+          } catch (e) {
+            errors.push(name + ' · ' + zraT(e.message));
+          }
+        }
+        report(
+          errors.length
+            ? zraT('模型已添加，以下连接测试未通过：') + errors.join('；')
+            : zraT('已添加并通过测试：{0} 个模型', selected.length),
+          errors.length ? 'error' : 'success',
+          target
+        );
+      }, target);
     const makePicker = (
       parent,
       role,
@@ -3022,9 +3237,11 @@ var ZRA = {
         connection = this.el(doc, 'select');
       connection.dataset.field = 'connection';
       connection.setAttribute('aria-label', zraT('选择模型服务'));
-      for (const [id, e] of connections)
+      for (const id of connections.keys())
         connection.append(
-          Object.assign(this.el(doc, 'option', e.get().name), { value: id })
+          Object.assign(this.el(doc, 'option', connectionName(id)), {
+            value: id
+          })
         );
       connectionSelects.add(connection);
       connection.value =
@@ -3100,9 +3317,7 @@ var ZRA = {
                   zraT(' 个模型')
                 : zraT('共 ') + available.length + zraT(' 个模型')
               : zraT('没有取得此用途的模型')) +
-            (query && !visible
-              ? zraT('；没有匹配项，可换个名称或在下方手动填写准确 ID。')
-              : '') +
+            (query && !visible ? zraT('；没有匹配项。') : '') +
             (discoveryNotice ? ' · ' + discoveryNotice : '');
       };
       const loadModels = async () => {
@@ -3160,12 +3375,9 @@ var ZRA = {
             input.value = model.id;
             const existing = selected();
             input.checked =
-              role === 'chat'
-                ? [...models.values()].some((e) => {
-                    const m = e.get();
-                    return m.connection === cid && m.model === model.id;
-                  })
-                : existing?.connection === cid && existing?.model === model.id;
+              role !== 'chat' &&
+              existing?.connection === cid &&
+              existing?.model === model.id;
             const text = this.el(doc, 'span'),
               name = this.el(doc, 'strong', model.name || model.id),
               id = this.el(doc, 'small', model.id);
@@ -3192,7 +3404,7 @@ var ZRA = {
             status.textContent =
               zraT('获取失败：') +
               zraT(e.message) +
-              zraT(' 可重试，或使用下方手动填写。');
+              zraT(' 可重试，或在“管理模型”中手动添加。');
         } finally {
           if (serial === sequence) {
             loading = false;
@@ -3204,7 +3416,7 @@ var ZRA = {
       const fetch = action(zraT('获取模型'), loadModels);
       fetch.dataset.action = 'fetch-models';
       const apply = action(
-        role === 'chat' ? zraT('添加所选模型') : zraT('使用此模型'),
+        role === 'chat' ? zraT('添加并测试所选模型') : zraT('使用此模型'),
         async () => {
           const selectedIDs = new Set(
             [...list.querySelectorAll('input')]
@@ -3213,7 +3425,7 @@ var ZRA = {
           );
           const choices = available.filter((m) => selectedIDs.has(m.id));
           if (!choices.length) return;
-          onChoose(connection.value, choices);
+          await onChoose(connection.value, choices, status);
           box.hidden = !fixedConnection;
           clearSearchTimer();
           sequence++;
@@ -3228,12 +3440,19 @@ var ZRA = {
       const close = action(zraT('取消'), async () => closePicker());
       close.dataset.action = 'close-model-picker';
       close.hidden = !!fixedConnection;
-      toolbar.append(connection, fetch);
-      controls.append(apply, close);
-      box.append(toolbar, status, search, list, controls);
-      status.textContent = zraT(
-        '输入模型名称即可检索，或点击“获取模型”查看全部。'
-      );
+      if (fixedConnection) {
+        const query = this.el(doc, 'div', undefined, 'zra-model-query');
+        const fieldLabel = this.el(doc, 'label', zraT('模型列表'));
+        search.id = 'zra-model-search-' + fixedConnection;
+        fieldLabel.htmlFor = search.id;
+        apply.classList.add('zra-primary');
+        query.append(search, fetch, apply);
+        box.append(connection, fieldLabel, query, list, status);
+      } else {
+        toolbar.append(connection, fetch);
+        controls.append(apply, close);
+        box.append(toolbar, search, list, controls, status);
+      }
       const searchChanged = () => {
         clearSearchTimer();
         paintList();
@@ -3247,9 +3466,7 @@ var ZRA = {
         )
           return;
         if (!search.value.trim()) {
-          status.textContent = zraT(
-            '输入模型名称即可检索，或点击“获取模型”查看全部。'
-          );
+          status.textContent = '';
           return;
         }
         status.textContent = zraT('准备检索当前平台的模型…');
@@ -3259,7 +3476,7 @@ var ZRA = {
         }, 450);
       };
       connection.addEventListener('change', () => {
-        invalidate(zraT('输入模型名称即可检索，或点击“获取模型”查看全部。'));
+        invalidate('');
         searchChanged();
       });
       search.addEventListener('input', (event) => {
@@ -3304,23 +3521,13 @@ var ZRA = {
           }
           for (const input of list.querySelectorAll('input'))
             input.checked =
-              role === 'chat'
-                ? [...models.values()].some((e) => {
-                    const m = e.get();
-                    return (
-                      m.connection === connection.value &&
-                      m.model === input.value
-                    );
-                  })
-                : existing?.connection === connection.value &&
-                  existing?.model === input.value;
+              role !== 'chat' &&
+              existing?.connection === connection.value &&
+              existing?.model === input.value;
           apply.disabled = ![...list.querySelectorAll('input')].some(
             (i) => i.checked
           );
-          if (!loaded)
-            status.textContent = zraT(
-              '输入模型名称即可检索，或点击“获取模型”查看全部。'
-            );
+          if (!loaded) status.textContent = '';
           else paintList();
           search.focus();
         },
@@ -3332,7 +3539,7 @@ var ZRA = {
     const makeManual = (parent, role, onChoose, currentValue) => {
       const details = this.el(doc, 'details', undefined, 'zra-manual-model');
       details.dataset.manualModel = role;
-      details.append(this.el(doc, 'summary', zraT('无法获取列表？手动填写')));
+      details.append(this.el(doc, 'summary', zraT('手动添加模型')));
       const grid = this.el(doc, 'div', undefined, 'zra-chat-model-grid'),
         connection = this.el(doc, 'select'),
         model = this.el(doc, 'input'),
@@ -3340,9 +3547,11 @@ var ZRA = {
       connection.dataset.field = 'connection';
       model.dataset.field = 'model';
       name.dataset.field = 'name';
-      for (const [id, e] of connections)
+      for (const id of connections.keys())
         connection.append(
-          Object.assign(this.el(doc, 'option', e.get().name), { value: id })
+          Object.assign(this.el(doc, 'option', connectionName(id)), {
+            value: id
+          })
         );
       connectionSelects.add(connection);
       connection.value =
@@ -3359,19 +3568,23 @@ var ZRA = {
         grid.append(label);
       }
       const add = action(
-        role === 'chat' ? zraT('添加模型') : zraT('使用此模型'),
+        role === 'chat' ? zraT('添加并测试模型') : zraT('使用此模型'),
         async () => {
           if (!model.value.trim()) {
             model.focus();
             feedback.textContent = zraT('请填写模型 ID。');
             return;
           }
-          onChoose(connection.value, [
-            {
-              id: model.value.trim(),
-              name: name.value.trim() || model.value.trim()
-            }
-          ]);
+          await onChoose(
+            connection.value,
+            [
+              {
+                id: model.value.trim(),
+                name: name.value.trim() || model.value.trim()
+              }
+            ],
+            feedback
+          );
           model.value = '';
           name.value = '';
           details.open = false;
@@ -3385,57 +3598,96 @@ var ZRA = {
     attachPicker = (id) => {
       const entry = connections.get(id);
       const picker = makePicker(
-        entry.card,
+        entry.body,
         'chat',
         'chat',
-        addChatModels,
+        addAndTestChatModels,
         () => models.get(defaultId)?.get(),
         id
       );
-      entry.row.after(picker.box);
+      entry.chips.before(picker.box);
     };
     for (const id of connections.keys()) attachPicker(id);
-    makeManual(modelSection, 'chat', addChatModels, () =>
+    makeManual(manager, 'chat', addAndTestChatModels, () =>
       models.get(defaultId)?.get()
     );
-    modelSection.append(current);
-    this.settingsModelViews.add(current);
-    this.refreshSettingsModels();
     const advanced = this.el(
       doc,
-      'details',
+      'section',
       undefined,
-      'zra-settings-section zra-processing-settings'
+      'zra-processing-settings'
     );
-    advanced.append(this.el(doc, 'summary', zraT('文献处理')));
-    root.append(advanced);
-    let vectorField;
+    let vectorHeader;
     for (const [role, label, kind] of [
       ['rerank', zraT('文献召回精排'), 'rerank'],
       ['embedding', zraT('文献向量化'), 'embedding']
     ]) {
       const field = this.el(doc, 'fieldset');
       field.dataset.role = role;
-      field.append(this.el(doc, 'legend', label));
+      field.setAttribute('aria-label', label);
+      const header = ZRASettingsUI.processingHeader(this, doc, label);
+      const note = this.el(
+        doc,
+        'p',
+        role === 'rerank'
+          ? zraT('未配置时使用基础排序；选择的服务需提供精排接口。')
+          : zraT(
+              '未配置时使用关键词检索和正文阅读；已有向量索引时需保持模型一致。'
+            ),
+        'zra-note zra-processing-note'
+      );
+      field.append(header.head, note);
       const row = this.el(doc, 'div', undefined, 'zra-role-choice'),
-        summary = this.el(doc, 'p'),
+        summary = this.el(doc, 'p', undefined, 'zra-role-model'),
         choose = action(zraT('选择模型'), async () => picker.open());
       choose.dataset.action = 'choose-role-model';
+      const result = this.el(doc, 'p', '', 'zra-settings-result');
+      result.dataset.status = role;
+      result.setAttribute('role', 'status');
+      const rerankSwitch =
+        role === 'rerank'
+          ? ZRASettingsUI.switchButton(this, doc, action, label, () =>
+              locked(async () => {
+                const next = await this.api(
+                  this.path('/settings/rerank'),
+                  'PUT',
+                  {
+                    enabled:
+                      rerankSwitch.getAttribute('aria-checked') !== 'true'
+                  }
+                );
+                this.settings.rerank_enabled = next.enabled;
+                result.textContent = '';
+                paint();
+              }, result)
+            )
+          : null;
+      if (rerankSwitch) {
+        rerankSwitch.dataset.action = 'toggle-rerank';
+        header.head.append(rerankSwitch);
+      } else vectorHeader = header;
       const paint = () => {
         const r = roleValues[role];
         summary.textContent = r.model
           ? this.modelName(r.model) + ' · ' + connectionName(r.connection)
           : zraT('未配置');
         summary.title = r.model;
+        if (rerankSwitch) {
+          const configured = !!data.roles.rerank?.model;
+          const enabled = configured && this.settings.rerank_enabled !== false;
+          rerankSwitch.setAttribute('aria-checked', String(enabled));
+          header.state(
+            zraT(configured ? (enabled ? '已启用' : '已暂停') : '未配置'),
+            enabled
+          );
+        }
       };
       const onChoose = (connection, choices) => {
         roleValues[role] = { connection, model: choices[0].id };
         paint();
-        feedback.textContent = label + zraT('已选择，保存后生效。');
+        result.textContent = label + zraT('已选择，保存后生效。');
+        result.dataset.kind = '';
       };
-      const result = this.el(doc, 'p', '', 'zra-settings-result');
-      result.dataset.status = role;
-      result.setAttribute('role', 'status');
       const test = action(zraT('保存并测试'), async () =>
         locked(async () => {
           await persist(result);
@@ -3460,6 +3712,7 @@ var ZRA = {
       );
       test.dataset.action = 'test-' + role;
       test.setAttribute('aria-label', zraT('保存并测试') + label);
+      test.classList.add('zra-primary');
       row.append(summary, choose, test);
       field.append(row, result);
       advanced.append(field);
@@ -3473,27 +3726,6 @@ var ZRA = {
       makeManual(field, role, onChoose, () => roleValues[role]);
       roleViews.set(role, { paint });
       paint();
-      if (role === 'rerank')
-        field.append(
-          this.el(
-            doc,
-            'p',
-            zraT('未配置时使用基础排序；选择的服务需提供精排接口。'),
-            'zra-note'
-          )
-        );
-      if (role === 'embedding')
-        field.append(
-          this.el(
-            doc,
-            'p',
-            zraT(
-              '未配置时使用关键词检索和正文阅读；已有向量索引时需保持模型一致。'
-            ),
-            'zra-note'
-          )
-        );
-      if (role === 'embedding') vectorField = field;
     }
     const saveRow = this.el(doc, 'div', undefined, 'zra-actions'),
       saveFeedback = this.el(doc, 'span', '', 'zra-settings-result');
@@ -3504,10 +3736,18 @@ var ZRA = {
       target.textContent = zraT(text);
       target.dataset.kind = kind;
     };
-    const persist = async (target = saveFeedback) => {
-      const main = models.get(defaultId)?.get();
-      if (!main) throw Error(zraT('请选择一个默认聊天模型。'));
-      const selectedModels = [...models.values()].map((e) => e.get());
+    const persist = async (
+      target = saveFeedback,
+      excludedId,
+      excludedConnection
+    ) => {
+      const selectedModels = [...models.entries()]
+        .filter(([id]) => id !== excludedId)
+        .map(([, entry]) => entry.get());
+      // The backend still needs a fallback for new chats and older callers.
+      const main =
+        selectedModels.find((m) => m.id === defaultId) || selectedModels[0];
+      if (!main) throw Error(zraT('请先添加一个聊天模型。'));
       if (
         selectedModels.some(
           (m) => !connections.get(m.connection)?.get().provider
@@ -3517,7 +3757,7 @@ var ZRA = {
       const payload = {
         connections: [...connections.values()]
           .map((e) => e.get())
-          .filter((c) => c.provider),
+          .filter((c) => c.provider && c.id !== excludedConnection),
         chat_models: selectedModels,
         roles: {
           ...roleValues,
@@ -3545,11 +3785,11 @@ var ZRA = {
           Object.entries(saved.roles).map(([k, v]) => [k, { ...v }])
         )
       );
-      updateDefaults();
       refreshConnections();
       if (this.conversation)
         this.restoreChatModel(this.conversation, this.messages);
-      const incomplete = [...models.values()]
+      const incomplete = selectedModels
+        .map((m) => models.get(m.id))
         .filter((e) => e.missingCapacity().length)
         .map(
           (e) => e.get().name + '（' + e.missingCapacity().join('、') + '）'
@@ -3589,18 +3829,10 @@ var ZRA = {
         for (const entry of models.values()) entry.paintCapacity();
       }
     };
-    saveRow.append(
-      saveFeedback,
-      this.el(
-        doc,
-        'p',
-        zraT('获取模型列表不运行研究任务；连接测试会产生少量模型用量。'),
-        'zra-note'
-      )
-    );
+    saveRow.append(saveFeedback);
     if (data.external_clients)
-      ZRAClientSettings.render(this, win, modelServices);
-    return { processing: advanced, vectorField, persist };
+      ZRAClientSettings.render(this, win, modelServices, rootURI);
+    return { processing: advanced, vectorHeader, persist };
   },
   selectScopeCheck(choices, selected) {
     for (const { entry, check } of choices) {
@@ -3613,125 +3845,175 @@ var ZRA = {
   confirmProcessing(title, message) {
     return Services.prompt.confirm(null, zraT(title), zraT(message));
   },
-  async renderProcessingSettings(doc, form, feedback, action) {
+  async renderProcessingSettings(doc, form, action) {
     let info = await this.api(this.path('/index')),
       q = info.queues,
       busy = false;
-    const vectorStatus = this.el(doc, 'p', '', 'zra-settings-result');
-    vectorStatus.dataset.status = 'vector-queue';
-    vectorStatus.setAttribute('role', 'status');
-    const vector = action('', async () =>
-      locked(async () => {
-        if (q.vector_paused) {
-          await form.persist();
-          if (!this.settings.roles.embedding?.model)
-            throw Error(zraT('请先配置文献向量模型。'));
-          if (
-            !(await this.api(this.path('/authorization'))) &&
-            !this.confirmProcessing(
-              zraT('授权文献向量化'),
-              zraT(
-                '授权全部收藏夹的文献读取，并将已提取正文发送给配置的向量服务？OCR 保持当前开关状态。'
+    const vector = ZRASettingsUI.switchButton(
+      this,
+      doc,
+      action,
+      zraT('文献向量化'),
+      () =>
+        locked(async () => {
+          if (q.vector_paused) {
+            await form.persist();
+            if (!this.settings.roles.embedding?.model)
+              throw Error(zraT('请先配置文献向量模型。'));
+            if (
+              !(await this.api(this.path('/authorization'))) &&
+              !this.confirmProcessing(
+                zraT('授权文献向量化'),
+                zraT(
+                  '授权全部收藏夹的文献读取，并将已提取正文发送给配置的向量服务？OCR 保持当前开关状态。'
+                )
               )
             )
-          )
-            return;
-          await this.ensureLibrarySync(true);
-          await this.sync(true);
-        }
-        await this.api(this.path('/index/control'), 'POST', {
-          stage: 'vector',
-          paused: !q.vector_paused
-        });
-      })
+              return;
+            await this.ensureLibrarySync(true);
+            await this.sync(true);
+          }
+          await this.api(this.path('/index/control'), 'POST', {
+            stage: 'vector',
+            paused: !q.vector_paused
+          });
+        })
     );
     vector.dataset.action = 'toggle-vector';
-    form.vectorField.append(vector, vectorStatus);
+    form.vectorHeader.head.append(vector);
     const ocr = this.el(doc, 'fieldset', undefined, 'zra-ocr-settings');
+    const ocrTitle = zraT('文献 OCR');
     ocr.dataset.role = 'ocr';
-    ocr.append(this.el(doc, 'legend', zraT('文献 OCR')));
+    ocr.setAttribute('aria-label', ocrTitle);
+    const header = ZRASettingsUI.processingHeader(this, doc, ocrTitle);
+    ocr.append(header.head);
     form.processing.append(ocr);
     const modes = this.el(doc, 'div', undefined, 'zra-ocr-modes');
+    modes.setAttribute('role', 'radiogroup');
+    modes.setAttribute('aria-label', zraT('OCR 模式'));
+    const modeNames = {
+      local: zraT('本地 RapidOCR'),
+      cloud: zraT('云端 MinerU')
+    };
     let selected = q.ocr_mode || 'local';
-    for (const [mode, label] of [
-      ['local', zraT('本地 RapidOCR')],
-      ['cloud', zraT('云端 MinerU')]
-    ]) {
+    for (const [mode, label] of Object.entries(modeNames)) {
       const radio = this.el(doc, 'input');
       radio.type = 'radio';
       radio.name = 'zra-ocr-mode';
       radio.value = mode;
       radio.checked = selected === mode;
       radio.dataset.ocrMode = mode;
-      const wrap = this.el(doc, 'label', undefined, 'zra-check');
+      const wrap = this.el(doc, 'label');
       wrap.append(radio, this.el(doc, 'span', label));
       modes.append(wrap);
       radio.addEventListener('change', () => {
         if (radio.checked) {
           selected = mode;
+          key.type = 'password';
           paint();
         }
       });
     }
-    ocr.append(modes);
-    const local = this.el(
-      doc,
-      'p',
-      zraT(
-        '在本机逐页处理。先读取合格文字层；OCR 和表格解析不会阻塞关键词索引或向量化。'
-      ),
-      'zra-note'
-    );
-    ocr.append(local);
-    const component = this.el(doc, 'p', '', 'zra-settings-result');
-    component.dataset.status = 'ocr-component';
-    component.setAttribute('role', 'status');
-    ocr.append(component);
+    const controls = this.el(doc, 'div', undefined, 'zra-ocr-controls');
+    controls.append(modes);
+    header.head.append(controls);
     const cloud = this.el(doc, 'div', undefined, 'zra-mineru-settings');
     ocr.append(cloud);
-    const key = this.el(doc, 'input');
-    key.type = 'password';
-    key.autocomplete = 'off';
+    const secret = ZRASettingsUI.secretField(this, doc, 'zra-mineru-key');
+    const key = secret.input;
     key.dataset.field = 'mineru-key';
-    key.placeholder = zraT('填写 MinerU API Key');
     const keyLabel = this.el(doc, 'label', 'MinerU API Key');
-    keyLabel.append(key);
-    cloud.append(keyLabel);
-    const session = this.el(doc, 'input'),
-      clear = this.el(doc, 'input');
-    session.type = clear.type = 'checkbox';
-    for (const [input, label] of [
-      [session, zraT('仅本次后端会话保存')],
-      [clear, zraT('清除已保存的 MinerU Key')]
-    ]) {
-      const row = this.el(doc, 'label', undefined, 'zra-check');
-      row.append(input, this.el(doc, 'span', label));
-      cloud.append(row);
-    }
-    const keyState = this.el(doc, 'p', '', 'zra-settings-result');
+    keyLabel.htmlFor = key.id;
+    const keyState = this.el(
+      doc,
+      'span',
+      zraT('密钥已保存'),
+      'zra-settings-badge'
+    );
     keyState.setAttribute('role', 'status');
-    const saveKey = async () => {
+    const keyTitle = this.el(doc, 'div', undefined, 'zra-card-heading');
+    keyTitle.append(keyLabel, keyState);
+    const getKey = action(zraT('获取 API Key'), async () =>
+      Zotero.launchURL('https://mineru.net/apiManage')
+    );
+    getKey.classList.add('zra-text-action');
+    getKey.append(this.el(doc, 'span', '↗'));
+    getKey.lastElementChild.setAttribute('aria-hidden', 'true');
+    const keyHeader = this.el(doc, 'div', undefined, 'zra-section-header');
+    keyHeader.append(keyTitle, getKey);
+    const session = ZRASettingsUI.toggle(
+      this,
+      doc,
+      zraT('仅本次后端会话保存'),
+      true
+    );
+    session.input.checked = this.settings.mineru?.key_storage === 'session';
+    const saveKey = async (clear = false) => {
       this.settings.mineru = await this.api(
         this.path('/settings/mineru'),
         'PUT',
         {
-          api_key: key.value,
-          session_only: session.checked,
-          clear: clear.checked
+          api_key: clear ? '' : key.value,
+          session_only: session.input.checked,
+          clear
         }
       );
       key.value = '';
-      clear.checked = false;
-      session.checked = false;
+      key.type = 'password';
+      session.input.checked = this.settings.mineru.key_storage === 'session';
     };
-    const save = action(zraT('保存 MinerU 密钥'), async () => locked(saveKey));
+    const reveal = action('', async () => {
+      if (!key.value) return;
+      key.type = key.type === 'password' ? 'text' : 'password';
+      paintKey();
+    });
+    reveal.classList.add('zra-secret-eye');
+    reveal.dataset.action = 'reveal-mineru-key';
+    const clear = action('×', async () => {
+      if (key.value) {
+        key.value = '';
+        key.type = 'password';
+        paintKey();
+        key.focus();
+      } else if (
+        this.confirmProcessing(
+          zraT('清除已保存的 MinerU Key'),
+          zraT('清除密钥后，正在运行的云端 OCR 将暂停。')
+        )
+      ) {
+        await locked(() => saveKey(true));
+      }
+    });
+    clear.dataset.action = 'clear-mineru-key';
+    const paintKey = () => {
+      const saved = !!this.settings.mineru?.has_key;
+      keyState.hidden = !saved;
+      secret.setSaved(saved);
+      reveal.hidden = !key.value;
+      reveal.title = zraT(
+        key.type === 'password' ? '显示输入的密钥' : '隐藏输入的密钥'
+      );
+      reveal.setAttribute('aria-label', reveal.title);
+      clear.hidden = !key.value && !saved;
+      clear.title = zraT(key.value ? '清除输入' : '清除已保存的 MinerU Key');
+      clear.setAttribute('aria-label', clear.title);
+    };
+    key.addEventListener('input', () => {
+      if (!key.value) key.type = 'password';
+      paintKey();
+    });
+    const keyActions = this.el(doc, 'div', undefined, 'zra-secret-actions');
+    keyActions.append(reveal, clear);
+    secret.field.append(keyActions);
+    const save = action(zraT('保存密钥'), () => locked(saveKey));
     save.dataset.action = 'save-mineru';
+    save.classList.add('zra-primary');
+    const footer = this.el(doc, 'div', undefined, 'zra-key-actions');
+    footer.append(session.label, save);
     cloud.append(
-      save,
-      action(zraT('获取 MinerU API Key'), async () =>
-        Zotero.launchURL('https://mineru.net/apiManage')
-      ),
-      keyState,
+      keyHeader,
+      secret.field,
+      footer,
       this.el(
         doc,
         'p',
@@ -3744,12 +4026,12 @@ var ZRA = {
     const status = this.el(doc, 'p', '', 'zra-settings-result');
     status.dataset.status = 'ocr';
     status.setAttribute('role', 'status');
-    const toggle = action('', async () =>
+    const toggle = ZRASettingsUI.switchButton(this, doc, action, ocrTitle, () =>
       locked(async () => {
         const paused = q.ocr_paused !== false || q.ocr_mode !== selected;
         if (paused) {
           if (selected === 'cloud') {
-            if (key.value || clear.checked) await saveKey();
+            if (key.value.trim()) await saveKey();
             if (!this.settings.mineru?.has_key)
               throw Error(zraT('请先保存 MinerU API Key'));
           }
@@ -3778,7 +4060,8 @@ var ZRA = {
       })
     );
     toggle.dataset.action = 'toggle-ocr';
-    ocr.append(toggle, status);
+    controls.append(toggle);
+    ocr.append(status);
     const refresh = action(zraT('刷新处理状态'), async () =>
       locked(async () => {})
     );
@@ -3792,60 +4075,36 @@ var ZRA = {
     actions.append(refresh, retry);
     form.processing.append(actions);
     const paint = () => {
-      vector.textContent = zraT(
-        q.vector_paused ? '启动{0}' : '暂停{0}',
-        zraT('文献向量化')
+      vector.setAttribute('aria-checked', String(!q.vector_paused));
+      form.vectorHeader.state(
+        zraT(q.vector_paused ? '已暂停' : '运行中') +
+          (q.vector_paused && q.vector_inflight
+            ? zraT('（已发送的请求正在收尾）')
+            : ''),
+        !q.vector_paused
       );
-      vectorStatus.textContent = q.vector_paused
-        ? zraT('向量化已暂停，关键词检索和正文阅读仍可用。')
-        : zraT('向量化已开启，按已就绪正文独立处理。');
-      if (q.vector_inflight)
-        vectorStatus.textContent += zraT('（已发送的请求正在收尾）');
       cloud.hidden = selected !== 'cloud';
-      local.hidden = selected !== 'local';
-      const setup = info.ocr_component;
-      component.hidden = selected !== 'local' || !setup?.managed;
-      component.textContent =
-        setup?.state === 'ready'
-          ? zraT('本地 OCR 组件已就绪。开启 OCR 后才处理文献。')
-          : setup?.state === 'downloading'
-            ? zraT(
-                '本地 OCR 组件后台下载中 · {0}%；可以正常聊天。',
-                setup.percent
-              )
-            : setup?.state === 'retrying' || setup?.state === 'unavailable'
-              ? zraT(
-                  '本地 OCR 组件暂未就绪，正在后台重试；聊天和文字层索引不受影响。'
-                )
-              : zraT(
-                  '正在后台准备本地 OCR 组件；可以正常聊天，无需停留在此界面。'
-                );
       const active = q.ocr_paused === false && q.ocr_mode === selected;
-      toggle.textContent = zraT(
-        active ? '暂停{0}' : '启动{0}',
-        selected === 'local' ? zraT('本地 OCR') : zraT('云端 OCR')
+      toggle.setAttribute('aria-checked', String(active));
+      header.state(
+        q.ocr_paused !== false
+          ? zraT('已暂停（保留文字层提取）')
+          : zraT('运行中 · {0}', modeNames[q.ocr_mode]),
+        q.ocr_paused === false
       );
-      status.textContent = q.ocr_reason
-        ? zraT(q.ocr_reason)
-        : q.ocr_paused !== false
-          ? zraT('OCR 已暂停，文字层提取和索引继续运行。')
-          : q.ocr_mode === 'cloud'
-            ? zraT('云端 OCR 已开启')
-            : zraT('本地 OCR 已开启');
-      keyState.textContent = this.settings.mineru?.has_key
-        ? zraT('MinerU 密钥已保存')
-        : zraT('尚未配置 MinerU 密钥');
+      status.textContent = q.ocr_reason ? zraT(q.ocr_reason) : '';
+      paintKey();
     };
     const locked = async (fn) => {
       if (busy) return;
       busy = true;
-      const controls = [
+      const buttons = [
         vector,
         ...ocr.querySelectorAll('button,input'),
         refresh,
         retry
       ];
-      controls.forEach((c) => {
+      buttons.forEach((c) => {
         c.disabled = true;
       });
       try {
@@ -3858,7 +4117,7 @@ var ZRA = {
           paint();
         } finally {
           busy = false;
-          controls.forEach((c) => {
+          buttons.forEach((c) => {
             c.disabled = false;
           });
         }
@@ -3872,6 +4131,14 @@ var ZRA = {
     root.replaceChildren();
     const doc = win.document;
     root.setAttribute('lang', this.uiLocale());
+    const ready = !!(this.base && this.settings && !this.lifecycleLost);
+    const header = this.el(doc, 'header', undefined, 'zra-settings-header');
+    const brand = this.el(doc, 'div', undefined, 'zra-settings-brand');
+    const logo = this.el(doc, 'img');
+    logo.src = rootURI + 'icons/agent-128.png';
+    logo.alt = '';
+    logo.width = logo.height = 36;
+    brand.append(logo, this.el(doc, 'h1', 'Agent for Research'));
     const connectionRow = this.el(
       doc,
       'div',
@@ -3881,41 +4148,62 @@ var ZRA = {
     const connectionStatus = this.el(
       doc,
       'p',
-      this.base
+      ready
         ? zraT('本地组件已连接')
-        : zraT(this.runtimeNotice) ||
-            zraT('运行组件会自动准备。连接后可配置模型。'),
-      'zra-feedback'
+        : this.lifecycleLost
+          ? zraT('本地组件连接失败。')
+          : zraT(this.runtimeNotice) ||
+            zraT('运行组件会自动准备。连接后可配置模型。')
     );
     connectionStatus.dataset.status = 'runtime';
     connectionStatus.setAttribute('role', 'status');
     this.runtimeFeedback = connectionStatus;
-    const reconnect = this.button(doc, zraT('重试连接'), async () => {
+    const reconnect = this.button(doc, '↻', async () => {
       if (reconnect.disabled) return;
       reconnect.disabled = true;
       try {
+        if (connectionRow.dataset.connected === 'true') {
+          await this.probeBackend();
+          return;
+        }
         this.setPref('launchConsent', true);
         await this.connect(true);
         if (root.contains(connectionStatus))
           await this.renderSettings(win, root);
       } catch (e) {
         connectionStatus.textContent = zraT(e.message);
+        connectionRow.dataset.connected = 'false';
       } finally {
         reconnect.disabled = false;
       }
     });
     reconnect.dataset.action = 'retry-runtime';
+    reconnect.title = zraT('重试连接');
+    reconnect.setAttribute('aria-label', reconnect.title);
+    connectionRow.dataset.connected = String(ready);
     connectionRow.append(connectionStatus, reconnect);
-    root.append(connectionRow);
+    header.append(brand, connectionRow);
+    root.append(header);
     const feedback = this.el(doc, 'p', '', 'zra-settings-result');
     feedback.setAttribute('role', 'status');
-    const languageRow = this.el(
-      doc,
-      'details',
-      undefined,
-      'zra-settings-section zra-language-settings'
-    );
-    languageRow.append(this.el(doc, 'summary', zraT('界面语言')));
+    if (this.requestedSettingsTab && this.base && this.settings) {
+      root.dataset.settingsTab = this.requestedSettingsTab;
+      this.requestedSettingsTab = null;
+    }
+    const panels = ZRASettingsUI.tabs(this, doc, root, [
+      ['interface', zraT('界面设置')],
+      ...(this.base && this.settings
+        ? [
+            ['models', zraT('模型服务')],
+            ['online', zraT('联网检索')],
+            ['processing', zraT('文献处理')],
+            ...(this.settings.review_skill
+              ? [['skills', zraT('扩展技能')]]
+              : [])
+          ]
+        : [])
+    ]);
+    ZRASettingsUI.apply(this, root);
     const language = this.el(doc, 'div', undefined, 'zra-language-options');
     language.id = 'zra-ui-language';
     language.setAttribute('role', 'radiogroup');
@@ -3955,8 +4243,19 @@ var ZRA = {
         await this.publishUILanguage().catch((e) => Zotero.logError(e));
       });
     }
-    languageRow.append(language, languageHint);
-    root.append(languageRow);
+    const updateAppearance = () => {
+      ZRASettingsUI.apply(this, root);
+      for (const view of this.views.values()) view.applyAppearance();
+    };
+    ZRASettingsUI.appearance(
+      this,
+      doc,
+      panels.interface,
+      language,
+      zraT,
+      updateAppearance
+    );
+    panels.interface.append(languageHint);
     const action = (label, fn) => {
       let error;
       const button = this.button(doc, label, async () => {
@@ -3972,35 +4271,7 @@ var ZRA = {
       });
       return button;
     };
-    const locations = this.el(
-      doc,
-      'details',
-      undefined,
-      'zra-settings-section zra-locations'
-    );
-    locations.append(
-      this.el(doc, 'summary', zraT('本地运行组件与数据位置')),
-      this.el(doc, 'p', zraT('数据位置：') + this.home, 'zra-location')
-    );
-    try {
-      const installed = JSON.parse(
-        await IOUtils.readUTF8(this.homeFile('installation.json'))
-      );
-      locations.append(
-        this.el(
-          doc,
-          'p',
-          zraT('运行组件：') + installed.launcher,
-          'zra-location'
-        )
-      );
-    } catch {
-      locations.append(
-        this.el(doc, 'p', zraT('运行组件尚未登记安装位置。'), 'zra-location')
-      );
-    }
     if (!this.base || !this.settings) {
-      root.append(locations);
       this.connectionTask
         ?.then(() => {
           if (
@@ -4022,22 +4293,21 @@ var ZRA = {
         'zra-feedback'
       );
       warning.setAttribute('role', 'alert');
-      root.append(warning);
+      panels.models.append(warning);
     }
     const modelForm = await this.renderModelSettings(
       win,
-      root,
+      panels.models,
       feedback,
       action
     );
     const onlineSection = this.el(
       doc,
-      'details',
+      'section',
       undefined,
-      'zra-settings-section zra-online-settings'
+      'zra-online-settings'
     );
-    onlineSection.append(this.el(doc, 'summary', zraT('联网文献检索')));
-    root.append(onlineSection);
+    panels.online.append(onlineSection);
     if (this.settings.tinyfish) {
       const online = this.el(
         doc,
@@ -4045,36 +4315,82 @@ var ZRA = {
         undefined,
         'zra-online-subsection zra-tinyfish-settings'
       );
-      online.append(this.el(doc, 'legend', zraT('Tinyfish·公网检索')));
-      const key = this.el(doc, 'input');
-      key.type = 'password';
-      key.autocomplete = 'off';
+      const heading = this.el(doc, 'h3', 'TinyFish');
+      heading.id = 'zra-tinyfish-title';
+      online.setAttribute('aria-labelledby', heading.id);
+      const badge = this.el(
+        doc,
+        'span',
+        zraT('Key 已保存'),
+        'zra-settings-badge'
+      );
+      const title = this.el(doc, 'div', undefined, 'zra-card-heading');
+      title.append(heading, badge);
+      const getKey = action(zraT('获取 API Key'), async () =>
+        Zotero.launchURL('https://agent.tinyfish.ai/api-keys')
+      );
+      getKey.classList.add('zra-text-action');
+      getKey.append(this.el(doc, 'span', '↗'));
+      getKey.lastElementChild.setAttribute('aria-hidden', 'true');
+      const top = this.el(doc, 'div', undefined, 'zra-section-header');
+      const enabled = ZRASettingsUI.switchButton(
+        this,
+        doc,
+        action,
+        zraT('启用 TinyFish'),
+        () => {}
+      );
+      enabled.dataset.action = 'toggle-tinyfish';
+      top.append(title, enabled);
+      online.append(top);
+      const secret = ZRASettingsUI.secretField(this, doc, 'zra-tinyfish-key');
+      const key = secret.input;
       const keyLabel = this.el(doc, 'label', 'TinyFish API Key');
-      keyLabel.append(key);
-      online.append(keyLabel);
+      keyLabel.htmlFor = key.id;
+      const keyHeader = this.el(doc, 'div', undefined, 'zra-section-header');
+      keyHeader.append(keyLabel, getKey);
+      online.append(keyHeader, secret.field);
       const status = this.el(doc, 'p', undefined, 'zra-note');
       status.setAttribute('role', 'status');
       status.dataset.tinyfishStatus = '';
       const update = () => {
-        status.textContent = this.settings.tinyfish.has_key
-          ? zraT(
-              'Key 已保存。可测试连接；每次提问可在截图按钮旁开启 online search。'
-            )
-          : zraT('配置 Key 后，可在聊天输入区开启 online search。');
+        badge.hidden = !this.settings.tinyfish.has_key;
+        secret.setSaved(this.settings.tinyfish.has_key);
+        enabled.setAttribute(
+          'aria-checked',
+          String(this.settings.tinyfish.enabled !== false)
+        );
+        status.textContent = '';
       };
       update();
-      online.append(status);
-      const session = this.el(doc, 'input'),
-        clear = this.el(doc, 'input');
-      session.type = clear.type = 'checkbox';
-      for (const [label, input] of [
-        [zraT('仅本次后端会话保存'), session],
-        [zraT('清除已保存的 TinyFish Key'), clear]
-      ]) {
-        const row = this.el(doc, 'label', undefined, 'zra-check');
-        row.append(input, this.el(doc, 'span', label));
-        online.append(row);
-      }
+      enabled.addEventListener('click', async () => {
+        if (enabled.disabled) return;
+        enabled.disabled = true;
+        try {
+          this.settings.tinyfish = await this.api(
+            this.path('/settings/tinyfish'),
+            'PUT',
+            {
+              enabled: this.settings.tinyfish.enabled === false
+            }
+          );
+          update();
+          this.render();
+        } catch (e) {
+          status.textContent = zraT(e.message);
+        } finally {
+          enabled.disabled = false;
+        }
+      });
+      const footer = this.el(doc, 'div', undefined, 'zra-key-actions');
+      const session = ZRASettingsUI.toggle(
+        this,
+        doc,
+        zraT('仅本次后端会话保存'),
+        true
+      );
+      session.input.checked = this.settings.tinyfish.key_storage === 'session';
+      footer.append(session.label);
       const testConnection = async () => {
         status.textContent = zraT(
           'Key 已保存，正在检测 TinyFish Search 和 Fetch…'
@@ -4085,15 +4401,13 @@ var ZRA = {
             'POST'
           );
           status.textContent = result.ok
-            ? zraT(
-                '连接成功：Search 和 Fetch 均可用。可在聊天输入区开启 online search。'
-              )
+            ? zraT('连接成功：Search 和 Fetch 均可用。')
             : zraT('Key 已保存，连接检测未通过：') +
               Object.entries(result.services)
                 .filter(([, r]) => !r.ok)
                 .map(([name, r]) => name + '：' + zraT(r.error))
                 .join('；') +
-              zraT('。可直接测试已保存的连接。');
+              zraT('。可再次点击“保存并测试”。');
         } catch (e) {
           status.textContent =
             zraT('Key 已保存，连接检测未完成：') +
@@ -4102,7 +4416,8 @@ var ZRA = {
         }
       };
       const locked = async (fn) => {
-        const controls = [key, session, clear, save, test];
+        if (save.disabled) return;
+        const controls = [key, session.input, save, enabled];
         controls.forEach((c) => {
           c.disabled = true;
         });
@@ -4112,23 +4427,25 @@ var ZRA = {
           controls.forEach((c) => {
             c.disabled = false;
           });
-          test.disabled = !this.settings.tinyfish.has_key;
         }
       };
-      const save = action(zraT('保存并测试 TinyFish'), async () =>
+      const save = action(zraT('保存并测试'), async () =>
         locked(async () => {
           try {
+            if (!key.value.trim()) {
+              if (this.settings.tinyfish.has_key) await testConnection();
+              else status.textContent = zraT('请先填写 TinyFish API Key。');
+              return;
+            }
             this.settings.tinyfish = await this.api(
               this.path('/settings/tinyfish'),
               'PUT',
               {
                 api_key: key.value,
-                session_only: session.checked,
-                clear: clear.checked
+                session_only: session.input.checked
               }
             );
             key.value = '';
-            clear.checked = false;
             update();
             this.render();
             if (this.settings.tinyfish.has_key) await testConnection();
@@ -4138,20 +4455,9 @@ var ZRA = {
         })
       );
       save.dataset.action = 'save-tinyfish';
-      const test = action(zraT('测试已保存的连接'), async () =>
-        locked(testConnection)
-      );
-      test.dataset.action = 'test-tinyfish';
-      test.disabled = !this.settings.tinyfish.has_key;
-      const actions = this.el(doc, 'div', undefined, 'zra-actions');
-      actions.append(
-        save,
-        test,
-        action(zraT('获取 TinyFish API Key'), async () =>
-          Zotero.launchURL('https://agent.tinyfish.ai/api-keys')
-        )
-      );
-      online.append(actions);
+      save.classList.add('zra-primary');
+      footer.append(save);
+      online.append(footer, status);
       onlineSection.append(online);
     }
     const browserPanel = this.el(
@@ -4160,164 +4466,159 @@ var ZRA = {
       undefined,
       'zra-online-subsection zra-browser-settings'
     );
-    browserPanel.append(
-      this.el(doc, 'h3', zraT('浏览器插件·定向检索')),
-      this.el(
-        doc,
-        'p',
-        zraT(
-          '用于通过 Chrome 或 Edge 检索和阅读网页。只阅读 Zotero 中的 PDF 时无需安装。'
-        )
-      )
-    );
-    const browserSteps = this.el(
-      doc,
-      'ol',
-      undefined,
-      'zra-browser-install-steps'
-    );
-    const step = (...lines) => {
-      const item = this.el(doc, 'li');
-      for (const line of lines) item.append(this.el(doc, 'p', line));
-      browserSteps.append(item);
-      return item;
-    };
-    const prepareStep = step(
-      zraT(
-        '点击“准备并打开扩展文件夹”。程序会打开本次安装要选择的 browser-extension 文件夹。'
-      )
-    );
-    const browserInstallStatus = this.el(doc, 'p', '', 'zra-settings-result');
-    browserInstallStatus.dataset.status = 'browser-install';
-    browserInstallStatus.setAttribute('role', 'status');
-    const browserFolder = this.el(doc, 'p', '', 'zra-settings-result');
-    browserFolder.dataset.status = 'browser-folder';
-    let browserExtensionPath = '';
-    const copyFolder = action(zraT('复制扩展文件夹路径'), async () => {
-      if (browserExtensionPath) this.copyText(browserExtensionPath);
-    });
-    copyFolder.disabled = true;
-    copyFolder.dataset.action = 'copy-browser-extension-path';
-    const browserPrepare = action(zraT('准备并打开扩展文件夹'), async () => {
-      if (browserPrepare.disabled) return;
-      browserPrepare.disabled = true;
-      try {
-        browserInstallStatus.dataset.kind = '';
-        browserInstallStatus.textContent = zraT('正在准备扩展文件夹…');
-        browserFolder.textContent = '';
-        browserExtensionPath = '';
-        copyFolder.disabled = true;
-        let extensionPath;
-        try {
-          const result = await this.api('/v1/browser/install', 'POST', {});
-          extensionPath = result.extension_path;
-          if (typeof extensionPath !== 'string' || !extensionPath.trim())
-            throw new Error(zraT('未取得扩展文件夹路径，请重试。'));
-          browserFolder.textContent =
-            zraT('本次安装请选择此文件夹：') + extensionPath;
-          browserExtensionPath = extensionPath;
-          copyFolder.disabled = false;
-        } catch (e) {
-          browserInstallStatus.dataset.kind = 'error';
-          browserInstallStatus.textContent =
-            zraT('准备未完成：') + zraT(e.message);
-          return;
-        }
-        try {
-          await Zotero.File.reveal(extensionPath);
-          browserInstallStatus.dataset.kind = 'success';
-          browserInstallStatus.textContent = zraT(
-            '扩展已准备。请按第 2—4 步选择 browser-extension 文件夹；若未弹出文件窗口，可按下方完整路径找到它。'
-          );
-        } catch (e) {
-          browserInstallStatus.dataset.kind = 'error';
-          browserInstallStatus.textContent = zraT(
-            '扩展已准备，但未能打开文件夹。请按下方完整路径找到 browser-extension 文件夹，再按第 2—4 步安装。'
-          );
-        }
-      } finally {
-        browserPrepare.disabled = false;
+    browserPanel.append(this.el(doc, 'h3', zraT('浏览器插件')));
+    const storeActions = this.el(doc, 'div', undefined, 'zra-browser-stores');
+    const storeStatus = this.el(doc, 'p', '', 'zra-settings-result');
+    storeStatus.dataset.status = 'browser-store';
+    storeStatus.setAttribute('role', 'status');
+    storeStatus.hidden = true;
+    const stores = [
+      {
+        icon: 'chrome',
+        label: 'Chrome',
+        description: zraT('允许Agent连接Chrome查找答案'),
+        url: 'https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil'
+      },
+      {
+        icon: 'edge',
+        label: 'Edge',
+        description: zraT('允许Agent连接Edge查找答案'),
+        url: 'https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg'
       }
-    });
-    browserPrepare.dataset.action = 'prepare-browser-extension';
-    prepareStep.append(
-      browserPrepare,
-      copyFolder,
-      browserInstallStatus,
-      browserFolder
-    );
-    step(
-      zraT('打开浏览器的扩展管理页。'),
-      zraT('Chrome：点击右上角拼图图标 → “管理扩展程序”。'),
-      zraT('Edge：点击“扩展” → “管理扩展”。')
-    );
-    step(
-      zraT('开启开发模式，加载扩展。'),
-      zraT('Chrome：开启“开发者模式”，点击“加载未打包的扩展程序”。'),
-      zraT('Edge：开启“开发人员模式”，点击“加载解压缩”。')
-    );
-    step(
-      zraT(
-        '选择第 1 步准备按钮刚刚打开的 browser-extension 文件夹，再点击“选择”或“选择文件夹”。选择整个文件夹，不要选择里面的 manifest.json，也不要另找安装包中的其他副本。'
-      )
-    );
-    step(
-      zraT(
-        '回到浏览器，点击扩展图标，打开“Zotero Research Agent Browser”，点击“授权并连接浏览器”，按浏览器提示允许。再回到这里点击“刷新浏览器连接”，确认显示“已连接”。'
-      )
-    );
-    const browserNote = this.el(doc, 'p', '', 'zra-settings-result');
-    browserNote.dataset.status = 'browser';
-    browserNote.setAttribute('role', 'status');
-    const browserRefresh = action(zraT('刷新浏览器连接'), async () => {
-      await this.refreshBrowsers();
-      browserNote.textContent = ['Chrome', 'Edge']
-        .map(
-          (browser) =>
-            browser +
-            '：' +
-            (this.browserSessions.some((s) => s.browser === browser)
-              ? zraT('已连接')
-              : zraT('未连接'))
-        )
-        .join('；');
-      this.render();
-    });
-    browserRefresh.dataset.action = 'refresh-browser-connection';
-    browserPanel.append(
-      browserSteps,
-      browserRefresh,
-      browserNote,
-      this.el(
+    ];
+    let preparingStore = false;
+    const switches = [];
+    const paintBrowsers = () => {
+      for (const item of switches) {
+        if (item.saving) continue;
+        item.input.checked = this.browserEnabled?.[item.browser] === true;
+        item.input.disabled = !this.browserEnabled;
+        item.input.title = this.browserEnabled
+          ? ''
+          : zraT('请先更新或连接本地运行组件。');
+      }
+    };
+    this.browserSettingsViews.set(browserPanel, paintBrowsers);
+    for (const store of stores) {
+      const button = action('', async () => {
+        if (preparingStore) return;
+        preparingStore = true;
+        for (const item of storeActions.querySelectorAll('button'))
+          item.disabled = true;
+        storeStatus.dataset.kind = '';
+        storeStatus.textContent = '';
+        storeStatus.hidden = true;
+        button.setAttribute('aria-busy', 'true');
+        try {
+          const result = await this.api(
+            '/v1/browser/install?store=true',
+            'POST',
+            {}
+          );
+          if (result.store_ready !== true)
+            throw new Error(zraT('请先更新本地运行组件，再安装商店扩展。'));
+          await Zotero.launchURL(store.url);
+        } catch (e) {
+          storeStatus.hidden = false;
+          storeStatus.dataset.kind = 'error';
+          storeStatus.textContent = zraT('商店安装未完成：') + zraT(e.message);
+        } finally {
+          button.removeAttribute('aria-busy');
+          preparingStore = false;
+          for (const item of storeActions.querySelectorAll('button'))
+            item.disabled = false;
+        }
+      });
+      button.dataset.action = 'install-browser-' + store.icon;
+      button.classList.add('zra-integration-main', 'zra-browser-store-link');
+      button.title = zraT('打开{0}扩展商店', store.label);
+      button.setAttribute('aria-label', button.title);
+      const icon = this.el(doc, 'img');
+      icon.src = rootURI + 'icons/' + store.icon + '.svg';
+      icon.alt = '';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.width = icon.height = 44;
+      icon.className = 'zra-integration-icon';
+      button.prepend(icon);
+      const entry = this.el(
+        doc,
+        'div',
+        undefined,
+        'zra-browser-store zra-integration-row'
+      );
+      const text = this.el(doc, 'div', undefined, 'zra-integration-copy');
+      text.append(this.el(doc, 'span', store.label, 'zra-integration-name'));
+      const note = this.el(
         doc,
         'p',
-        zraT(
-          '安装并连接成功后，提问时勾选 online search 即可。已安装且连接正常时无需重复安装；Chrome 和 Edge 需要分别安装一次。'
-        ),
-        'zra-note'
-      )
-    );
-    onlineSection.append(browserPanel);
-    root.append(modelForm.processing);
-    await this.renderProcessingSettings(doc, modelForm, feedback, action);
-    if (this.settings.review_skill) {
-      const skill = this.el(
-        doc,
-        'details',
-        undefined,
-        'zra-settings-section zra-review-settings'
+        store.description,
+        'zra-note zra-browser-store-note'
       );
-      skill.append(this.el(doc, 'summary', 'Skill'));
-      const entry = this.el(doc, 'fieldset');
-      entry.append(this.el(doc, 'legend', zraT('文献综述写作')));
+      note.id = 'zra-browser-store-note-' + store.icon;
+      button.setAttribute('aria-describedby', note.id);
+      text.append(note);
+      button.append(text);
+      const { input, label } = ZRASettingsUI.toggle(
+        this,
+        doc,
+        store.description
+      );
+      input.dataset.action = 'toggle-browser-' + store.icon;
+      const state = { input, browser: store.label, saving: false };
+      switches.push(state);
+      input.addEventListener('change', async () => {
+        state.saving = true;
+        input.disabled = true;
+        this.browserStateRevision++;
+        storeStatus.textContent = '';
+        storeStatus.hidden = true;
+        try {
+          const data = await this.api('/v1/browser/preferences', 'PUT', {
+            browser: store.label,
+            enabled: input.checked
+          });
+          this.adoptBrowsers(data);
+        } catch (e) {
+          storeStatus.textContent =
+            zraT('浏览器设置未保存：') + zraT(e.message);
+          storeStatus.dataset.kind = 'error';
+          storeStatus.hidden = false;
+        } finally {
+          this.browserStateRevision++;
+          state.saving = false;
+          this.updateBrowserSettings();
+        }
+      });
+      entry.append(button, label);
+      storeActions.append(entry);
+    }
+    paintBrowsers();
+    browserPanel.append(storeActions, storeStatus);
+    onlineSection.prepend(browserPanel);
+    panels.processing.append(modelForm.processing);
+    await this.renderProcessingSettings(doc, modelForm, action);
+    if (this.settings.review_skill) {
+      const skill = this.el(doc, 'section', undefined, 'zra-review-settings');
+      const entry = this.el(doc, 'div', undefined, 'zra-integration-row');
+      const main = this.el(doc, 'div', undefined, 'zra-integration-main');
+      const title = this.el(doc, 'div', undefined, 'zra-integration-copy');
+      const icon = this.el(doc, 'img');
+      icon.src = rootURI + 'icons/literature-review.svg';
+      icon.alt = '';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.className = 'zra-integration-icon';
+      icon.width = icon.height = 44;
+      title.append(
+        this.el(doc, 'h3', zraT('文献综述写作'), 'zra-integration-name')
+      );
       skill.append(entry);
-      const enabled = this.el(doc, 'input');
-      enabled.type = 'checkbox';
+      const { input: enabled, label } = ZRASettingsUI.toggle(
+        this,
+        doc,
+        zraT('启用综述写作 skill')
+      );
       enabled.checked = this.settings.review_skill.enabled;
       enabled.disabled = !this.settings.review_skill.available;
-      const label = this.el(doc, 'label', undefined, 'zra-check');
-      label.append(enabled, this.el(doc, 'span', zraT('启用综述写作 skill')));
-      entry.append(label);
       const note = this.el(
         doc,
         'p',
@@ -4328,62 +4629,38 @@ var ZRA = {
           : zraT('技能文件已移除，普通问答和检索仍可用。'),
         'zra-note'
       );
-      entry.append(note);
+      const result = this.el(doc, 'p', '', 'zra-settings-result');
+      result.setAttribute('role', 'status');
+      title.append(note);
+      main.append(icon, title);
+      entry.append(main, label);
+      skill.append(result);
       enabled.addEventListener('change', async () => {
         enabled.disabled = true;
+        result.textContent = '';
         try {
           this.settings.review_skill = await this.api(
             this.path('/settings/review-skill'),
             'PUT',
             { enabled: enabled.checked }
           );
+          enabled.checked = this.settings.review_skill.enabled;
         } catch (e) {
           enabled.checked = !enabled.checked;
-          feedback.textContent = zraT(e.message);
+          result.textContent = zraT(e.message);
         } finally {
           enabled.disabled = !this.settings.review_skill.available;
         }
       });
-      root.append(skill);
+      panels.skills.append(skill);
     }
-    const statuses = this.el(
-      doc,
-      'details',
-      undefined,
-      'zra-settings-section zra-index-settings'
-    );
-    statuses.append(this.el(doc, 'summary', zraT('附件索引状态')));
-    const list = this.el(doc, 'div');
-    statuses.append(list);
-    root.append(statuses);
-    const refresh = async () => {
-      list.replaceChildren();
-      for (const s of (await this.api(this.path('/sources'))).sources) {
-        const row = this.el(
-          doc,
-          'p',
-          s.title + ' · ' + s.status + (s.reason ? ' · ' + zraT(s.reason) : '')
-        );
-        if (['failed', 'unavailable', 'waiting_config'].includes(s.status))
-          row.append(
-            action(zraT('重试'), async () => {
-              await this.api(this.path('/sources/retry'), 'POST', {
-                source_id: s.source_id
-              });
-              await refresh();
-            })
-          );
-        list.append(row);
-      }
-    };
-    statuses.append(action(zraT('刷新状态'), refresh));
-    await refresh();
-    root.append(locations);
   },
   destroy() {
     if (this.destroyPromise) return this.destroyPromise;
     const expanded = this.expanded;
     this.destroyed = true;
+    this.browserAbort?.abort();
+    this.browserSettingsViews.clear();
     ZRARuntime.cancel();
     this.runtimeFeedback = null;
     const lifecycleWin = Zotero.getMainWindow();
@@ -4398,7 +4675,6 @@ var ZRA = {
         this.cleanupStep(() => lifecycleWin?.clearTimeout(this[name]));
       this[name] = null;
     }
-    this.settingsModelViews.clear();
     this.streamUpdates.clear();
     this.cleanupStep(() => Zotero.Notifier.unregisterObserver(this.observer));
     this.cleanupStep(() =>

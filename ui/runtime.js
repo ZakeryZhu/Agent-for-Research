@@ -3,6 +3,23 @@
  * titles, API payloads or persisted research records. */
 var ZRAI18n = (() => {
   const strings = __ZRA_STRINGS__;
+  // Only these slots contain another program message. Other slots can be
+  // document titles, queries or URLs and must remain verbatim.
+  const messageSlots = {
+    '{0}（已自动尝试 {1} 次）': [0],
+    'TinyFish {0}：{1}（HTTP {2}）': [0, 1],
+    'TinyFish {0}网络连接或响应超时': [0],
+    'TinyFish {0}连接超时（尚未收到服务响应）': [0],
+    'TinyFish {0}网络连接失败（包括 TLS 或连接中断）': [0],
+    'TinyFish {0}响应超时': [0],
+    'TinyFish {0}网络请求超时': [0],
+    'TinyFish {0}响应过大': [0],
+    'TinyFish {0}结果格式有误': [0],
+    'TinyFish {0}返回了无效 JSON': [0],
+    '原文暂不可用，仍可查看检索结果：{0}': [0],
+    '{0}网页暂不可用：{1}': [0, 1],
+    '尚未连接{0}可用的浏览器。请在扩展中一次性授权连接{1}。': [0, 1]
+  };
   let locale = 'zh-CN';
   const format = (text, values) =>
     text.replace(/\{(\d+)\}/g, (all, n) =>
@@ -15,6 +32,7 @@ var ZRAI18n = (() => {
       const escape = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
       const parts = key.split(/\{\d+\}/).map(escape);
       return {
+        key,
         re: new RegExp('^' + parts.join('([\\s\\S]*?)') + '$'),
         slots,
         value
@@ -37,6 +55,7 @@ var ZRAI18n = (() => {
   function t(key, ...values) {
     if (typeof key !== 'string') return key;
     if (locale === 'zh-CN') return format(key, values);
+    values = values.map((v, n) => (messageSlots[key]?.includes(n) ? t(v) : v));
     if (Object.prototype.hasOwnProperty.call(strings, key))
       return format(strings[key], values);
     // Legacy status/progress responses contain rendered sentences, not keys.
@@ -47,7 +66,9 @@ var ZRAI18n = (() => {
         if (match) {
           const args = [];
           p.slots.forEach((n, i) => {
-            args[n] = match[i + 1];
+            args[n] = messageSlots[p.key]?.includes(n)
+              ? t(match[i + 1])
+              : match[i + 1];
           });
           return format(p.value, args);
         }
@@ -89,6 +110,11 @@ var ZRAI18n = (() => {
   }
   return {
     t,
+    isLabel(key, value) {
+      return (
+        key === value || (Object.hasOwn(strings, key) && strings[key] === value)
+      );
+    },
     init,
     resolve,
     staticDOM,

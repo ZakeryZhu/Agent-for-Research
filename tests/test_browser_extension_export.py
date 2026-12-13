@@ -65,9 +65,7 @@ def test_mac_export_is_a_real_stable_folder_with_same_identity(
     for path in browser_install.mac_manifest_paths():
         host = json.loads(path.read_text())
         assert host["path"] == str(root / "browser-host")
-        assert host["allowed_origins"] == [
-            "chrome-extension://" + result["extension_id"] + "/"
-        ]
+        assert host["allowed_origins"] == browser_install.allowed_origins(key)
     assert not list(destination.parent.glob(".browser-extension-*"))
 
 
@@ -232,7 +230,10 @@ def test_export_does_not_write_through_symlinks(bundle, tmp_path, location):
     assert (elsewhere / "personal.txt").read_text() == "untouched"
 
 
-def test_windows_exports_visible_folder_and_registers_bundled_host(bundle, monkeypatch):
+@pytest.mark.parametrize("export_extension", [True, False])
+def test_windows_exports_visible_folder_and_registers_bundled_host(
+    bundle, monkeypatch, export_extension
+):
     root, destination = bundle
     monkeypatch.setattr(sys, "platform", "win32")
     (root / "BrowserHost.exe").write_bytes(b"synthetic executable")
@@ -257,10 +258,17 @@ def test_windows_exports_visible_folder_and_registers_bundled_host(bundle, monke
         ),
     )
     monkeypatch.setitem(sys.modules, "winreg", registry)
-    result = browser_install.install(root)
-    assert result["extension_path"] == str(destination)
+    result = browser_install.install(root, export_extension=export_extension)
+    assert result["extension_path"] == (str(destination) if export_extension else None)
+    assert result["store_ready"] is True
     assert len(registrations) == 2
-    assert snapshot(destination) == snapshot(root / "browser-extension")
+    if export_extension:
+        assert snapshot(destination) == snapshot(root / "browser-extension")
+    else:
+        assert not destination.exists()
+    native = json.loads((root / "browser-native-host.json").read_text())
+    key = json.loads((root / "browser-extension/manifest.json").read_text())["key"]
+    assert native["allowed_origins"] == browser_install.allowed_origins(key)
     assert json.loads((root / "browser-native-host.json").read_text())["path"] == str(
         root / "BrowserHost.exe"
     )
@@ -280,3 +288,73 @@ def test_first_publish_failure_restores_preexisting_empty_directory(
         browser_install.install(root)
     assert destination.is_dir() and not list(destination.iterdir())
     assert not list(destination.parent.glob(".browser-extension-*"))
+
+
+def test_automatic_host_setup_preserves_development_files(bundle):
+    root, destination = bundle
+    destination.mkdir(parents=True)
+    (destination / "personal.txt").write_text("keep existing files")
+    before = snapshot(destination)
+    assert browser_install.prepare_bundled_host(root) is True
+    assert snapshot(destination) == before
+    for path in browser_install.mac_manifest_paths():
+        value = json.loads(path.read_text())
+        assert value["path"] == str(root / "browser-host")
+
+
+def test_automatic_host_setup_failure_does_not_block_runtime(bundle, monkeypatch):
+    root, _ = bundle
+
+    def denied(*args, **kwargs):
+        raise PermissionError("synthetic permission denial")
+
+    monkeypatch.setattr(browser_install, "install", denied)
+    assert browser_install.prepare_bundled_host(root) is False
+    assert browser_install.prepare_bundled_host(root / "missing") is False
+
+
+def test_store_setup_preserves_existing_development_folder(bundle):
+    root, destination = bundle
+    destination.mkdir(parents=True)
+    (destination / "personal.txt").write_text("do not touch this folder")
+    before = snapshot(destination)
+    result = browser_install.install(root, export_extension=False)
+    assert result["store_ready"] is True and result["extension_path"] is None
+    assert snapshot(destination) == before
+    for path in browser_install.mac_manifest_paths():
+        value = json.loads(path.read_text())
+        assert value["allowed_origins"] == [
+            "chrome-extension://" + result["extension_id"] + "/",
+            "chrome-extension://kicpmaiahhhhnebkneanhnfhfagnbgil/",
+            "chrome-extension://ljjlhhokbinopdkjeioeodejpmhibdbg/",
+        ]
+
+
+@pytest.mark.parametrize(
+    "ident",
+    [
+        "cpgcpmojhaijmklipejgccbaiflnjegl",
+        "kicpmaiahhhhnebkneanhnfhfagnbgil",
+        "ljjlhhokbinopdkjeioeodejpmhibdbg",
+    ],
+)
+def test_mac_host_accepts_exact_identities_only(bundle, monkeypatch, ident):
+    from zotero_research import browser_host, mac_browser_host
+
+    root, _ = bundle
+    monkeypatch.setenv("ZRA_BUNDLE_ROOT", str(root))
+    calls = []
+    monkeypatch.setattr(browser_host, "main", lambda: calls.append("connected"))
+    origin = "chrome-extension://" + ident + "/"
+    for candidate in (
+        origin + "extra",
+        origin.replace("chrome-", ""),
+        origin.upper(),
+        origin.replace(ident, ident + "a"),
+    ):
+        monkeypatch.setattr(sys, "argv", ["browser-host", candidate])
+        assert mac_browser_host.main() == 2
+        assert not calls
+    monkeypatch.setattr(sys, "argv", ["browser-host", origin])
+    assert mac_browser_host.main() == 0
+    assert calls == ["connected"]

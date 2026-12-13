@@ -7,56 +7,26 @@ from thesis_research.tinyfish import (
     OnlinePaperReader,
     search_domains,
     EXTRACTOR_VERSION,
+    MAX_QUERY_CHARS,
+    TinyFishSearchError,
+    _canonical_url,
 )
 from .browser_reader import BrowserPaperReader
 from .browser_bridge import safe_url
+from .browser_sites import (
+    PUBLIC_SITES,
+    SITES,
+    host_matches,
+    requested_domains,
+    site_domain,
+)
+from .fulltext_links import direct_pdf_url
 
 
-SITES = {"cnki.net": "知网", "webofscience.com": "Web of Science"}
-PUBLIC_SITES = {"wikipedia.org": "维基百科"}
 ENTRIES = {
     "cnki.net": "https://kns.cnki.net/kns8s/search",
     "webofscience.com": "https://www.webofscience.com/wos/woscc/basic-search",
 }
-
-
-def host_matches(host, domain):
-    return host == domain or host.endswith("." + domain)
-
-
-def site_domain(url):
-    host = (urlsplit(url).hostname or "").lower()
-    return next(
-        (domain for domain in (*SITES, *PUBLIC_SITES) if host_matches(host, domain)),
-        host.removeprefix("www."),
-    )
-
-
-def requested_domains(question):
-    found = []
-    for pattern, domain in (
-        (r"知网|(?<![a-z])CNKI(?![a-z])", "cnki.net"),
-        (r"(?<![a-z])WoS(?![a-z])|Web\s+of\s+Science", "webofscience.com"),
-        (
-            r"(?<![a-z])(?:Taylor|Tylor)\s*(?:&|and)?\s*Francis(?![a-z])|(?<![a-z])tandfonline(?![a-z])",
-            "tandfonline.com",
-        ),
-        (r"(?:华中科技大学|华科)图书馆", "lib.hust.edu.cn"),
-        (r"维基百科|\bWikipedia\b", "wikipedia.org"),
-    ):
-        for match in re.finditer(pattern, question, re.I):
-            if re.search(
-                r"(?:不要|不用|不在|无需)(?:在|去)?\s*$",
-                question[max(0, match.start() - 6) : match.start()],
-            ):
-                continue
-            found.append(domain)
-            break
-    for url in re.findall(r"https://[^\s<>\]）)]+", question):
-        domain = site_domain(url.rstrip("。，；,;"))
-        if domain:
-            found.append(domain)
-    return list(dict.fromkeys(found))
 
 
 class BrowserRoutes:
@@ -161,7 +131,7 @@ class BrowserRoutes:
         ]
         if not sessions:
             raise ValueError(
-                f"尚未连接{SITES.get(domain, domain)}可用的浏览器。请在扩展中一次性授权连接{self.preferred or 'Chrome 或 Edge'}。"
+                f"尚未连接{SITES.get(domain, domain)}可用的浏览器。请确认{self.preferred or 'Chrome 或 Edge'}已打开，扩展已启用且未暂停连接。"
             )
         target = (
             url
@@ -188,6 +158,29 @@ class BrowserRoutes:
             returned = binding.close(return_to_app=return_to_app) or returned
         return returned
 
+    def public_search(self, check):
+        """Use a dedicated search tab in a browser authorized for this task."""
+        key = "public-search"
+        if key in self.bindings:
+            return self.bindings[key]
+        active = {s["id"] for s in self.bridge.public()["sessions"]}
+        sessions = [
+            s
+            for s in self.sessions
+            if s["id"] in active
+            and (not self.preferred or s["browser"] == self.preferred)
+        ]
+        if not sessions:
+            raise ValueError("没有本轮已授权且仍连接的浏览器可用于检索。")
+        # Prefer an in-use browser; never navigate an unrelated existing tab.
+        sessions.sort(key=lambda s: not bool(s["tabs"]))
+        check()
+        binding = self.bridge.open_tab(
+            sessions[0]["id"], "https://www.bing.com/", check
+        )
+        self.bindings[key] = binding
+        return binding
+
 
 class AutoOnlinePaperReader(BrowserPaperReader):
     """One source catalogue and reading ledger across public and local websites."""
@@ -200,6 +193,11 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         self.binding = None
         self.search_query, self.search_page = None, 0
         self.site_pages = {}
+        self.public_search_error = None
+        self.public_fetch_error = None
+        self.public_search_state = (None, 0)
+        self.source_bindings = {}
+        self.url_bindings = {}
         names = [
             (SITES.get(site) or site) + "（" + site + "）"
             for site in routes.sites
@@ -221,7 +219,13 @@ class AutoOnlinePaperReader(BrowserPaperReader):
             "需要可读全文时，优先检查结果标注 Full access/Open access 的相关候选；标记和 /doi/full/ 路径本身不证明已经取得全文。"
             "必须实际打开候选并读取正文。某篇无法读取时继续检查其他相关候选及返回的下一页，直到满足用户数量或可说明的检索边界；不得由一篇失败推断整个网站不可读。"
             "工具能读取 HTML 正文和真实 PDF 入口；不得把一次提取失败说成工具永远不支持 PDF，或要求用户代替检索、复制正文。"
-            "未指定网站时可用公网检索。仅在工具返回 next_page 时继续翻页。"
+            "下载失败、非 PDF 响应、阅读器未取得文字、URL 中的 trial 参数都不能证明账号无订阅。"
+            "只有工具明确返回 access_denied/preview_only 才能说明对应限制；其他失败只能说明本轮未读取成功。"
+            "未指定网站时直接调用 search_online_papers，不需要用户补充网址或安装另一种检索服务。"
+            "云端检索停用或未配置时，通过已连接浏览器的搜索引擎检索；"
+            "启用云端检索时优先使用云端服务，失败后可使用本轮已授权浏览器接续检索。"
+            "仅在工具返回 next_page 时继续翻页；"
+            "此时返回的是网页候选，论文身份与全文仍须打开来源核验。"
             "登录或验证需要用户在原网页完成；不得把未连接的登录网站替换为公网搜索。"
         )
         self.allowed_urls.update(routes.requested_urls)
@@ -240,10 +244,45 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         )
         return binding
 
+    def _ingest(self, page, source=""):
+        rows = super()._ingest(page, source)
+        if self.binding:
+            for row in rows:
+                self.source_bindings[row["source"]] = self.binding
+                self.url_bindings[_canonical_url(row["url"])] = self.binding
+            for link in page.get("links", [])[:300]:
+                try:
+                    url = safe_url(link.get("url"))
+                except ValueError:
+                    continue
+                self.url_bindings[_canonical_url(url)] = self.binding
+        return rows
+
+    def _source_browser(self, paper):
+        # Read a result through the browser lease which discovered it. Opening
+        # another primary tab first duplicates navigation, can time out before
+        # the actual reading tab starts, and downloads can close that primary tab.
+        binding = self.source_bindings.get(
+            paper.get("source")
+        ) or self.url_bindings.get(_canonical_url(paper["url"]))
+        if binding is None and direct_pdf_url(paper["url"]):
+            binding = self.routes.public_search(self.check)
+        if binding is None:
+            return self._browser(site_domain(paper["url"]), paper["url"])
+        self.binding = binding
+        self.on_route(
+            {
+                "transport": "local_browser",
+                "site": site_domain(paper["url"]),
+                **binding.describe(),
+            }
+        )
+        return binding
+
     def _cloud(self, domains, domain_type=None):
         if not self.key:
             raise ValueError(
-                "公网检索尚未配置。可指定已连接的网站检索，或在设置中填写 TinyFish Key。"
+                "请先授权连接 Chrome / Edge 浏览器，或在设置中启用 TinyFish 并保存 Key。"
             )
         self.on_route(
             {
@@ -265,6 +304,10 @@ class AutoOnlinePaperReader(BrowserPaperReader):
 
     def search(self, query, domains=(), page=1, domain_type=""):
         self.check()
+        if not 0 < len(query.strip()) <= MAX_QUERY_CHARS:
+            raise ValueError(f"请输入 1–{MAX_QUERY_CHARS} 字的联网检索词")
+        if type(page) is not int or page < 1:
+            raise ValueError("page 从 1 开始")
         if domain_type not in ("", "web", "research_paper"):
             raise ValueError("domain_type 只能为 web 或 research_paper。")
         domains = (
@@ -296,6 +339,8 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                 return BrowserPaperReader.search(self, query, domains, page)
             finally:
                 self.site_pages[domain] = (self.search_query, self.search_page)
+        if self.public_search_error or not self.key and self.routes.sessions:
+            return self._public_browser_search(query, domains, page)
         if page != 1:
             raise ValueError("当前公网检索没有下一页，请调整关键词继续检索。")
         domain_type = (
@@ -304,12 +349,116 @@ class AutoOnlinePaperReader(BrowserPaperReader):
             else domain_type or "research_paper"
         )
         self._cloud(domains, domain_type)
-        return OnlinePaperReader.search(self, query, domains, domain_type=domain_type)
+        result = OnlinePaperReader.search(self, query, domains, domain_type=domain_type)
+        if result.get("search_error") and self.routes.sessions:
+            self.public_search_error = result["search_error"]
+            self.notify("公网检索暂不可用，正在通过已连接的浏览器继续检索…")
+            return self._public_browser_search(query, domains, page)
+        if result.get("fetch_error") and self.routes.sessions:
+            result["status"] = "已返回检索结果；原文读取将使用已连接的浏览器。"
+        return result
+
+    def _fetch_papers(self, papers):
+        # Search and fetch are independent services. A failed fetch must not
+        # discard search results or repeat the same network wait for every hit.
+        if self.public_fetch_error and self.routes.sessions:
+            raise self.public_fetch_error
+        try:
+            return super()._fetch_papers(papers)
+        except TinyFishSearchError as exc:
+            self.public_fetch_error = exc
+            raise
+
+    def _browser_fetch(self, url, source, location, link_page):
+        self.notify(
+            "原文读取服务暂不可用，正在通过已连接的浏览器打开来源…"
+            if self.public_fetch_error
+            else "正在通过已连接的浏览器打开来源…"
+        )
+        binding = self._source_browser(self.papers.get(source) or {"url": url})
+        self.on_route(
+            {
+                "transport": "local_browser",
+                "purpose": "public_fetch_fallback"
+                if self.public_fetch_error
+                else "public_fetch",
+                "fallback": self.public_fetch_error.details()
+                if self.public_fetch_error
+                else None,
+                **binding.describe(),
+            }
+        )
+        if source:
+            self.papers[source]["transport"] = "local_browser"
+        return BrowserPaperReader.open_source(self, url, source, location, link_page)
+
+    def _public_open_source(self, url, source, location, link_page):
+        if not self.key and self.routes.sessions:
+            return self._browser_fetch(url, source, location, link_page)
+        if not self.public_fetch_error:
+            self._cloud([site_domain(url)])
+            result = OnlinePaperReader.open_source(
+                self, url, source, location, link_page
+            )
+            error = result.get("fetch_error")
+            if not error or not self.routes.sessions:
+                return result
+            self.public_fetch_error = TinyFishSearchError(
+                result["status"],
+                code=error["code"],
+                status=error["http_status"],
+                attempts=error["attempts"],
+            )
+        if not self.routes.sessions:
+            return OnlinePaperReader.open_source(self, url, source, location, link_page)
+        return self._browser_fetch(url, source, location, link_page)
+
+    def _public_browser_search(self, query, domains, page):
+        self.binding = self.routes.public_search(self.check)
+        self.search_query, self.search_page = self.public_search_state
+        self.on_route(
+            {
+                "transport": "local_browser",
+                "purpose": "public_search_fallback"
+                if self.public_search_error
+                else "public_search",
+                "fallback": self.public_search_error,
+                **self.binding.describe(),
+            }
+        )
+        scoped = (
+            query
+            if not domains
+            else ("(" + query + ") (" + " OR ".join("site:" + d for d in domains) + ")")
+        )
+        try:
+            result = BrowserPaperReader.search(
+                self, scoped, page=page, domain_type="web"
+            )
+        finally:
+            self.public_search_state = (self.search_query, self.search_page)
+        candidates = result["candidates"]
+        if domains:
+            candidates = [
+                p
+                for p in candidates
+                if any(
+                    host_matches(urlsplit(p["url"]).hostname or "", d) for d in domains
+                )
+            ]
+        for entry in candidates:
+            self.papers[entry["source"]]["source_kind"] = "webpage"
+            entry["source_kind"] = "webpage"
+        result.update(
+            candidates=candidates,
+            domain_type="web",
+            transport="local_browser",
+            status="已通过浏览器返回网页候选；请打开原始来源核验内容。",
+        )
+        return result
 
     def open_source(self, url, source="", location=0, link_page=1):
         # Validate before opening a new browser tab, not after that side effect.
-        from thesis_research.tinyfish import _canonical_url
-
         url = safe_url(url)
         known = self.known_urls()
         if _canonical_url(url) not in {_canonical_url(x) for x in known}:
@@ -325,10 +474,15 @@ class AutoOnlinePaperReader(BrowserPaperReader):
             ),
             {},
         )
+        if direct_pdf_url(url) or _canonical_url(url) in self.url_bindings:
+            self._source_browser(paper or {"url": url})
+            return BrowserPaperReader.open_source(
+                self, url, source, location, link_page
+            )
         if paper.get("transport") == "local_browser":
             # Publisher links reached from WoS must use the same browser/profile,
             # even when another connected browser also has that publisher open.
-            self._browser(site_domain(paper["url"]), paper["url"])
+            self._source_browser(paper)
             return BrowserPaperReader.open_source(
                 self, url, source, location, link_page
             )
@@ -338,8 +492,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                 self, url, source, location, link_page
             )
         if paper.get("source_kind") == "webpage" or domain in PUBLIC_SITES:
-            self._cloud([domain])
-            return OnlinePaperReader.open_source(self, url, source, location, link_page)
+            return self._public_open_source(url, source, location, link_page)
         if (
             self.routes.matches(domain)
             or domain in SITES
@@ -356,8 +509,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
             return BrowserPaperReader.open_source(
                 self, url, source, location, link_page
             )
-        self._cloud([domain])
-        return OnlinePaperReader.open_source(self, url, source, location, link_page)
+        return self._public_open_source(url, source, location, link_page)
 
     def _load(self, source):
         paper = self.papers.get(source)
@@ -375,7 +527,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                 if not paper.get("sections"):
                     paper["fetch_checked"] = False
                     self.pages.pop(source, None)
-            self._browser(site_domain(paper["url"]), paper["url"])
+            self._source_browser(paper)
             self._read_already_open_body(source)
             if not hasattr(self, "_metadata_checked_sources"):
                 self._metadata_checked_sources = set()
@@ -394,9 +546,28 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                 self.open_source(paper["url"], source)
                 paper.update(fetch_checked=True, extractor_version=EXTRACTOR_VERSION)
             return BrowserPaperReader._load(self, source)
+        if (
+            paper
+            and not self.key
+            and self.routes.sessions
+            and not paper.get("fetch_checked")
+        ):
+            self._browser_fetch(paper["url"], source, 0, 1)
+            paper.update(fetch_checked=True, extractor_version=EXTRACTOR_VERSION)
+            return BrowserPaperReader._load(self, source)
         if paper and not paper.get("fetch_checked"):
             self._cloud([site_domain(paper.get("url", ""))])
-        return OnlinePaperReader._load(self, source)
+        try:
+            return OnlinePaperReader._load(self, source)
+        except TinyFishSearchError as exc:
+            if not paper or not self.routes.sessions:
+                raise
+            self.public_fetch_error = exc
+            self._browser_fetch(paper["url"], source, 0, 1)
+            # Build read receipts from the actual browser response. An access
+            # barrier or an empty response still cannot count as read text.
+            paper.update(fetch_checked=True, extractor_version=EXTRACTOR_VERSION)
+            return BrowserPaperReader._load(self, source)
 
     def _read_already_open_body(self, source):
         """Reuse a reader the user already unlocked, without copying its login state."""

@@ -43,6 +43,21 @@ for (const locale of ['zh-CN', 'en-US']) {
     {
       name: 'English',
       excerpt: 'Readable English\nline wraps.\n\nA real paragraph.'
+    },
+    {
+      name: 'Historical online abstract',
+      excerpt_kind: 'abstract',
+      excerpt: 'Original abstract from the source.\n\nA second paragraph.'
+    },
+    {
+      name: 'Unavailable historical excerpt',
+      excerpt_kind: 'unavailable',
+      excerpt: ''
+    },
+    {
+      name: 'Search result',
+      excerpt_kind: 'snippet',
+      excerpt: 'An actual search snippet.'
     }
   ];
   const before = JSON.stringify(refs);
@@ -60,6 +75,22 @@ for (const locale of ['zh-CN', 'en-US']) {
     'Readable English line wraps.\n\nA real paragraph.'
   );
   assert.equal(excerpts[1].querySelector('.zra-source-gap'), null);
+  assert.equal(excerpts[2].textContent, refs[2].excerpt);
+  const sources = panel.querySelectorAll('.zra-source');
+  assert.match(
+    sources[2].textContent,
+    locale === 'en-US' ? /Abstract excerpt/ : /摘要片段/
+  );
+  assert.match(
+    sources[3].textContent,
+    locale === 'en-US' ? /No source excerpt was saved/ : /未保存原文片段/
+  );
+  assert.equal(sources[3].querySelector('.zra-source-excerpt'), null);
+  assert.match(
+    sources[4].textContent,
+    locale === 'en-US' ? /Search snippet/ : /检索片段/
+  );
+  assert.ok(!panel.textContent.includes('沿用历史来源'));
   assert.match(
     panel.querySelector('.zra-source-notice').textContent,
     locale === 'en-US' ? /unreadable source characters/ : /未能识别的原文字符/

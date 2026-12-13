@@ -18,6 +18,13 @@ from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
 
 
+def string_pin(block, name):
+    matches = re.findall(r"\b" + re.escape(name) + r"\s*:\s*'([^']+)'", block)
+    if len(matches) != 1:
+        raise ValueError("Installer pin missing or duplicated: " + name)
+    return matches[0]
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--archive", required=True)
@@ -29,7 +36,7 @@ def main():
     versions = json.loads((root / "versions.json").read_text(encoding="utf-8"))
     installer = (root / "plugin/runtime-installer.js").read_text(encoding="utf-8")
     pins = re.search(r"    win: \{(.*?)\n    \}", installer, re.S)[1]
-    pinned = lambda name: re.search(r"\b" + name + r": '([^']+)'", pins)[1]
+    pinned = lambda name: string_pin(pins, name)
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
     checks = []
 

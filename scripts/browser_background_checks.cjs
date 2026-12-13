@@ -554,6 +554,108 @@ async function wait(fn) {
     'PDF • 305.1 KB'
   );
   chrome.scripting.executeScript = injectBeforeShell;
+  // Exercise lazy PDF pages without waiting through real rendering delays.
+  const beforePDFTimer = context.setTimeout;
+  context.setTimeout = (fn, ms) => setTimeout(fn, ms >= 150 ? 2 : ms);
+  let pdfPage = 1,
+    lateFirstPage = false;
+  const pageMoves = [];
+  chrome.scripting.executeScript = async (input) => {
+    const url = map.get(input.target.tabId)?.url || '';
+    if (input.target.tabId === 202 && url.includes('/reader/flowpdf')) {
+      if (input.args[0] === 'materialize_pdf_page') {
+        pdfPage = input.args[1].page;
+        pageMoves.push(pdfPage);
+        return [{ result: { acted: true, url } }];
+      }
+      return [
+        {
+          result: {
+            url,
+            kind: 'article',
+            paged_reader: {
+              id: 'same-paper',
+              pages: [1, 2, 3],
+              loaded: lateFirstPage && pdfPage === 1 ? [] : [pdfPage]
+            },
+            candidates: [
+              {
+                title: 'Observed paper',
+                url,
+                body_truncated: true,
+                sections:
+                  lateFirstPage && pdfPage === 1
+                    ? []
+                    : [
+                        ...(lateFirstPage && pdfPage === 2
+                          ? [
+                              {
+                                title: 'PDF file page 1',
+                                text: 'Original page 1'
+                              }
+                            ]
+                          : []),
+                        {
+                          title: 'PDF file page ' + pdfPage,
+                          text: 'Original page ' + pdfPage
+                        }
+                      ]
+              }
+            ]
+          }
+        }
+      ];
+    }
+    return injectBeforeShell(input);
+  };
+  const priorFocus = navigations.filter((n) => n.active).length;
+  command({
+    id: 'cnki-pages',
+    tab_id: 201,
+    action: 'open',
+    url: 'https://kns.cnki.net/reader/flowpdf?filename=TEST'
+  });
+  for (let n = 0; n < 6 && !messages.some((m) => m.id === 'cnki-pages'); n++)
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  const paged = messages.find((m) => m.id === 'cnki-pages').result;
+  assert.deepEqual(pageMoves, [2, 3]);
+  assert.equal(
+    paged.candidates[0].sections.length,
+    3,
+    'retain pages when viewer virtualizes preceding text'
+  );
+  assert.equal(paged.candidates[0].body_truncated, false);
+  lateFirstPage = true;
+  pdfPage = 1;
+  pageMoves.length = 0;
+  command({
+    id: 'cnki-delayed-page',
+    tab_id: 201,
+    action: 'open',
+    url: 'https://kns.cnki.net/reader/flowpdf?filename=TEST'
+  });
+  for (
+    let n = 0;
+    n < 40 && !messages.some((m) => m.id === 'cnki-delayed-page');
+    n++
+  )
+    await new Promise((resolve) => setTimeout(resolve, 150));
+  const delayed = messages.find((m) => m.id === 'cnki-delayed-page').result;
+  assert.deepEqual(pageMoves, [1, 2, 3]);
+  assert.equal(delayed.candidates[0].sections.length, 3);
+  assert.equal(
+    delayed.candidates[0].body_truncated,
+    false,
+    'a page arriving during a later load must clear the incomplete state'
+  );
+  assert.equal(delayed.message, undefined);
+  assert.equal(
+    navigations.filter((n) => n.active).length,
+    priorFocus,
+    'reader pagination stays in background'
+  );
+  chrome.scripting.executeScript = injectBeforeShell;
+  context.setTimeout = beforePDFTimer;
   // HUST/Scopus can expose usable-looking navigation links before their record.
   let libraryShells = 0,
     indexShells = 0;
@@ -666,8 +768,13 @@ async function wait(fn) {
     clearInterval,
     AbortController,
     crypto: { randomUUID: () => 'pdf-ticket' },
-    fetch: async (url) => {
+    fetch: async (url, options) => {
       assert.equal(url, pdfURL);
+      assert.equal(
+        options.redirect,
+        'error',
+        'generic redirects remain blocked'
+      );
       let delivered = false;
       return {
         ok: true,
@@ -705,6 +812,148 @@ async function wait(fn) {
   chrome.tabs.update = previousUpdate;
   chrome.tabs.get = previousGet;
   chrome.scripting.executeScript = injectBeforeShell;
+  // arXiv identifier searches redirect straight to an abstract record, with no
+  // results-list document. The record must match the requested identifier.
+  map.set(401, {
+    id: 401,
+    url: 'https://arxiv.org/search/',
+    status: 'complete'
+  });
+  let directId = '',
+    redirectId = '1706.03762';
+  const beforeIdentifier = chrome.scripting.executeScript;
+  chrome.scripting.executeScript = async (input) => {
+    if (input.target.tabId !== 401) return beforeIdentifier(input);
+    const action = input.args[0];
+    if (action === 'search_entry') return [{ result: { ready: true } }];
+    if (action === 'search') {
+      directId = redirectId;
+      map.get(401).url = 'https://arxiv.org/abs/' + directId;
+      return [{ result: { acted: true } }];
+    }
+    return [
+      {
+        result: directId
+          ? {
+              url: map.get(401).url,
+              kind: 'article',
+              candidates: [
+                { title: 'Attention Is All You Need', url: map.get(401).url }
+              ],
+              links: []
+            }
+          : {
+              url: map.get(401).url,
+              kind: 'navigation',
+              candidates: [],
+              search_ready: true,
+              links: []
+            }
+      }
+    ];
+  };
+  for (const id of ['arxiv-identifier', 'arxiv-identifier-repeat']) {
+    command({ id, tab_id: 401, action: 'search', query: '1706.03762' });
+    await wait(() => messages.some((m) => m.id === id));
+    assert.equal(
+      messages.find((m) => m.id === id).result.kind,
+      'article',
+      'exact identifier redirect must be accepted, including repeat searches'
+    );
+  }
+  command({
+    id: 'arxiv-identifier-title',
+    tab_id: 401,
+    action: 'search',
+    query: '1706.03762 Attention Is All You Need'
+  });
+  await wait(() => messages.some((m) => m.id === 'arxiv-identifier-title'));
+  assert.equal(
+    messages.find((m) => m.id === 'arxiv-identifier-title').result.kind,
+    'article',
+    'arXiv also redirects an identifier followed by the matching article title'
+  );
+  command({
+    id: 'arxiv-identifier-wrong-title',
+    tab_id: 401,
+    action: 'search',
+    query: '1706.03762 A Different Paper'
+  });
+  await wait(() =>
+    messages.some((m) => m.id === 'arxiv-identifier-wrong-title')
+  );
+  assert.ok(
+    messages.find((m) => m.id === 'arxiv-identifier-wrong-title').result.error,
+    'conflicting title must not be silently discarded'
+  );
+  directId = '';
+  redirectId = '2612.13157';
+  map.get(401).url = 'https://arxiv.org/search/';
+  command({
+    id: 'arxiv-wrong-identifier',
+    tab_id: 401,
+    action: 'search',
+    query: '1706.03762'
+  });
+  await wait(() => messages.some((m) => m.id === 'arxiv-wrong-identifier'));
+  assert.ok(
+    messages.find((m) => m.id === 'arxiv-wrong-identifier').result.error,
+    'a different article must not be treated as the requested result'
+  );
+  chrome.scripting.executeScript = beforeIdentifier;
+  // CNKI can explicitly return an unavailable-data notice instead of results.
+  // Preserve that error promptly, without confusing it with a zero-hit search.
+  map.set(402, {
+    id: 402,
+    url: 'https://kns.cnki.net/kns8s/search',
+    status: 'complete'
+  });
+  let cnkiSubmitted = false,
+    cnkiSnapshots = 0;
+  const beforeUnavailable = chrome.scripting.executeScript;
+  chrome.scripting.executeScript = async (input) => {
+    if (input.target.tabId !== 402) return beforeUnavailable(input);
+    if (input.args[0] === 'search_entry') return [{ result: { ready: true } }];
+    if (input.args[0] === 'search') {
+      cnkiSubmitted = true;
+      return [{ result: { acted: true } }];
+    }
+    cnkiSnapshots++;
+    return [
+      {
+        result: cnkiSubmitted
+          ? {
+              url: map.get(402).url,
+              kind: 'navigation',
+              candidates: [],
+              error: '知网提示：暂无数据，请稍后重试。'
+            }
+          : {
+              url: map.get(402).url,
+              kind: 'results',
+              candidates: [
+                { title: 'Earlier results', url: 'https://kns.cnki.net/record' }
+              ]
+            }
+      }
+    ];
+  };
+  command({
+    id: 'cnki-unavailable',
+    tab_id: 402,
+    action: 'search',
+    query: 'paper title author'
+  });
+  await wait(() => messages.some((m) => m.id === 'cnki-unavailable'));
+  assert.match(
+    messages.find((m) => m.id === 'cnki-unavailable').result.error,
+    /暂无数据/
+  );
+  assert.ok(
+    cnkiSnapshots < 10,
+    'an explicit completed site failure must not exhaust the loading timeout'
+  );
+  chrome.scripting.executeScript = beforeUnavailable;
   await request({ type: 'disconnect', tab: 33 });
   await request({ type: 'disconnect', tab: 21 });
   assert.equal((await request({ type: 'status' })).tabs.length, 0);

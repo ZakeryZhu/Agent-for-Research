@@ -85,10 +85,8 @@ async function runChecks() {
       'position:fixed;left:24px;top:24px;width:700px;height:720px;max-height:85vh;overflow:auto;background:white;z-index:2147483647;padding:18px;border:1px solid #ced5dc;';
     win.document.documentElement.append(root);
     await a.renderSettings(win, root);
-    for (const panel of root.querySelectorAll(
-      ':scope > .zra-service-settings,:scope > .zra-model-catalog,:scope > .zra-online-settings'
-    ))
-      panel.open = true;
+    root.querySelector('[data-settings-tab=models]').click();
+    await new Promise((resolve) => win.setTimeout(resolve, 100));
     const row = root.querySelector('[data-chat-model-id="capacity-glm"]');
     row.querySelector('details').open = true;
     const ctx = row.querySelector('[data-field="context_window"]'),

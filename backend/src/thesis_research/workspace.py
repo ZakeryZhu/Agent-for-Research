@@ -944,15 +944,20 @@ class ChatWorkspace:
         from .online_history import (
             task_activity_papers,
             task_reading_label,
-            persisted_papers,
+            presentation_excerpts,
         )
 
         current_online = task_activity_papers(self.store, conversation, task_id)
-        current_online_by_source = {paper["source"]: paper for paper in current_online}
-        saved_online_sources = {
-            paper["source"]
-            for paper in persisted_papers(self.store, conversation, task_id)
-        }
+        online_excerpts = presentation_excerpts(
+            self.store,
+            conversation,
+            task_id,
+            {
+                source
+                for citation in (review.citations if review else [])
+                for source in citation["sources"]
+            },
+        )
         legacy_answer, unresolved_citations = _answer_display(task.get("result"), refs)
         if review:
             legacy_answer, unresolved_citations = review.text, review.unresolved
@@ -988,25 +993,13 @@ class ChatWorkspace:
                         known.add(cid)
             for citation in review.citations:
                 if citation["sources"]:
-                    activity = next(
+                    excerpt = next(
                         (
-                            current_online_by_source[s]
+                            online_excerpts[s]
                             for s in citation["sources"]
-                            if s in current_online_by_source
+                            if online_excerpts[s]["excerpt"]
                         ),
-                        None,
-                    )
-                    label = (
-                        "本轮引用 · " + task_reading_label(activity)
-                        if activity
-                        else (
-                            "已保存来源 · "
-                            if any(
-                                s in saved_online_sources for s in citation["sources"]
-                            )
-                            else "沿用历史来源 · "
-                        )
-                        + citation.get("reading_label", "")
+                        {"excerpt": "", "excerpt_kind": "unavailable"},
                     )
                     refs.append(
                         dict(
@@ -1017,7 +1010,7 @@ class ChatWorkspace:
                             url=citation["url"],
                             source=citation["sources"][0],
                             pages=[],
-                            excerpt=label,
+                            **excerpt,
                             chunk_id=None,
                             pdf=False,
                             metadata_missing=citation["metadata_missing"],

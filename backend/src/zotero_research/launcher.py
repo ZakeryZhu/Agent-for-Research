@@ -67,6 +67,9 @@ def main():
         else secrets.token_urlsafe(48)
     )
     atomic_json(pairing, {"service": SERVICE_ID, "token": token, "protocol": PROTOCOL})
+    from .browser_install import prepare_bundled_host
+
+    prepare_bundled_host()
     listener = socket.socket()
     try:
         listener.bind(("127.0.0.1", 23951))

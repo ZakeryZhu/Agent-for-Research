@@ -110,6 +110,35 @@ def test_legacy_read_adds_choices_without_rewriting_disk_or_keys(tmp_path):
     assert "synthetic-shared-key" not in json.dumps(public)
 
 
+def test_rerank_switch_persists_without_moving_the_model_or_credentials(tmp_path):
+    settings = configured(tmp_path)
+    original = settings.public()
+    assert original["rerank_enabled"] is True
+
+    def runtime(*_):
+        return SimpleNamespace(
+            settings=settings, worker=SimpleNamespace(close=lambda: None)
+        )
+
+    with TestClient(create_app("fixture", runtime)) as client:
+        headers = {"Authorization": "Bearer fixture"}
+        route = "/v1/rerank-test/settings/rerank"
+        invalid = client.put(route, headers=headers, json={"enabled": "false"})
+        assert invalid.status_code == 422
+        disabled = client.put(route, headers=headers, json={"enabled": False})
+        assert disabled.json() == {"enabled": False}
+        assert settings.public()["roles"] == original["roles"]
+        assert settings.public()["connections"] == original["connections"]
+        reopened = Settings(tmp_path, "models-test", settings.vault)
+        assert reopened.public()["rerank_enabled"] is False
+        assert research_config(tmp_path, reopened.snapshot()).rerank_enabled is False
+        settings.save(original)
+        assert settings.public()["rerank_enabled"] is False
+        assert client.put(route, headers=headers, json={"enabled": True}).json() == {
+            "enabled": True
+        }
+
+
 def test_same_model_id_uses_selected_connection_and_memory_is_independent(tmp_path):
     settings = configured(tmp_path)
     for choice, connection, url, key in (

@@ -40,6 +40,7 @@ async function startup({ id, rootURI }) {
   );
   Services.scriptloader.loadSubScript(rootURI + 'screenshot.js', scope);
   Services.scriptloader.loadSubScript(rootURI + 'chat-presentation.js', scope);
+  Services.scriptloader.loadSubScript(rootURI + 'settings-ui.js', scope);
   Services.scriptloader.loadSubScript(rootURI + 'chat-view.js', scope);
   Services.scriptloader.loadSubScript(rootURI + 'runtime-installer.js', scope);
   Services.scriptloader.loadSubScript(rootURI + 'client-settings.js', scope);

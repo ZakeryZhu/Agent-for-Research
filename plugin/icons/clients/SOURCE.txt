@@ -1,0 +1,4 @@
+Original-color client marks from @lobehub/icons-static-svg 1.107.0.
+Sources: codex-color.svg, claude-color.svg, antigravity-color.svg, deepseek-color.svg.
+https://github.com/lobehub/lobe-icons
+MIT license: ../providers/LICENSE.txt. Marks belong to their respective owners.

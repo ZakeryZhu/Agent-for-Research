@@ -70,7 +70,19 @@ its six tools remain read-only and scoped to the selected literature. Native web
 search needs no plugin online-search toggle. The plugin's separate browser/search
 workflow and its toggle remain available for API-mode conversations.
 
-Client questions and permission requests appear inside the Zotero composer.
+Antigravity can request permission separately for each literature tool call.
+For the six read-only tools, the adapter checks the `agent_for_research` server,
+tool identity and arguments before selecting the client's one-time permission.
+This does not grant a permanent permission. A generic MCP title alone never
+qualifies. Other servers, commands and file operations still follow the client's
+permission policy.
+
+Antigravity 调用插件的六个只读文献工具时，插件会核对服务名、工具名和参数，
+仅允许当次调用。每次读取仍受当前文献授权范围限制。其他服务、命令执行和
+文件操作继续遵循客户端的权限设置。
+
+Client questions and remaining permission requests appear inside the Zotero composer.
+Expand **View action details** to inspect an action before deciding.
 Users can select an offered answer, type their own answer, accept or reject an
 action, or cancel the question. Nothing is approved by the presence of a card:
 the response must target the live conversation, task and request. Stopping a task

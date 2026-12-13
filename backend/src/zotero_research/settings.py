@@ -377,6 +377,7 @@ class Settings:
 
     def public(self):
         data = self.read()
+        data.setdefault("rerank_enabled", True)
         connections = {c["id"]: c for c in data["connections"]}
         for choice in data["chat_models"]:
             from .capacity_catalog import defaults_for
@@ -446,6 +447,18 @@ class Settings:
             atomic_json(self.path, data)
             return self.public()["review_skill"]
 
+    def save_rerank(self, payload):
+        enabled = payload.get("enabled")
+        if type(enabled) is not bool:
+            raise ValueError("精排开关必须是布尔值")
+        with self.lock:
+            data = self.read()
+            if enabled and not data["roles"]["rerank"]["model"]:
+                raise ValueError("请先保存文献精排模型。")
+            data["rerank_enabled"] = enabled
+            atomic_json(self.path, data)
+            return {"enabled": enabled}
+
     def mineru_status(self):
         with self.lock:
             has_key = bool(self.mineru_vault.get("parse"))
@@ -487,10 +500,16 @@ class Settings:
         with self.lock:
             has_key = bool(self.tinyfish_vault.get("search"))
             storage = "session" if "search" in self.tinyfish_vault.session else "system"
-            return {"has_key": has_key, "key_storage": storage if has_key else "none"}
+            return {
+                "has_key": has_key,
+                "key_storage": storage if has_key else "none",
+                "enabled": self.read().get("tinyfish_enabled", True),
+            }
 
     def tinyfish_key(self):
         with self.lock:
+            if not self.read().get("tinyfish_enabled", True):
+                return None
             return self.tinyfish_vault.get("search")
 
     def save_tinyfish(self, payload):
@@ -502,6 +521,8 @@ class Settings:
             or len(key) > 2048
             or type(session_only) is not bool
             or type(clear) is not bool
+            or "enabled" in payload
+            and type(payload["enabled"]) is not bool
         ):
             raise ValueError("TinyFish Key 配置无效")
         key = key.strip()
@@ -512,12 +533,19 @@ class Settings:
                 self.tinyfish_vault.clear("search")
             elif key:
                 self.tinyfish_vault.put("search", key, session_only)
+            if "enabled" in payload:
+                data = self.read()
+                data["tinyfish_enabled"] = payload["enabled"]
+                atomic_json(self.path, data)
             return self.tinyfish_status()
 
     def test_tinyfish(self):
         from thesis_research.tinyfish import test_connection
 
-        key = self.tinyfish_key()
+        # An explicit test may use a disabled service's saved key. It never
+        # enables the service for research tasks or changes the saved setting.
+        with self.lock:
+            key = self.tinyfish_vault.get("search")
         if not key:
             raise ValueError("请先保存 TinyFish API Key")
         # Network I/O must not hold the settings lock or change stored keys.
@@ -849,6 +877,8 @@ class Settings:
                         "model": item["model"],
                         "key": self.vault.get(item["connection"]),
                     }
+            if data.get("rerank_enabled") is False:
+                roles["rerank"]["enabled"] = False
             if choice:
                 roles["main"]["model_choice"] = choice["id"]
                 from .capacity_catalog import with_defaults

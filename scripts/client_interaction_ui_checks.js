@@ -167,8 +167,8 @@ async function runChecks() {
     check('Cancellation is explicit', calls.at(-1)[2].option === 'cancel');
     a.clientRequests.set(tid, {
       id: 'approve',
-      client: 'Codex',
-      title: '客户端请求操作确认',
+      client: 'Antigravity',
+      title: 'other / library_status',
       detail: 'Synthetic native action\n<img src=x onerror=alert(1)>',
       options: [
         { id: 'allow', label: '允许本次' },
@@ -177,6 +177,28 @@ async function runChecks() {
     });
     v.renderComposer();
     check('Action content is text only', !v.clientRequest.querySelector('img'));
+    const details = v.clientRequest.querySelector('details');
+    const en = env.get('ZRA_UI_LANGUAGE') === 'en-US';
+    check(
+      'Approval identifies the server and hides technical details by default',
+      !details.open &&
+        v.clientRequest.querySelector('strong').textContent ===
+          (en
+            ? 'Antigravity · Review action: other / library_status'
+            : 'Antigravity · 请确认操作：other / library_status')
+    );
+    const before = calls.length;
+    await click(details.querySelector('summary'));
+    v.renderComposer();
+    check(
+      'Expanding details preserves the request without approving it',
+      details.open &&
+        details
+          .querySelector('pre')
+          .textContent.includes('Synthetic native action') &&
+        calls.length === before
+    );
+    await click(details.querySelector('summary'));
     for (const width of [340, 570]) {
       a.resizePanel(win, width, true);
       await frame();
@@ -193,10 +215,10 @@ async function runChecks() {
       model: ''
     });
     v.renderComposer();
-    check('Direct clients have no plugin web toggle', v.onlineLabel.hidden);
+    check('Direct clients have no plugin web toggle', v.onlineSearch.hidden);
     a.selectedModelChoice = realChoice;
     v.renderComposer();
-    check('API web toggle retained', !v.onlineLabel.hidden);
+    check('API web toggle retained', !v.onlineSearch.hidden);
     await frame();
     const b = v.box.getBoundingClientRect(),
       canvas = win.document.createElementNS(

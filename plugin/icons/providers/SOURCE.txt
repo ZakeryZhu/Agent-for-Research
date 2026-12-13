@@ -1,0 +1,3 @@
+Provider marks from @lobehub/icons-static-png 2.13.0 (light variants), resized for local use.
+https://github.com/lobehub/lobe-icons
+The marks belong to their respective owners.

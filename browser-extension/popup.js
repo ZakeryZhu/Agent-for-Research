@@ -6,7 +6,7 @@ var zraT =
           values[n] == null ? m : String(values[n])
         );
 ('use strict');
-const BUILD = '20261206.fulltext1';
+const BUILD = '20261211.auto-connect6';
 const statusEl = document.getElementById('status');
 const connectButton = document.getElementById('connect');
 const disconnectButton = document.getElementById('disconnect');
@@ -34,6 +34,8 @@ async function refresh() {
     }
     const linked = state.enabled;
     const linkedReady = linked && state.connected && !state.error;
+    connectButton.hidden = linked;
+    disconnectButton.hidden = !linked;
     connectButton.disabled = busy || linkedReady;
     disconnectButton.disabled = busy || !linked;
     connectButton.textContent = busy
@@ -42,7 +44,7 @@ async function refresh() {
         ? zraT('浏览器已连接')
         : linked
           ? zraT('立即重试连接')
-          : zraT('授权并连接浏览器');
+          : zraT('恢复连接');
     statusEl.textContent =
       zraT(actionError || state.error) ||
       (linked
@@ -51,7 +53,7 @@ async function refresh() {
               '浏览器已连接。回到 Zotero 开启 online search，直接说明要检索的网站，无需逐页连接。'
             )
           : zraT('正在自动连接本机运行组件…')
-        : zraT('首次授权一次，即可在此浏览器中按任务检索和阅读。'));
+        : zraT('浏览器连接已暂停。'));
   } finally {
     refreshing = false;
   }
@@ -63,8 +65,6 @@ connectButton.onclick = async () => {
   connectButton.disabled = true;
   connectButton.textContent = zraT('正在连接…');
   try {
-    if (!(await chrome.permissions.request({ origins: ['https://*/*'] })))
-      throw Error(zraT('未授予浏览器访问权限，尚未连接'));
     const result = await chrome.runtime.sendMessage({ type: 'connect' });
     if (result.error) throw Error(result.error);
   } catch (e) {
