@@ -10,6 +10,7 @@ from pathlib import Path
 
 from rag_chunking.docling_parser import file_sha256, stable_document_id
 from thesis_rag.embedding import EmbeddingConfigurationError
+from thesis_rag.metadata import ensure_fts
 from thesis_research.retrieval import query_terms_full
 from .text_store import store_text as store_text
 from .stages import VectorPaused
@@ -30,12 +31,7 @@ def stamp(path):
 
 def create_fts(rag, doc, cancelled=None):
     with rag.metadata.connect() as db:
-        db.execute(
-            "CREATE VIRTUAL TABLE IF NOT EXISTS plugin_fts USING fts5(chunk_id UNINDEXED,document_id UNINDEXED,text)"
-        )
-        db.execute(
-            "CREATE TABLE IF NOT EXISTS plugin_fts_commits(document_id TEXT PRIMARY KEY)"
-        )
+        ensure_fts(db)
         if db.execute(
             "SELECT 1 FROM plugin_fts_commits WHERE document_id=?", (doc,)
         ).fetchone():
