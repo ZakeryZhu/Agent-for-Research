@@ -327,6 +327,7 @@ class EnhancementWorker:
         mode = row["enhancement_mode"]
         root = cache_root(self.settings.directory, row["sha256"])
         enhanced = {}
+        processing_pages = False
         client = None
         try:
             native = json.loads((root / "native.json").read_text("utf-8"))
@@ -342,15 +343,11 @@ class EnhancementWorker:
                         or native["pages"][str(number)].get("native_usable")
                     ):
                         enhanced[str(number)] = value
-            # A process can exit after writing a checkpoint and before publishing.
-            # Recover that edition even when every page was already completed.
-            if enhanced:
-                self.publish_pages(row, native, enhanced)
             retry_pages = {int(n) for n, p in enhanced.items() if p.get("warnings")}
             remaining = [
                 n for n in numbers if str(n) not in enhanced or n in retry_pages
             ]
-            if mode == "cloud":
+            if remaining and mode == "cloud":
                 from .mineru import MinerUClient
 
                 key = self.settings.mineru_key()
@@ -358,6 +355,7 @@ class EnhancementWorker:
                     raise ValueError("请先保存 MinerU API Key")
                 client = MinerUClient(key, cancelled=lambda: self.cancelled(row))
             batch_size = 10 if mode == "cloud" else 1
+            processing_pages = True
             for i in range(0, len(remaining), batch_size):
                 if self.cancelled(row):
                     raise PdfPaused()
@@ -401,7 +399,6 @@ class EnhancementWorker:
                         or native["pages"][number].get("native_usable")
                     ):
                         enhanced[number] = page
-                self.publish_pages(row, native, enhanced)
                 if any(
                     not p.get("elements")
                     and not p.get("warnings")
@@ -415,6 +412,14 @@ class EnhancementWorker:
                     raise ValueError(
                         "部分页面尚未取得可核查正文，已保留其他页面，可重试"
                     )
+            # result.json is the per-page checkpoint. Publishing a growing prefix
+            # creates a new immutable document and reindexes all preceding pages.
+            # Also commit a complete set recovered after the last checkpoint.
+            processing_pages = False
+            if self.cancelled(row):
+                raise PdfPaused()
+            if enhanced:
+                self.publish_pages(row, native, enhanced)
             incomplete = sorted(
                 int(n) for n, p in enhanced.items() if p.get("warnings")
             )
@@ -468,6 +473,20 @@ class EnhancementWorker:
                     )
                 self.registry.finish_enhancement(row, "queued", reason)
             else:
+                # Keep useful pages on a terminal parse failure. A pause, an
+                # automatic retry or a failed publication must not add an edition.
+                if processing_pages and enhanced and row["enhancement_attempts"] >= 2:
+                    try:
+                        if not self.cancelled(row):
+                            self.publish_pages(row, native, enhanced)
+                    except Exception as publish_error:
+                        self.registry.event(
+                            row,
+                            "ocr",
+                            started,
+                            "partial_publish_failed",
+                            {"error": type(publish_error).__name__},
+                        )
                 reason = (
                     message[:260]
                     if isinstance(exc, ValueError)

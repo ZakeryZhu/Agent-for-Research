@@ -268,8 +268,11 @@ def test_partial_batch_publishes_later_pages_and_vectors_then_retries_only_faile
         return read_result(archive(rows), pages, dest)
 
     monkeypatch.setattr(MinerUClient, "parse", parse)
+    metadata = rt.base_rag().metadata
+    before = len(metadata.list_documents())
     rt.worker.enhancement.run(rt.registry.claim_enhancement())
     assert [x[0] for x in calls] == [list(range(1, 11)), [11, 12]]
+    assert len(metadata.list_documents()) == before + 1
     state = rt.registry.enhancement_status()[row["source_id"]]
     assert state["status"] == "partial" and "第 1 页" in state["reason"]
     assert rt.registry.claim_enhancement() is None
@@ -291,6 +294,7 @@ def test_partial_batch_publishes_later_pages_and_vectors_then_retries_only_faile
     rt.registry.retry_enhancement(row["source_id"])
     rt.worker.enhancement.run(rt.registry.claim_enhancement())
     assert calls[-1] == ([1], {"refresh": True})
+    assert len(metadata.list_documents()) == before + 2
     assert rt.registry.enhancement_status()[row["source_id"]]["status"] == "done"
     assert rt.registry.snapshot({"mode": "all"})["sources"][0]["pending_pages"] == []
 

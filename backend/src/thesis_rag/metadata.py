@@ -82,6 +82,39 @@ CREATE TABLE IF NOT EXISTS ingestion_jobs (
 """
 
 
+def ensure_fts(conn: sqlite3.Connection) -> None:
+    conn.execute(
+        "CREATE VIRTUAL TABLE IF NOT EXISTS plugin_fts USING fts5(chunk_id UNINDEXED,document_id UNINDEXED,text)"
+    )
+    conn.execute(
+        "CREATE TABLE IF NOT EXISTS plugin_fts_commits(document_id TEXT PRIMARY KEY)"
+    )
+
+
+def encode_fragments(fragments):
+    # Keep the normalized form directly accessible. Only exact duplicates can
+    # be reconstructed; normalized spans and differing source text are evidence.
+    packed = []
+    for fragment in fragments:
+        text = fragment.get("normalized_text")
+        if isinstance(text, str) and text == fragment.get("raw_text") == fragment.get(
+            "text"
+        ):
+            fragment = dict(fragment)
+            del fragment["raw_text"], fragment["text"]
+            fragment["_same_text_v1"] = True
+        packed.append(fragment)
+    return json.dumps(packed, ensure_ascii=False, separators=(",", ":"))
+
+
+def decode_fragments(value):
+    fragments = json.loads(value)
+    for fragment in fragments:
+        if fragment.pop("_same_text_v1", False):
+            fragment["raw_text"] = fragment["text"] = fragment["normalized_text"]
+    return fragments
+
+
 class MetadataStore:
     def __init__(self, path: Path) -> None:
         self.path = path
@@ -192,9 +225,7 @@ class MetadataStore:
                         chunk.get("prev_chunk_id"),
                         chunk.get("next_chunk_id"),
                         json.dumps(chunk.get("element_ids", []), ensure_ascii=False),
-                        json.dumps(
-                            chunk.get("source_fragments", []), ensure_ascii=False
-                        ),
+                        encode_fragments(chunk.get("source_fragments", [])),
                         chunk["chunking_version"],
                         document["embedding_model"],
                         chunk.get("embedding_text"),
@@ -303,9 +334,9 @@ class MetadataStore:
             "pages_json",
             "bboxes_json",
             "element_ids_json",
-            "source_fragments_json",
         ):
             item[field.removesuffix("_json")] = json.loads(item.pop(field))
+        item["source_fragments"] = decode_fragments(item.pop("source_fragments_json"))
         return item
 
     def get_chunk(self, chunk_id: str) -> dict[str, Any] | None:
