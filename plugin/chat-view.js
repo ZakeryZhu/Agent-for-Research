@@ -2201,8 +2201,8 @@ var ZRAChatView = (() => {
       if (!this.app.base) label = zraT('本地组件未连接');
       else if (!this.app.hasIndex) label = zraT('正在读取索引状态');
       else if (!rows.length) label = zraT('尚无已授权文献');
-      else if (!pending.length && !failed.length) label = zraT('索引就绪');
       else if (working) label = zraT('索引处理中');
+      else if (!pending.length && !failed.length) label = zraT('索引就绪');
       else if (q.pdf_paused && q.vector_paused) label = zraT('索引已暂停');
       else if (pending.length) label = zraT('索引待处理');
       else label = zraT('索引需处理');
@@ -2240,13 +2240,23 @@ var ZRAChatView = (() => {
       this.drawIndex();
       if (!this.app.base) return;
       try {
-        const info = await this.app.api(this.app.path('/index'));
+        const info = await this.app.indexDetails();
         if (this.indexPanel.hidden || !this.box.isConnected) return;
         this.app.adoptIndex(info);
         this.drawIndex(info);
       } catch (err) {
         this.app.error(err);
       }
+    }
+    indexRowStatus(r, q) {
+      if (r.ocr_status === 'running') return zraT('正在补充 OCR 或表格');
+      if (r.reason || r.ocr_reason) return zraT(r.reason || r.ocr_reason);
+      if (r.status === 'indexing') return zraT('正在提取文字层');
+      if (r.status === 'lexing') return zraT('正在建立关键词索引');
+      if (r.status === 'vectorizing') return zraT('正在向量化');
+      if (r.ocr_status === 'queued' || r.status === 'awaiting_ocr')
+        return q.ocr_paused ? zraT('已暂停') : zraT('等待 OCR');
+      return r.status;
     }
     drawIndex(info) {
       const { rows, q, failed } = this.indexInfo();
@@ -2303,13 +2313,24 @@ var ZRAChatView = (() => {
       const progress = new Map(
         (info?.pages || []).map((p) => [p.source_id, p])
       );
+      const running = rows.filter((r) => r.ocr_status === 'running');
+      const waiting = rows.filter(
+        (r) =>
+          r.ocr_status === 'queued' ||
+          (!r.ocr_status && r.status === 'awaiting_ocr')
+      );
+      const paused =
+        !running.length && waiting.find((r) => r.ocr_completed > 0);
+      if (waiting.length)
+        this.indexPanel.append(
+          this.el('p', zraT('等待 OCR') + ' · ' + waiting.length, 'zra-muted')
+        );
       const visible = new Map(
         [
-          ...rows.filter(
-            (r) =>
-              ['indexing', 'lexing', 'vectorizing', 'awaiting_ocr'].includes(
-                r.status
-              ) || r.ocr_status === 'running'
+          ...running,
+          ...(paused ? [paused] : []),
+          ...rows.filter((r) =>
+            ['indexing', 'lexing', 'vectorizing'].includes(r.status)
           ),
           ...failed
         ].map((r) => [r.source_id, r])
@@ -2319,19 +2340,7 @@ var ZRAChatView = (() => {
           p = progress.get(r.source_id);
         row.append(
           this.el('strong', r.title),
-          this.el(
-            'span',
-            zraT(r.reason || r.ocr_reason) ||
-              {
-                indexing: zraT('正在提取文字层'),
-                lexing: zraT('正在建立关键词索引'),
-                vectorizing: zraT('正在向量化'),
-                awaiting_ocr: zraT('等待 OCR，其他文献继续处理')
-              }[r.status] ||
-              (r.ocr_status === 'running'
-                ? zraT('正在补充 OCR 或表格')
-                : r.status)
-          )
+          this.el('span', this.indexRowStatus(r, q))
         );
         if (p?.ocr_candidates)
           row.append(

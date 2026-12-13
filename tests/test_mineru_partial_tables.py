@@ -248,9 +248,11 @@ def test_partial_batch_publishes_later_pages_and_vectors_then_retries_only_faile
     rt.settings.save_mineru({"api_key": "synthetic", "session_only": True})
     rt.registry.control_ocr("cloud", False, True)
     calls = []
+    live_counts = []
 
     def parse(self, path, pages, dest, **kwargs):
         calls.append((pages, kwargs))
+        live_counts.append(rt.registry.status()[0]["ocr_completed"])
         rows = []
         for idx, n in enumerate(pages):
             rows.append(
@@ -272,6 +274,8 @@ def test_partial_batch_publishes_later_pages_and_vectors_then_retries_only_faile
     before = len(metadata.list_documents())
     rt.worker.enhancement.run(rt.registry.claim_enhancement())
     assert [x[0] for x in calls] == [list(range(1, 11)), [11, 12]]
+    assert live_counts == [0, 9]  # One table in the first batch needs a retry.
+    assert rt.registry.status()[0]["ocr_completed"] == 11
     assert len(metadata.list_documents()) == before + 1
     state = rt.registry.enhancement_status()[row["source_id"]]
     assert state["status"] == "partial" and "第 1 页" in state["reason"]
@@ -294,6 +298,8 @@ def test_partial_batch_publishes_later_pages_and_vectors_then_retries_only_faile
     rt.registry.retry_enhancement(row["source_id"])
     rt.worker.enhancement.run(rt.registry.claim_enhancement())
     assert calls[-1] == ([1], {"refresh": True})
+    assert live_counts[-1] == 11
+    assert rt.registry.status()[0]["ocr_completed"] == 12
     assert len(metadata.list_documents()) == before + 2
     assert rt.registry.enhancement_status()[row["source_id"]]["status"] == "done"
     assert rt.registry.snapshot({"mode": "all"})["sources"][0]["pending_pages"] == []

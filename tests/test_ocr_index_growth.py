@@ -90,6 +90,7 @@ def test_only_terminal_failure_publishes_recoverable_pages(tmp_path, monkeypatch
             db.execute("UPDATE enhancement_jobs SET retry_at=0")
         worker.run(rt.registry.claim_enhancement())
         assert len(meta.list_documents()) == int(attempt == 2)
+        assert rt.registry.status()[0]["ocr_completed"] == 3
     assert rt.registry.enhancement_status()[row["source_id"]]["status"] == "failed"
     assert json.loads(rt.registry.rows(True)[0]["text_info"])["quick_pages"] == [
         1,
