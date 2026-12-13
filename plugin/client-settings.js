@@ -1,0 +1,397 @@
+/* exported ZRAClientSettings */
+var ZRAClientSettings = {
+  modelName(id) {
+    if (id?.startsWith('[')) {
+      try {
+        const route = JSON.parse(id);
+        if (
+          Array.isArray(route) &&
+          route.length === 2 &&
+          route.every((v) => typeof v === 'string')
+        )
+          return (
+            route[1] +
+            (route[0] === 'deepseek-official'
+              ? ' · API'
+              : route[0] === 'deepseek-account'
+                ? ' · Account'
+                : '')
+          );
+      } catch {
+        // A non-JSON model ID is displayed as supplied by the client.
+      }
+    }
+    return (
+      id?.replace(
+        /^gpt-(\d+(?:\.\d+)?)-([a-z]+)$/i,
+        (_, version, family) =>
+          'GPT-' + version + ' ' + family[0].toUpperCase() + family.slice(1)
+      ) || ''
+    );
+  },
+  catalog(app, kind) {
+    const cfg = app?.settings?.external_clients?.clients[kind];
+    const cached = app?.clientCatalogs?.[kind];
+    return cached?.path === cfg?.executable &&
+      cached?.namespace === app?.namespace
+      ? cached?.status
+      : null;
+  },
+  async discover(app, kind, refresh = false) {
+    const cfg = app.settings?.external_clients?.clients[kind];
+    if (!cfg) return null;
+    const catalogs = (app.clientCatalogs ??= {});
+    const old = catalogs[kind];
+    if (old?.namespace === app.namespace && old?.path === cfg.executable) {
+      if (old.pending) return old.pending;
+      if (!refresh && old.status) return old.status;
+    }
+    const record = { namespace: app.namespace, path: cfg.executable };
+    catalogs[kind] = record;
+    record.pending = app.api(app.path('/clients/' + kind + '/check'), 'POST');
+    try {
+      const status = await record.pending;
+      if (catalogs[kind] === record) {
+        record.status = status;
+        app.render();
+      }
+      return status;
+    } finally {
+      record.pending = null;
+    }
+  },
+  levels(catalog, model) {
+    const id = model || catalog?.default_model;
+    const matches =
+      catalog?.models?.find((m) => m.id === id) ||
+      (!model && catalog?.models?.find((m) => m.id === 'default'));
+    return matches?.efforts || catalog?.efforts || [];
+  },
+  defaultEffort(catalog, model) {
+    if (!catalog) return '';
+    const id = model || catalog.default_model;
+    const levels = this.levels(catalog, model);
+    if (
+      catalog.default_effort &&
+      (!model || levels.includes(catalog.default_effort))
+    )
+      return catalog.default_effort;
+    return catalog.models?.find((m) => m.id === id)?.default_effort || '';
+  },
+  fill(select, items, value) {
+    select.replaceChildren();
+    for (const [id, label] of items) {
+      const option = select.ownerDocument.createElementNS(
+        'http://www.w3.org/1999/xhtml',
+        'option'
+      );
+      option.value = id;
+      option.textContent = label;
+      if (id === value) option.selected = true;
+      select.append(option);
+    }
+    select.value = value;
+  },
+  options(catalog, value) {
+    const current = this.modelName(catalog?.default_model);
+    const items = [
+      ['', ZRAI18n.t('跟随客户端') + (current ? ' · ' + current : '')]
+    ];
+    for (const item of catalog?.models || []) {
+      if (item.id && item.id !== 'default')
+        items.push([
+          item.id,
+          /^gpt-/.test(item.id)
+            ? this.modelName(item.id)
+            : item.name || this.modelName(item.id)
+        ]);
+    }
+    if (value && !items.some(([id]) => id === value))
+      items.push([value, value]);
+    return items;
+  },
+  choices(settings, app) {
+    const saved = app?.conversation
+      ? app.savedChatModels()[app.namespace + ':' + app.conversation]
+      : null;
+    return Object.entries(settings?.external_clients?.clients || {})
+      .filter(([, cfg]) => cfg.enabled)
+      .map(([backend, cfg]) => {
+        const catalog = this.catalog(app, backend);
+        const override =
+          saved?.connection === 'client:' + backend
+            ? saved.client_model
+            : undefined;
+        const model = override ?? cfg.model ?? '';
+        const levels = this.levels(catalog, model);
+        const effort = model === cfg.model ? cfg.effort : '';
+        return {
+          id: 'client:' + backend,
+          connection: 'client:' + backend,
+          backend,
+          model,
+          client_model: override,
+          catalog,
+          displayModel: this.modelName(model || catalog?.default_model),
+          defaultEffort: this.defaultEffort(catalog, model),
+          name: cfg.name,
+          reasoning_choice: effort || 'default',
+          reasoning_capabilities: {
+            mode: levels.length ? 'effort' : 'none',
+            choices: [
+              'default',
+              ...new Set([...levels, ...(effort && !catalog ? [effort] : [])])
+            ]
+          }
+        };
+      });
+  },
+  render(app, win, root, assetRoot = '') {
+    const data = app.settings?.external_clients;
+    if (!data) return;
+    const doc = win.document,
+      t = (text) => ZRAI18n.t(text),
+      el = (tag, text, cls) => app.el(doc, tag, text, cls),
+      section = el(
+        'section',
+        undefined,
+        'zra-settings-section zra-client-settings'
+      );
+    section.append(
+      el('h2', t('客户端直连')),
+      el(
+        'p',
+        t(
+          '登陆Agent客户端，保存并连接，可自行选择客户端模型也可跟随客户端默认选择，用量按客户端套餐计费。'
+        ),
+        'zra-note'
+      )
+    );
+    const fields = new Map(),
+      cards = el('div', undefined, 'zra-card-list');
+    section.append(cards);
+    const payload = () => ({
+      default: fields.get(app.settings.external_clients.default)?.enabled
+        .checked
+        ? app.settings.external_clients.default
+        : 'api',
+      clients: Object.fromEntries(
+        [...fields].map(([kind, row]) => [
+          kind,
+          {
+            enabled: row.enabled.checked,
+            executable: row.executable.value.trim(),
+            model: row.model.value.trim(),
+            effort: row.effort.value || ''
+          }
+        ])
+      )
+    });
+    const save = async () => {
+      const previous = app.settings.external_clients.default;
+      const value = await app.api(
+        app.path('/settings/clients'),
+        'PUT',
+        payload()
+      );
+      app.settings.external_clients = value;
+      if (previous !== value.default) {
+        const choice = app.defaultModelChoice();
+        if (choice) app.setChatModel(choice.id);
+      }
+      app.render();
+      for (const [kind, row] of fields) row.paint(value.clients[kind]);
+    };
+    const links = {
+      codex: 'https://developers.openai.com/codex/cli/',
+      claude: 'https://code.claude.com/docs/en/setup',
+      antigravity: 'https://antigravity.google/docs/cli/',
+      deepseek: 'https://github.com/deepseek-ai/deepseek-harness'
+    };
+    for (const [kind, cfg] of Object.entries(data.clients)) {
+      const card = el('details', undefined, 'zra-client-card');
+      card.dataset.client = kind;
+      const title = el('span', undefined, 'zra-card-heading');
+      const heading = el('summary', undefined, 'zra-card-summary');
+      const icon = el('img', undefined, 'zra-card-icon');
+      icon.src = assetRoot + 'icons/clients/' + kind + '.svg';
+      icon.alt = '';
+      icon.setAttribute('aria-hidden', 'true');
+      icon.width = icon.height = 36;
+      const badge = el('span', t('已启用'), 'zra-settings-badge');
+      title.append(el('strong', cfg.name), badge);
+      heading.append(icon, title);
+      const body = el('div', undefined, 'zra-card-body');
+      card.append(heading, body);
+      const paint = (saved) => {
+        badge.hidden = !saved.enabled;
+      };
+      paint(cfg);
+      const enabled = el('input');
+      enabled.type = 'checkbox';
+      enabled.checked = cfg.enabled;
+      const enabledLabel = el('label', undefined, 'zra-client-enabled');
+      enabledLabel.append(enabled, el('span', t('在聊天菜单中启用')));
+      const pathLabel = el('label', t('程序路径（留空自动查找）')),
+        executable = el('input');
+      executable.type = 'text';
+      executable.value = cfg.executable;
+      executable.placeholder = cfg.detected || t('客户端可执行文件的完整路径');
+      executable.dataset.field = 'client-executable';
+      pathLabel.append(executable);
+      const advanced = el('details');
+      advanced.append(el('summary', t('高级设置')), pathLabel);
+      const modelLabel = el('label', t('客户端模型')),
+        model = el('input'),
+        modelList = el('select'),
+        effortLabel = el('label', t('推理强度')),
+        effort = el('select');
+      model.type = 'text';
+      model.value = cfg.model;
+      model.dataset.field = 'client-model';
+      modelList.dataset.field = 'client-model-select';
+      effort.dataset.field = 'client-effort';
+      modelLabel.append(modelList);
+      effortLabel.append(effort);
+      const manual = el('label', t('模型（留空使用客户端默认）'));
+      manual.append(model);
+      advanced.append(manual);
+      fields.set(kind, { enabled, executable, model, effort, paint });
+      const updateOptions = (catalog, level) => {
+        const value = model.value.trim();
+        this.fill(modelList, this.options(catalog, value), value);
+        const levels = this.levels(catalog, value);
+        const fallback = this.defaultEffort(catalog, value);
+        const items = [
+          [
+            '',
+            t('跟随客户端') +
+              (fallback ? ' · ' + app.reasoningName(fallback) : '')
+          ],
+          ...levels.map((v) => [v, app.reasoningName(v)])
+        ];
+        if (level && !levels.includes(level))
+          items.push([level, app.reasoningName(level)]);
+        this.fill(effort, items, level || '');
+        effort.disabled = items.length === 1;
+      };
+      modelList.addEventListener('change', () => {
+        model.value = modelList.value;
+        updateOptions(this.catalog(app, kind), '');
+      });
+      model.addEventListener('change', () =>
+        updateOptions(this.catalog(app, kind), '')
+      );
+      updateOptions(this.catalog(app, kind), cfg.effort);
+      const notice = el(
+        'p',
+        t(
+          cfg.installed
+            ? cfg.login_supported
+              ? '点击登录会先检查连接，需要授权时将打开浏览器。'
+              : '已找到程序，请检查连接。'
+            : '尚未找到客户端，请先安装。'
+        ),
+        'zra-note'
+      );
+      notice.dataset.status = 'client';
+      notice.setAttribute('role', 'status');
+      const base = app.path('/clients/' + kind);
+      const probe = async (refresh = true) => {
+        notice.textContent = t('正在检查客户端…');
+        const status = await this.discover(app, kind, refresh);
+        notice.textContent = t(status.message);
+        notice.dataset.ready = String(status.ready);
+        updateOptions(status, effort.value);
+        return status;
+      };
+      const loginLabel = t('登录') + ' ' + cfg.name;
+      let pending = '';
+      const run = async (signIn) => {
+        check.disabled = login.disabled = executable.disabled = true;
+        delete notice.dataset.ready;
+        try {
+          if (!signIn) await save();
+          else if (
+            executable.value.trim() !==
+            app.settings.external_clients.clients[kind].executable
+          ) {
+            notice.textContent = t('程序路径已修改，请先保存并检查连接。');
+            return;
+          }
+          const status = await probe();
+          if (!signIn || status.ready || !status.installed || !card.isConnected)
+            return;
+          let job = await app.api(base + '/login', 'POST');
+          if (job.state === 'opened') {
+            notice.textContent = t(
+              '请在 DeepSeek Harness 中完成登录，然后点击保存并连接。'
+            );
+            return;
+          }
+          pending = base + '/login/' + job.id;
+          login.textContent = t('取消登录');
+          login.disabled = false;
+          notice.textContent = t(
+            '请在浏览器中完成授权。登录后会自动检查连接。'
+          );
+          while (job.state === 'pending') {
+            await new Promise((resolve) => win.setTimeout(resolve, 1000));
+            if (!card.isConnected) return;
+            job = await app.api(pending);
+          }
+          login.disabled = true;
+          if (job.state === 'finished') await probe();
+          else if (job.state === 'cancelled')
+            notice.textContent = t('已取消登录。');
+          else if (job.state === 'expired')
+            notice.textContent = t('登录超时，请重新登录。');
+          else
+            notice.textContent = t('登录未完成，请重试或查看安装与登录说明。');
+        } catch (error) {
+          notice.textContent = t(error.message);
+        } finally {
+          pending = '';
+          login.textContent = loginLabel;
+          check.disabled = login.disabled = executable.disabled = false;
+        }
+      };
+      const login = app.button(doc, loginLabel, async () => {
+        if (!pending) return run(true);
+        login.disabled = true;
+        try {
+          await app.api(pending, 'DELETE');
+        } catch (error) {
+          notice.textContent = t(error.message);
+          login.disabled = false;
+        }
+      });
+      login.dataset.action = 'login-client';
+      const check = app.button(doc, t('保存并连接'), () => run(false));
+      check.dataset.action = 'check-client';
+      check.classList.add('zra-primary');
+      const help = app.button(doc, t('安装与登录说明'), () =>
+        Zotero.launchURL(links[kind])
+      );
+      const actions = el('div', undefined, 'zra-client-actions');
+      if (cfg.login_supported) actions.append(login);
+      actions.append(check, help);
+      const selectors = el('div', undefined, 'zra-client-selectors');
+      selectors.append(modelLabel);
+      if (cfg.model_options_supported) selectors.append(effortLabel);
+      body.append(enabledLabel, selectors, advanced, actions, notice);
+      cards.append(card);
+      if (cfg.model_options_supported && cfg.installed && cfg.enabled) {
+        const load = () => {
+          if (!card.open) return;
+          card.removeEventListener('toggle', load);
+          probe(false).catch((error) => {
+            notice.textContent = t(error.message);
+          });
+        };
+        card.addEventListener('toggle', load);
+      }
+    }
+    root.append(section);
+  }
+};

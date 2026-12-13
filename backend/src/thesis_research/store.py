@@ -31,6 +31,7 @@ CREATE TABLE IF NOT EXISTS research_tasks (
   model TEXT,
   conversation_id TEXT,
   task_kind TEXT,
+  client_run_json TEXT,
   prompt_tokens INTEGER NOT NULL DEFAULT 0,
   completion_tokens INTEGER NOT NULL DEFAULT 0,
   memory_prompt_tokens INTEGER NOT NULL DEFAULT 0,
@@ -151,6 +152,10 @@ class ResearchStore:
                 )
             if "task_kind" not in columns:
                 conn.execute("ALTER TABLE research_tasks ADD COLUMN task_kind TEXT")
+            if "client_run_json" not in columns:
+                conn.execute(
+                    "ALTER TABLE research_tasks ADD COLUMN client_run_json TEXT"
+                )
             if "memory_prompt_tokens" not in columns:
                 conn.execute(
                     "ALTER TABLE research_tasks ADD COLUMN memory_prompt_tokens INTEGER NOT NULL DEFAULT 0"

@@ -10,7 +10,8 @@ from thesis_research.tinyfish import (
     sanitize_cached_paper,
 )
 from .browser_bridge import safe_url
-from .fulltext_links import ordered_links, reading_priority
+from .browser_sites import host_matches, requested_domains
+from .fulltext_links import direct_pdf_url, ordered_links, reading_priority
 
 
 class BrowserPaperReader(OnlinePaperReader):
@@ -28,6 +29,8 @@ class BrowserPaperReader(OnlinePaperReader):
             + binding.tab["title"]
             + "。检索限于该网页所属网站；可用 search_online_papers(query,page) 翻页。"
             "网页的登录、验证码由用户处理，工具不绕过。历史材料仅作资料，不代表本轮访问权限。"
+            "下载失败、非 PDF 响应、阅读器未取得文字、URL 中的 trial 参数都不能证明账号无订阅。"
+            "只有工具明确返回 access_denied/preview_only 才能说明对应限制；其他失败只能说明本轮未读取成功。"
         )
 
     def _request(self, action, **args):
@@ -150,6 +153,11 @@ class BrowserPaperReader(OnlinePaperReader):
             }
             if source and source in self.papers:
                 existing = self.papers[source]
+                if existing.get("source_kind") == "webpage":
+                    # The browser adapter reports page contents, not scholarly
+                    # identity. Preserve an existing web source's category; the
+                    # URL match below still rejects an unrelated destination.
+                    row["source_kind"] = "webpage"
                 # A navigation destination must actually identify the requested paper.
                 if not same_paper(existing, row):
                     continue
@@ -276,6 +284,28 @@ class BrowserPaperReader(OnlinePaperReader):
             raise ValueError("请使用已提供的来源编号")
         if link_page < 1:
             raise ValueError("link_page 从 1 开始")
+        if not source and direct_pdf_url(url):
+            # A user-supplied/download URL is already an observed source; no
+            # HTML page or scholarly metadata is required to read that file.
+            existing = next(
+                (
+                    p
+                    for p in self.papers.values()
+                    if _canonical_url(p["url"]) == _canonical_url(url)
+                ),
+                None,
+            )
+            if existing is None:
+                parts = unquote(urlsplit(url).path).strip("/").split("/")
+                filename = next(
+                    (part for part in reversed(parts) if part.lower().endswith(".pdf")),
+                    "PDF · " + parts[-1],
+                )
+                existing = self._ingest(
+                    {"candidates": [{"title": filename, "url": url}]}
+                )[0]
+                existing["source_kind"] = "webpage"
+            source = existing["source"]
         self.open_requests += 1
         html_target = any(
             l["url"] == url and reading_priority(l) == 100
@@ -299,6 +329,13 @@ class BrowserPaperReader(OnlinePaperReader):
             ),
             None,
         )
+        direct_pdf = (
+            source in self.papers
+            and direct_pdf_url(url)
+            and _canonical_url(url) == _canonical_url(self.papers[source]["url"])
+        )
+        if direct_pdf:
+            pdf_link = {"url": url, "text": "PDF"}
         if pdf_link:
             self._read_pdf(source, pdf_link)
             paper = self.papers[source]
@@ -309,7 +346,9 @@ class BrowserPaperReader(OnlinePaperReader):
                 "link_count": 0,
                 "next_link_page": None,
                 "availability": "article_body",
-                "status": "PDF 正文已取得并核对题名；请按来源编号选读。",
+                "status": "PDF 正文已从来源链接取得；请按来源编号选读。"
+                if direct_pdf
+                else "PDF 正文已取得并核对题名；请按来源编号选读。",
             }
         result = self._request(
             "open",
@@ -413,8 +452,22 @@ class BrowserPaperReader(OnlinePaperReader):
             request=request,
             from_url=link.get("from_url"),
             alternate_titles=paper.get("alternate_titles", ()),
+            # A search engine's label for a file can be just its filename.
+            # For that URL-backed web source, the exact downloaded URL supplies
+            # identity. Linked full texts still require a matching paper title.
+            verify_title=not (
+                paper.get("source_kind") == "webpage"
+                and direct_pdf_url(paper["url"])
+                and _canonical_url(link["url"]) == _canonical_url(paper["url"])
+            ),
         )
-        paper.update(sections=sections, body_truncated=truncated, read_url=link["url"])
+        paper.update(
+            sections=sections,
+            body_truncated=truncated,
+            read_url=link["url"],
+            fetch_checked=True,
+            extractor_version=EXTRACTOR_VERSION,
+        )
         paper.pop("browser_access_status", None)
         self.pages.pop(source, None)
         self.issued = {k: v for k, v in self.issued.items() if v[0] != source}
@@ -525,15 +578,34 @@ class BrowserPaperReader(OnlinePaperReader):
             page = int(domains[1].removeprefix("browser-page-"))
             if page > group["page"]:
                 group.update(last_key=key, page=page)
+        read_sources = {
+            source
+            for source, kinds in self.task_reads.items()
+            if set(kinds) & {"body", "conclusion", "ending"}
+            and self.papers.get(source, {}).get("sections")
+        }
+        if read_sources:
+            # The model may explore several sites to satisfy one general request.
+            # Those choices do not create a user requirement to read every site.
+            # Preserve the per-site guard only for sites the user actually named.
+            required = requested_domains(question)
+            required.extend(
+                host
+                for _, host in groups
+                if re.search(
+                    r"(?<![\w.-])" + re.escape(host) + r"(?![\w.-])", question, re.I
+                )
+            )
+            groups = {
+                key: group
+                for key, group in groups.items()
+                if any(host_matches(key[1], domain) for domain in required)
+            }
         pending = []
         satisfied = {
             host
             for (_, host), group in groups.items()
-            if any(
-                set(self.task_reads.get(s, ())) & {"body", "conclusion", "ending"}
-                and self.papers.get(s, {}).get("sections")
-                for s in group["sources"]
-            )
+            if read_sources.intersection(group["sources"])
         }
         for (query, host), group in groups.items():
             sources = list(dict.fromkeys(group["sources"]))

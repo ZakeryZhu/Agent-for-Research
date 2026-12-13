@@ -3,10 +3,8 @@ from __future__ import annotations
 import argparse
 import json
 
-from .service import ResearchService
 
-
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="博士论文研究系统")
     sub = parser.add_subparsers(dest="command", required=True)
     ask = sub.add_parser("ask", help="由 Agent 自主处理研究问题")
@@ -24,12 +22,14 @@ def main() -> None:
     resume = sub.add_parser("resume", help="从中断检查点恢复 Agent 任务")
     resume.add_argument("task_id")
     sub.add_parser("ui", help="启动本地 Gradio 界面")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     if args.command == "ui":
         from .ui import main as launch_ui
 
         launch_ui()
         return
+    from .service import ResearchService
+
     service = ResearchService()
     if args.command == "ask":
         value = service.ask(args.question, agent_model=args.agent_model)

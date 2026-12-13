@@ -6,7 +6,13 @@ const source = fs.readFileSync(
   path.join(__dirname, '../browser-extension/popup.js'),
   'utf8'
 );
-const BUILD = source.match(/const\s+BUILD\s*=\s*['"]([^'"]+)['"]/)[1];
+// Exercise the shipped popup against the shipped worker's actual build. A
+// popup-derived fixture hid mismatches that repeatedly reloaded real browsers.
+const worker = fs.readFileSync(
+  path.join(__dirname, '../browser-extension/background.js'),
+  'utf8'
+);
+const BUILD = worker.match(/const\s+BUILD\s*=\s*['"]([^'"]+)['"]/)[1];
 const flush = async () => {
   for (let n = 0; n < 8; n++) await new Promise(setImmediate);
 };
@@ -23,7 +29,6 @@ function setup(
   );
   let interval,
     reloads = 0,
-    permission = true,
     connectError = '';
   const chrome = {
     tabs: {
@@ -38,12 +43,8 @@ function setup(
       }
     },
     permissions: {
-      request: async (p) => {
-        assert.equal(
-          JSON.stringify(p),
-          JSON.stringify({ origins: ['https://*/*'] })
-        );
-        return permission;
+      request: async () => {
+        throw Error('No permission prompt belongs in the popup');
       }
     },
     runtime: {
@@ -96,26 +97,44 @@ function setup(
     get reloads() {
       return reloads;
     },
-    deny: () => (permission = false),
     fail: (s) => (connectError = s)
   };
 }
 (async () => {
   let h = setup();
   await flush();
+  assert.equal(
+    h.reloads,
+    0,
+    'the packaged popup must accept the packaged worker'
+  );
   assert.equal(h.elements.connect.textContent, '浏览器已连接');
   assert.ok(h.elements.connect.disabled);
   assert.equal(h.elements.disconnect.disabled, false);
+  assert.equal(
+    h.elements.connect.hidden,
+    true,
+    'connected users need no connect button'
+  );
+  assert.equal(h.elements.disconnect.hidden, false);
+  assert.doesNotMatch(
+    fs.readFileSync(
+      path.join(__dirname, '../browser-extension/popup.html'),
+      'utf8'
+    ),
+    /id="downloads"|授权并连接浏览器/
+  );
   await h.elements.disconnect.onclick();
-  assert.equal(h.elements.connect.textContent, '授权并连接浏览器');
-  h.deny();
+  assert.equal(h.elements.connect.textContent, '恢复连接');
+  assert.equal(h.elements.connect.hidden, false);
+  h.fail('本机组件暂不可用');
   await h.elements.connect.onclick();
-  assert.match(h.elements.status.textContent, /未授予/);
+  assert.match(h.elements.status.textContent, /本机组件暂不可用/);
   await h.poll();
   await flush();
   assert.match(
     h.elements.status.textContent,
-    /未授予/,
+    /本机组件暂不可用/,
     'poll must preserve action error'
   );
   h = setup({ build: BUILD, connected: false, tabs: [], error: '' });
@@ -153,10 +172,9 @@ function setup(
   await flush();
   assert.equal(h.elements.connect.textContent, 'Browser connected');
   await h.elements.disconnect.onclick();
-  assert.equal(h.elements.connect.textContent, 'Authorize and connect browser');
-  h.deny();
+  assert.equal(h.elements.connect.textContent, 'Resume connection');
   await h.elements.connect.onclick();
-  assert.match(h.elements.status.textContent, /not granted|not authorized/i);
+  assert.equal(h.elements.connect.hidden, true);
   h = setup(undefined, { uiLocale: 'zh-CN' }, 'en-GB');
   await flush();
   assert.equal(h.elements.connect.textContent, '浏览器已连接');

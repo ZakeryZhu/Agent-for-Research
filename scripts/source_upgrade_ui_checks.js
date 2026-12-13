@@ -93,7 +93,7 @@ async function runChecks() {
     await frame();
     report.before = await sources(a);
     const prefs = Zotero.Utilities.Internal.openPreferences(a.pane);
-    await wait(() => prefs.document.querySelector('.zra-locations'));
+    await wait(() => prefs.document.querySelector('#zra-ui-language'));
     prefs.close();
     const old = a;
     const install = await AddonManager.getInstallForFile(

@@ -327,12 +327,13 @@ class LibraryRetrieval:
                 if hint.get("excerpt"):
                     paper["discovery_excerpt"] = hint["excerpt"][:350]
             papers.append(paper)
-        rerank_status = "ok"
+        rerank_enabled = self.safety.config.rerank_enabled
+        rerank_status = "ok" if rerank_enabled else "disabled"
         reranked = 0
         rerank_error = None
         rerank_trace_id = None
         try:
-            if papers:
+            if papers and rerank_enabled:
                 papers = SiliconFlowReranker(self.safety).rank(
                     question, papers, started + self.safety.config.library_seconds
                 )

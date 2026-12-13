@@ -1,7 +1,9 @@
 /* exported startup, shutdown, install, uninstall */
 /* Model-menu layout regression in a fresh, synthetic Zotero profile only. */
 function startup() {
-  void runChecks();
+  void runChecks().catch((error) => {
+    Zotero.logError(error);
+  });
 }
 async function runChecks() {
   const env = Components.classes[
@@ -19,6 +21,11 @@ async function runChecks() {
     sleep = (ms) => new Promise((r) => win.setTimeout(r, ms));
   const report = { checks: [], geometry: [], phase: 'init' };
   async function wait(fn, label) {
+    report.phase = label;
+    await IOUtils.writeUTF8(
+      PathUtils.join(dir, 'progress.json'),
+      JSON.stringify(report)
+    );
     for (let i = 0; i < 250; i++) {
       if (fn()) return;
       await sleep(60);
@@ -30,9 +37,16 @@ async function runChecks() {
     if (!ok) throw Error(name);
   }
   const frame = () =>
-    new Promise((resolve) =>
-      win.requestAnimationFrame(() => win.requestAnimationFrame(resolve))
-    );
+    new Promise((resolve) => {
+      // Hidden native test windows may stop delivering animation frames.
+      const timer = win.setTimeout(resolve, 100);
+      win.requestAnimationFrame(() =>
+        win.requestAnimationFrame(() => {
+          win.clearTimeout(timer);
+          resolve();
+        })
+      );
+    });
   async function click(node) {
     node.scrollIntoView({ block: 'nearest' });
     await frame();
@@ -73,6 +87,7 @@ async function runChecks() {
     win.document.title = 'ZRA isolated typed model search';
     await wait(() => Zotero.ZRA, 'plugin');
     const a = Zotero.ZRA;
+    const label = (zh, en) => (a.uiLocale().startsWith('en') ? en : zh);
     a.show(win);
     await a.connect(false);
     await a.load('history-1');
@@ -92,10 +107,8 @@ async function runChecks() {
       'position:fixed;left:24px;top:24px;width:700px;height:720px;max-height:85vh;overflow:auto;background:white;z-index:2147483647;padding:18px;border:1px solid #ced5dc;';
     win.document.documentElement.append(root);
     await a.renderSettings(win, root);
-    for (const panel of root.querySelectorAll(
-      ':scope > .zra-service-settings,:scope > .zra-model-catalog,:scope > .zra-online-settings'
-    ))
-      panel.open = true;
+    root.querySelector('[data-settings-tab=models]').click();
+    await new Promise((resolve) => win.setTimeout(resolve, 100));
     const fx = async (path, body) => {
       const r = await win.fetch(
         env.get('ZRA_UI_FIXTURE') + '/fixture/' + path,
@@ -111,21 +124,20 @@ async function runChecks() {
       (await fx('state')).requests.filter((r) =>
         r.path.endsWith('/settings/models')
       );
-    const open = async () => {
-      await click(root.querySelector('[data-action=choose-chat-models]'));
-      return root.querySelector('[data-picker-for=chat]');
-    };
-    const picker = await open(),
+    const service = root.querySelector('[data-connection-id=search-a]'),
+      picker = service.querySelector('[data-picker-for=chat]'),
       search = picker.querySelector('[data-field=model-search]'),
       connection = picker.querySelector('[data-field=connection]'),
-      fetch = picker.querySelector('[data-action=fetch-models]');
+      fetch = service.querySelector('[data-action=fetch-models]');
+    service.open = true;
     const type = (value) => {
       search.value = value;
       search.dispatchEvent(new win.Event('input', { bubbles: true }));
     };
-    const change = (id) => {
-      connection.value = id;
-      connection.dispatchEvent(new win.Event('change', { bubbles: true }));
+    const change = () => {
+      const credential = service.querySelector('[data-field=api_key]');
+      credential.value += 'x';
+      credential.dispatchEvent(new win.Event('input', { bubbles: true }));
     };
     const shown = (id) => {
       const el = picker.querySelector('[data-model-id="' + id + '"]');
@@ -133,6 +145,11 @@ async function runChecks() {
       return !!b && b.width > 0 && b.height > 0;
     };
     async function requests(n) {
+      report.phase = 'request count ' + n;
+      await IOUtils.writeUTF8(
+        PathUtils.join(dir, 'progress.json'),
+        JSON.stringify(report)
+      );
       for (let i = 0; i < 120; i++) {
         if ((await req()).length >= n) return;
         await sleep(25);
@@ -140,12 +157,17 @@ async function runChecks() {
       throw Error('request count ' + n);
     }
     const base = (await req()).length;
-    change('search-a');
+    check(
+      'Model discovery is bound to its API connection',
+      connection.hidden &&
+        connection.value === 'search-a' &&
+        win.getComputedStyle(connection).display === 'none'
+    );
     check(
       'Search is visible and usable before fetching',
       !search.hidden &&
         !search.disabled &&
-        search.placeholder.includes('模型名称')
+        search.placeholder.includes(label('模型名称', 'model name'))
     );
     check(
       'Opening empty picker sends no requests',
@@ -172,7 +194,7 @@ async function runChecks() {
     type('does-not-exist');
     check(
       'No match gives explicit fallback',
-      picker.textContent.includes('没有匹配项') &&
+      picker.textContent.includes(label('没有匹配项', 'No matches')) &&
         !shown('compact-chat') &&
         !shown('shared-chat')
     );
@@ -190,25 +212,17 @@ async function runChecks() {
       'Changing search preserves checked models',
       [...picker.querySelectorAll('[data-model-id]')].every((i) => i.checked)
     );
-    await click(picker.querySelector('[data-action=apply-model-selection]'));
-    check(
-      'Adding search results does not save settings or launch research',
-      JSON.stringify(a.settings) === original &&
-        !(await fx('state')).requests.some((r) => r.path.endsWith('/tasks'))
-    );
-    await open();
     type('');
-    change('search-b');
+    change();
     type('shared');
-    await click(picker.querySelector('[data-action=close-model-picker]'));
+    await key(search, 'Escape');
     await sleep(550);
     check(
-      'Cancel before debounce suppresses network',
+      'Escape before debounce suppresses network',
       (await req()).length === base + 1
     );
-    await open();
     type('');
-    change('search-b');
+    change();
     search.dispatchEvent(
       new win.CompositionEvent('compositionstart', { bubbles: true })
     );
@@ -231,7 +245,7 @@ async function runChecks() {
       (await req()).length === base + 2
     );
     type('');
-    change('search-a');
+    change();
     await fx('models-delay', { connection: 'search-a', milliseconds: 700 });
     type('Shared');
     await requests(base + 3);
@@ -244,33 +258,34 @@ async function runChecks() {
         (await req()).length === base + 3
     );
     type('');
-    change('search-a');
+    change();
     type('shared');
     await requests(base + 4);
-    change('search-b');
+    change();
+    type('shared');
     await requests(base + 5);
     await wait(() => shown('shared-chat') && !fetch.disabled, 'new connection');
     await sleep(750);
     check(
-      'Switching platform discards prior late response and uses new connection',
-      (await req()).at(-1).body.connection.id === 'search-b' &&
-        connection.value === 'search-b' &&
+      'Changing credentials discards prior late response and uses the latest configuration',
+      (await req()).at(-1).body.connection.api_key ===
+        service.querySelector('[data-field=api_key]').value &&
+        connection.value === 'search-a' &&
         shown('shared-chat')
     );
     type('');
-    change('search-a');
+    change();
     type('shared');
     await requests(base + 6);
-    await click(picker.querySelector('[data-action=close-model-picker]'));
+    await key(search, 'Escape');
     await sleep(750);
     check(
-      'Cancel discards an in-flight result',
-      picker.hidden && !picker.querySelector('[data-model-id]')
+      'Escape discards an in-flight result and keeps the inline picker visible',
+      !picker.hidden && !picker.querySelector('[data-model-id]')
     );
     await fx('models-delay', { connection: 'search-a', milliseconds: 0 });
-    await open();
     type('');
-    change('search-a');
+    change();
     type('compact');
     await key(search, 'Enter');
     await requests(base + 7);
@@ -281,12 +296,14 @@ async function runChecks() {
         JSON.stringify(a.settings) === original
     );
     type('');
-    change('search-a');
+    change();
     await fx('models-failure', { connection: 'search-a' });
     type('shared');
     await requests(base + 8);
     await wait(
-      () => picker.textContent.includes('获取失败') && !fetch.disabled,
+      () =>
+        picker.textContent.includes(label('获取失败', 'Fetch failed')) &&
+        !fetch.disabled,
       'failure'
     );
     check(
@@ -295,18 +312,16 @@ async function runChecks() {
         !search.hidden &&
         !!root.querySelector('[data-manual-model=chat]')
     );
+    await fx('models-failure', { connection: 'search-a', failed: false });
     type('');
-    change('search-b');
+    change();
     type('shared');
     await requests(base + 9);
     await wait(
       () => shown('shared-chat') && !fetch.disabled,
-      'recover on another connection'
+      'recover after a transient failure'
     );
-    check(
-      'Changing platform after failure can search successfully',
-      shown('shared-chat')
-    );
+    check('Retry after failure can search successfully', shown('shared-chat'));
     for (const width of [320, 700]) {
       root.style.width = width + 'px';
       await frame();
@@ -329,22 +344,96 @@ async function runChecks() {
       .getContext('2d')
       .drawWindow(win, b.x, b.y, canvas.width, canvas.height, 'white');
     await IOUtils.write(
-      dir + '/typed-model-search.png',
+      PathUtils.join(dir, 'typed-model-search.png'),
       Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) =>
         c.charCodeAt(0)
       )
     );
-    await click(picker.querySelector('[data-action=close-model-picker]'));
+    await key(search, 'Escape');
     check(
       'All searches leave persisted model, credential and capacity configuration unchanged',
       JSON.stringify(await a.api(a.path('/settings'))) === original
+    );
+    type('');
+    await click(fetch);
+    await wait(
+      () => shown('shared-chat') && shown('compact-chat') && !fetch.disabled,
+      'both model choices'
+    );
+    const apply = picker.querySelector('[data-action=apply-model-selection]');
+    check(
+      'The picker has a single add and test action',
+      apply.textContent ===
+        label('添加并测试所选模型', 'Add and test selected models') &&
+        !root.querySelector(
+          '[data-action=default-chat-model],[data-action=test-chat-model]'
+        )
+    );
+    for (const box of picker.querySelectorAll('[data-model-id]'))
+      if (!box.checked) await click(box);
+    const beforeCommit = (await fx('state')).requests.length;
+    const realAPI = a.api;
+    try {
+      a.api = async function (path, ...args) {
+        const result = await realAPI.call(this, path, ...args);
+        if (path.includes('/settings/test-model/')) {
+          const id = path.split('/').at(-1);
+          if (
+            this.settings.chat_models.find((model) => model.id === id)
+              ?.model === 'compact-chat'
+          )
+            return { ok: false, error: 'fixture connection rejected' };
+        }
+        return result;
+      };
+      await click(apply);
+      await wait(
+        () => picker.textContent.includes('fixture connection rejected'),
+        'batch tests'
+      );
+    } finally {
+      a.api = realAPI;
+    }
+    const committed = (await fx('state')).requests.slice(beforeCommit);
+    const saveIndex = committed.findIndex(
+      (r) => r.method === 'PUT' && r.path.endsWith('/settings')
+    );
+    const saved = await a.api(a.path('/settings'));
+    const selected = saved.chat_models.filter(
+      (m) => m.connection === 'search-a'
+    );
+    check(
+      'A single save precedes exactly one test per checked model',
+      saveIndex >= 0 &&
+        committed.filter(
+          (r) => r.method === 'PUT' && r.path.endsWith('/settings')
+        ).length === 1 &&
+        selected.length === 2 &&
+        committed
+          .slice(saveIndex + 1)
+          .filter((r) => r.path.includes('/settings/test-model/')).length ===
+          2 &&
+        selected.every((m) =>
+          committed.some((r) => r.path.endsWith('/settings/test-model/' + m.id))
+        ) &&
+        !committed.some((r) => r.path.endsWith('/tasks'))
+    );
+    check(
+      'Models appear in chat and failure is reported for its own model',
+      selected.every((m) => a.chatModelChoices().some((c) => c.id === m.id)) &&
+        picker.textContent.includes(
+          label(
+            '模型已添加，以下连接测试未通过',
+            'Models added. Connection tests failed for'
+          )
+        )
     );
     report.phase = 'passed';
   } catch (e) {
     report.error = String(e) + '\n' + e.stack;
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

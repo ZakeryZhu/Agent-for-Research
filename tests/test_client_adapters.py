@@ -1,0 +1,459 @@
+"""Protocol transcripts cover new/resumed turns, cancellation and permissions."""
+
+import io
+import threading
+import tomllib
+from types import SimpleNamespace
+
+import pytest
+
+from zotero_research import client_adapters as adapters
+from zotero_research.client_process import ClientCancelled, ClientError
+
+
+class Transcript:
+    def __init__(self):
+        self.calls, self.sent, self.notices, self.messages = [], [], [], []
+        self.process = SimpleNamespace(stdin=io.BytesIO())
+        self.notification = lambda message: None
+        self.server_request = lambda message: {"error": {"code": -32601}}
+        self.on_request = lambda method, params: {}
+        self.closed = False
+
+    def request(self, method, params, **kwargs):
+        self.calls.append((method, params))
+        return self.on_request(method, params)
+
+    def receive(self, deadline):
+        value = self.messages.pop(0)
+        if isinstance(value, Exception):
+            raise value
+        return value
+
+    def dispatch(self, message):
+        self.notification(message)
+
+    def notify(self, method, params):
+        self.notices.append((method, params))
+
+    def send(self, message):
+        self.sent.append(message)
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *args):
+        self.closed = True
+
+
+@pytest.fixture
+def transport(tmp_path, monkeypatch):
+    process, commands, deltas, sessions = Transcript(), [], [], []
+
+    def spawn(command, cwd, cancelled):
+        commands.append(command)
+        return process
+
+    monkeypatch.setattr(adapters, "JsonProcess", spawn)
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path / "codex"))
+    turn = adapters.ClientTurn(
+        "client",
+        tmp_path,
+        "",
+        None,
+        {"command": "python", "args": ["-m", "bridge"], "env": {"UTF8": "1"}},
+        "中文问题",
+        threading.Event(),
+        deltas.append,
+        sessions.append,
+        lambda text: None,
+    )
+    return process, turn, commands, deltas, sessions
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_codex_stream_and_session(transport, resumed):
+    process, turn, commands, deltas, sessions = transport
+    turn.session = "saved-thread" if resumed else None
+    reports = []
+    tokens = []
+    turn.on_tokens = tokens.append
+    turn.model = "preferred"
+    turn.effort = "high"
+    turn.on_usage = lambda m, e: reports.append((m, e))
+
+    def request(method, params):
+        if method == "account/read":
+            return {"account": {"type": "chatgpt"}}
+        if method == "config/read":
+            return {
+                "config": {
+                    "approval_policy": "on-request",
+                    "sandbox_mode": "workspace-write",
+                    "developer_instructions": "Personal client instructions",
+                }
+            }
+        if method.startswith("thread/"):
+            return {
+                "thread": {"id": "saved-thread"},
+                "model": "resolved",
+                "reasoningEffort": "high",
+            }
+        if method == "turn/start":
+            return {"turn": {"id": "turn-1"}}
+        if method == "mcpServerStatus/list":
+            return {
+                "data": [
+                    {
+                        "name": "agent_for_research",
+                        "tools": {name: {"name": name} for name in adapters.TOOLS},
+                    }
+                ]
+            }
+        return {}
+
+    process.on_request = request
+    process.messages = [
+        {
+            "method": "thread/tokenUsage/updated",
+            "params": {
+                "threadId": "saved-thread",
+                "tokenUsage": {
+                    "total": {
+                        "inputTokens": 1000,
+                        "outputTokens": 40,
+                        "cachedInputTokens": 800,
+                    }
+                },
+            },
+        },
+        {
+            "method": "model/rerouted",
+            "params": {"threadId": "saved-thread", "toModel": "fallback"},
+        },
+        {
+            "method": "item/agentMessage/delta",
+            "params": {"threadId": "other", "delta": "wrong"},
+        },
+        {
+            "method": "item/agentMessage/delta",
+            "params": {"threadId": "saved-thread", "delta": "回答"},
+        },
+        {
+            "method": "item/completed",
+            "params": {"item": {"type": "agentMessage", "text": "回答"}},
+        },
+        {"method": "turn/completed", "params": {"turn": {"status": "completed"}}},
+    ]
+    assert adapters.run_codex(turn) == "回答"
+    assert reports == [("resolved", "high"), ("fallback", "high")]
+    assert tokens == [
+        {
+            "session": "codex:saved-thread",
+            "usage": {"input_tokens": 1000, "output_tokens": 40},
+            "cached_tokens": 800,
+        }
+    ]
+    assert dict(process.calls)["turn/start"]["effort"] == "high"
+    assert process.calls[3][1]["model"] == "preferred"
+    assert process.calls[3][1]["config"]["model_reasoning_effort"] == "high"
+    assert deltas == ["回答"] and sessions == ["saved-thread"] and process.closed
+    method, args = process.calls[3]
+    assert method == ("thread/resume" if resumed else "thread/start")
+    assert args["developerInstructions"].startswith("Personal client instructions")
+    if resumed:
+        update = dict(process.calls)["thread/inject_items"]
+        assert update["threadId"] == turn.session
+        assert update["items"][0]["role"] == "developer"
+        assert (
+            "Personal client instructions" in update["items"][0]["content"][0]["text"]
+        )
+        assert (
+            args["approvalPolicy"] == "on-request"
+            and args["sandbox"] == "workspace-write"
+        )
+    else:
+        assert "thread/inject_items" not in dict(process.calls)
+        assert "approvalPolicy" not in args and "sandbox" not in args
+    overrides = tomllib.loads("\n".join(commands[0][4::2]))
+    assert set(overrides) == {"mcp_servers"}
+    assert overrides["mcp_servers"]["agent_for_research"]["enabled"]
+
+
+def test_codex_cancellation_interrupts_and_closes(transport):
+    process, turn, _, _, _ = transport
+    process.on_request = lambda method, params: {
+        "account": {"type": "chatgpt"},
+        "thread": {"id": "t"},
+        "turn": {"id": "v"},
+        "data": [
+            {
+                "name": "agent_for_research",
+                "tools": {name: {"name": name} for name in adapters.TOOLS},
+            }
+        ],
+    }
+    process.messages = [ClientCancelled()]
+    with pytest.raises(ClientCancelled):
+        adapters.run_codex(turn)
+    assert process.sent[-1]["method"] == "turn/interrupt" and process.closed
+
+
+def test_codex_preserves_client_config_and_inherited_servers(tmp_path, monkeypatch):
+    monkeypatch.setenv("CODEX_HOME", str(tmp_path))
+    (tmp_path / "config.toml").write_text(
+        '[mcp_servers.private]\ncommand="private"\n', encoding="utf-8"
+    )
+    command = adapters.codex_command("codex")
+    config = tomllib.loads("\n".join(command[4::2]))
+    assert config == {}
+    assert (tmp_path / "config.toml").read_text().startswith("[mcp_servers.private]")
+
+
+@pytest.mark.parametrize("resumed", [False, True])
+def test_claude_preserves_native_tools_settings_and_stream(transport, resumed):
+    process, turn, commands, deltas, sessions = transport
+    reports = []
+    turn.on_usage = lambda m, e: reports.append((m, e))
+    turn.model = "opus"
+    turn.effort = "high"
+    turn.session = "saved" if resumed else None
+    process.messages = [
+        {
+            "type": "control_response",
+            "response": {
+                "request_id": "zra-get_settings",
+                "response": {"applied": {"model": "opus", "effort": "medium"}},
+            },
+        },
+        {"type": "system", "subtype": "init", "session_id": "saved", "model": "opus"},
+        {"type": "assistant", "message": {"model": "resolved-opus"}},
+        {
+            "type": "stream_event",
+            "event": {"delta": {"type": "text_delta", "text": "回答"}},
+        },
+        {
+            "type": "result",
+            "subtype": "success",
+            "result": "回答",
+            "session_id": "saved",
+        },
+    ]
+    assert adapters.run_claude(turn) == "回答"
+    args = commands[0]
+    assert "--tools" not in args and "--permission-mode" not in args
+    assert "--setting-sources" not in args and "--settings" not in args
+    assert "--system-prompt" not in args and "--allowedTools" not in args
+    assert args[args.index("--permission-prompt-tool") + 1] == "stdio"
+    assert ("--resume" if resumed else "--session-id") in args
+    assert "--strict-mcp-config" not in args and not process.process.stdin.closed
+    assert process.sent[-1]["message"]["content"] == "中文问题"
+    assert args[args.index("--effort") + 1] == "high"
+    assert args[args.index("--model") + 1] == "opus"
+    assert reports[-1] == ("resolved-opus", "medium")
+    assert deltas == ["回答"] and sessions[-1] == "saved" and process.closed
+
+
+def test_claude_failure_is_not_success(transport):
+    process, turn, _, _, _ = transport
+    process.messages = [
+        {
+            "type": "result",
+            "subtype": "error_during_execution",
+            "is_error": True,
+            "result": "secret",
+        }
+    ]
+    with pytest.raises(ClientError) as error:
+        adapters.run_claude(turn)
+    assert "secret" not in str(error.value) and process.closed
+
+
+@pytest.mark.parametrize("client", ["antigravity", "deepseek"])
+@pytest.mark.parametrize("resume_capability", ["new", "resume", "load"])
+def test_acp_session_stream_permissions_and_replay(
+    transport, resume_capability, client
+):
+    process, turn, _, deltas, sessions = transport
+    turn.session = None if resume_capability == "new" else "saved"
+    turn.model = "gemini-test"
+    turn.effort = "high"
+    reports = []
+    turn.on_usage = lambda model, level: reports.append((model, level))
+    rejected = []
+    approvals = []
+
+    def choose(request):
+        approvals.append(request)
+        return {"option": "yes", "answers": {}}
+
+    turn.on_request = choose
+
+    def request(method, params):
+        if method == "initialize":
+            assert not params["clientCapabilities"]["terminal"]
+            return {
+                "agentCapabilities": {
+                    "loadSession": True,
+                    "sessionCapabilities": {"resume": {}}
+                    if resume_capability == "resume"
+                    else {},
+                }
+            }
+        if method in {"session/new", "session/resume", "session/load"}:
+            process.notification(
+                {
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "saved",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "old history"},
+                        },
+                    },
+                }
+            )
+            assert params["mcpServers"][0]["env"] == [{"name": "UTF8", "value": "1"}]
+            return {
+                "sessionId": "saved",
+                "modes": {
+                    "availableModes": [{"id": "plan"}, {"id": "agent"}],
+                    "currentModeId": "agent",
+                },
+                "configOptions": [
+                    {"id": "model", "category": "model", "currentValue": "previous"}
+                ],
+            }
+        if method == "session/set_config_option":
+            assert (
+                params["value"]
+                == {"model": "gemini-test", "thinking": "high"}[params["configId"]]
+            )
+            return {
+                "configOptions": [
+                    {"id": "model", "category": "model", "currentValue": "gemini-test"},
+                    {
+                        "id": "thinking",
+                        "category": "thought_level",
+                        "currentValue": "high"
+                        if params["configId"] == "thinking"
+                        else "low",
+                        "options": [{"value": "low"}, {"value": "high"}],
+                    },
+                ]
+            }
+        if method == "session/prompt":
+            assert params["prompt"][0]["text"] == "中文问题"
+            for title in [
+                "write_file",
+                "run_command",
+                "run_command: agent_for_research document_read",
+                "agent_for_research: document_read",
+            ]:
+                rejected.append(
+                    process.server_request(
+                        {
+                            "method": "session/request_permission",
+                            "params": {
+                                "toolCall": {"title": title},
+                                "options": [{"kind": "allow_once", "optionId": "yes"}],
+                            },
+                        }
+                    )
+                )
+            process.notification(
+                {
+                    "method": "session/update",
+                    "params": {
+                        "sessionId": "saved",
+                        "update": {
+                            "sessionUpdate": "agent_message_chunk",
+                            "content": {"type": "text", "text": "新回答"},
+                        },
+                    },
+                }
+            )
+            return {"stopReason": "end_turn"}
+        return {}
+
+    process.on_request = request
+    assert adapters.RUNNERS[client](turn) == "新回答"
+    assert reports == [("gemini-test", "high")]
+    assert deltas == ["新回答"] and sessions == ["saved"]
+    assert (
+        process.calls[1][0]
+        == "session/"
+        + {"new": "new", "resume": "resume", "load": "load"}[resume_capability]
+    )
+    assert [r["result"]["outcome"]["outcome"] for r in rejected] == [
+        "selected",
+        "selected",
+        "selected",
+        "selected",
+    ]
+    assert len(approvals) == 3
+    assert not any(method == "session/set_mode" for method, _ in process.calls)
+    assert process.closed
+
+
+def test_catalog_defaults_and_model_specific_efforts():
+    process = Transcript()
+    process.on_request = lambda method, params: {
+        "model/list": {
+            "data": [
+                {"model": "listed", "isDefault": True},
+                {
+                    "model": "chosen",
+                    "supportedReasoningEfforts": [{"reasoningEffort": "high"}],
+                },
+            ]
+        },
+        "config/read": {
+            "config": {"model": "chosen", "model_reasoning_effort": "high"}
+        },
+    }[method]
+    catalog = adapters.codex_models(process, ".")
+    assert catalog["default_model"] == "chosen"
+    assert catalog["default_effort"] == "high"
+    assert catalog["models"][0]["efforts"] == []
+    assert catalog["models"][1]["efforts"] == ["high"]
+    acp = adapters.acp_models(
+        {
+            "configOptions": [
+                {
+                    "category": "model",
+                    "id": "engine",
+                    "options": [
+                        {
+                            "group": "Group",
+                            "options": [{"value": "demo", "name": "Demo"}],
+                        }
+                    ],
+                    "currentValue": "demo",
+                },
+                {
+                    "category": "mode",
+                    "id": "mode",
+                    "options": [{"value": "plan"}],
+                    "currentValue": "plan",
+                },
+            ]
+        }
+    )
+    assert acp["models"][0]["id"] == "demo" and not acp["efforts"]
+    assert acp["default_effort"] == ""
+
+
+def test_acp_cancellation_notifies_before_close(transport):
+    process, turn, _, _, _ = transport
+
+    def request(method, params):
+        if method == "session/prompt":
+            raise ClientCancelled()
+        return {"sessionId": "saved"}
+
+    process.on_request = request
+    with pytest.raises(ClientCancelled):
+        adapters.run_antigravity(turn)
+    assert process.notices[-1] == ("session/cancel", {"sessionId": "saved"})
+    assert process.closed

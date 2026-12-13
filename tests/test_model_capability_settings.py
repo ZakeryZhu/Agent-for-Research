@@ -152,7 +152,7 @@ def test_ui_removes_memory_picker_and_exposes_capabilities():
         r"\[\s*['\"]memory['\"]\s*,\s*['\"]记忆模型['\"]\s*,\s*['\"]chat['\"]\s*\]",
         source,
     )
-    assert "测试并保存" in source and "/settings/test-model/" in source
+    assert "添加并测试所选模型" in source and "/settings/test-model/" in source
     assert re.search(r"\binput\.type\s*=\s*['\"]number['\"]", source)
     assert re.search(r"\binput\.dataset\.field\s*=\s*key\b", source)
     assert re.search(r"['\"]context_window['\"]\s*,\s*contextWindow\b", source)

@@ -122,6 +122,13 @@ async function main() {
       "C:\\Users\\O'Brien ’ $value; Write-Host pwned\\文献 🧪\\file [1].zip";
     const trickyStage = 'C:\\Users\\`notes’\\stage 空格 😀';
     const windowsPlan = installer.unpackCommand(trickyArchive, trickyStage);
+    const profile = 'C:\\Users\\' + 'u'.repeat(20);
+    const rootDir = profile + '\\AppData\\Local\\ZoteroResearchAgent\\runtimes';
+    const scratch = installer.stagingPath(rootDir);
+    assert.equal(path.win32.dirname(scratch), rootDir);
+    assert.match(path.win32.basename(scratch), /^z-[a-f0-9]{8}$/);
+    assert.ok(scratch.length + 1 + 174 < 260);
+    assert.notEqual(installer.stagingPath(rootDir), scratch);
     assert.equal(
       windowsPlan.command,
       'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
@@ -203,6 +210,10 @@ async function main() {
     await fs.mkdir(root);
     const stale = path.join(root, 'stage-' + crypto.randomUUID());
     await fs.mkdir(stale);
+    const shortStale = path.join(root, 'z-1234abcd');
+    const unrelated = path.join(root, 'z-1234abcd-extra');
+    await fs.mkdir(shortStale);
+    await fs.mkdir(unrelated);
     let unpacked = 0;
     installer.unpack = async (_archive, stage) => {
       unpacked++;
@@ -216,6 +227,8 @@ async function main() {
     assert.equal(unpacked, 0);
     assert.equal(await exists(bundle), false);
     assert.equal(await exists(stale), false);
+    assert.equal(await exists(shortStale), false);
+    assert.equal(await exists(unrelated), true);
     win.fetch = async () => serve(200, data);
     const successful = installer.unpack;
     installer.unpack = async () => {
@@ -244,10 +257,10 @@ async function main() {
   }
 }
 async function exportUnpackCommand() {
-  const [archive, stage, systemDirectory] = process.argv.slice(3);
-  if (!archive || !stage || !systemDirectory || process.argv.length !== 6) {
+  const [archive, root, systemDirectory] = process.argv.slice(3);
+  if (!archive || !root || !systemDirectory || process.argv.length !== 6) {
     throw Error(
-      'Usage: --unpack-command <archive> <stage> <Windows system directory>'
+      'Usage: --unpack-command <archive> <runtime root> <Windows system directory>'
     );
   }
   const ctx = vm.createContext({
@@ -258,7 +271,10 @@ async function exportUnpackCommand() {
         btoa: (value) => Buffer.from(value, 'latin1').toString('base64')
       })
     },
-    Services: { dirsvc: { get: () => ({ path: systemDirectory }) } },
+    Services: {
+      dirsvc: { get: () => ({ path: systemDirectory }) },
+      uuid: { generateUUID: () => '{' + crypto.randomUUID() + '}' }
+    },
     Components: { interfaces: { nsIFile: {} } },
     PathUtils: path.win32
   });
@@ -269,7 +285,10 @@ async function exportUnpackCommand() {
     ),
     ctx
   );
-  console.log(JSON.stringify(ctx.ZRARuntime.unpackCommand(archive, stage)));
+  const stage = ctx.ZRARuntime.stagingPath(root);
+  console.log(
+    JSON.stringify({ stage, ...ctx.ZRARuntime.unpackCommand(archive, stage) })
+  );
 }
 (process.argv[2] === '--unpack-command' ? exportUnpackCommand() : main()).catch(
   (error) => {

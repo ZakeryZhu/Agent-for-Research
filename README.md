@@ -2,7 +2,7 @@
 
 Read and compare papers in Zotero, ask questions about selected passages and screenshots, and follow citations back to the PDF page. Agent for Research combines a Zotero sidebar with local PDF parsing, OCR, keyword search and optional vector search. It can also search the public web or use a browser connected to an institutional subscription.
 
-**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.60/zotero-research-agent-0.3.46.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.60)
+**[Download the Zotero plugin (.xpi)](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.64/zotero-research-agent-0.3.50.xpi)** · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.64)
 
 [![Agent for Research explaining Attention Is All You Need alongside the PDF in Zotero](assets/screenshots/paper-reading-en.png)](https://raw.githubusercontent.com/ZakeryZhu/Agent-for-Research/main/assets/screenshots/paper-reading-en.png)
 
@@ -11,17 +11,19 @@ Read and compare papers in Zotero, ask questions about selected passages and scr
 ## Install
 
 1. Download the XPI above. In Zotero, open **Tools → Plugins**, click the gear, choose **Install Plugin From File…**, and select the downloaded XPI. Enable the plugin if Zotero prompts.
-2. Leave Zotero open while the plugin downloads, verifies and starts the runtime for your computer. Open **Zotero Settings → Agent for Research** to see progress. The base download is about **212–222 MiB**. Once it starts, you can configure your model and chat while the optional local OCR libraries install in the background (about **238 MiB on Mac** or **243 MiB on Windows**). Allow about 2 GB for initial setup, plus space for OCR model resources and your index. Installing OCR components does not authorize document OCR.
-3. In the plugin settings, add a model provider and your API key. Under chat models, search by model name or fetch the provider's list, select a default, then save and test the connection. Open a PDF, click **Agent for Research**, and ask a question.
+2. Keep Zotero open while it downloads and verifies the matching runtime. Allow about 2 GB for setup, plus space for OCR resources and your index. Once the runtime is connected, you can chat while optional OCR components install.
+3. Under **Settings → Agent for Research → Model services**, add a provider, enter its API key and choose **Add and test selected models**. You can also sign in to a supported local client. Choose a model or client in the chat box, open a PDF and ask a question.
 
 | Platform | Requirements |
 | --- | --- |
 | macOS | Apple Silicon, macOS 15 or later, native arm64 Zotero 10.0.x |
 | Windows | x64 Windows, 64-bit Zotero 10.0.x and the Windows PowerShell and .NET Framework 4.8 or later |
 
-The plugin reuses a compatible running service or an existing verified 0.3.60 installation. On a new computer it installs the runtime in the current user's data directory. Downloads survive quitting Zotero. If the server accepts range requests, the next launch continues at the saved byte. The plugin verifies the entire archive before installing it. The settings page offers **Retry connection** after a network or startup failure. If an older running service is reported as incompatible, finish its active tasks, stop that service and retry.
+Release **0.3.64** pairs Zotero plugin **0.3.50** with runtime **0.3.64** and supports browser extension **0.2.11** from the [Chrome Web Store](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) and [Microsoft Edge Add-ons](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg). The browser extension is optional.
 
-Release 0.3.60 contains Zotero plugin **0.3.46**, runtime **0.3.60**, and optional browser extension **0.2.7**. To upgrade, install the new XPI over the existing plugin. The same data directory, provider credentials, conversations and indexes are used. On macOS the native runtime currently has no Apple Developer ID notarization. macOS may show its usual first-open prompt. [Apple's instructions](https://support.apple.com/en-us/102445)
+**Upgrading** — Install the XPI over the existing plugin to keep your settings, conversations and indexes. Plugin 0.3.46 and earlier need this manual step once. Later versions follow Zotero's automatic update preference. If you are upgrading from runtime 0.3.60 or earlier, let the download finish, complete your tasks, restart the computer once and reopen Zotero. Newer runtimes wait for active tasks to finish before switching. On macOS the native runtime is not notarized by Apple. [Apple's instructions](https://support.apple.com/en-us/102445)
+
+**升级说明** — 下载上方 XPI，在 Zotero 的「工具 → 插件」中选择从文件安装，直接覆盖即可保留原有配置、对话和索引。插件 0.3.46 及更早版本需要手动安装一次，后续更新遵循 Zotero 的自动更新设置。如果原本使用运行组件 0.3.60 或更早版本，请等新版下载完成并结束当前任务后重启一次电脑，再打开 Zotero。
 
 ## Interface language
 
@@ -39,11 +41,25 @@ Text-layer extraction and Local RapidOCR run on the computer. Cloud OCR sends th
 
 ## Optional online search
 
-**Public web search** uses a TinyFish API key configured under online literature search. **Targeted browser search** uses an optional extension with Chrome or Edge and can use the browser's signed-in session for a requested library or publisher website, including Web of Science, CNKI and the HUST library portal.
+In API chats, click the **globe** next to the screenshot button to allow web search when needed. A gray background means it is on. Each chat remembers its own setting. New chats start with web search off. If no search service is available, the dimmed globe opens **Web search** settings.
 
-1. In the plugin's browser-search settings, use the button that prepares and opens the extension folder. Its stable location is `~/Agent for Research/browser-extension` (inside your visible user folder on Windows or Mac). Keep that folder in place.
-2. In Chrome or Edge, open **Extensions → Manage extensions**, turn on **Developer mode**, then click **Load unpacked**. Select the **folder opened by the preparation button**, which directly contains `manifest.json`. The plugin also displays its full path.
-3. Open the installed extension, authorize the connection, and refresh browser status in Zotero. Enable **online search** in the chat and name the site you want to search.
+使用 API 模型时，点击截图按钮旁的**地球图标**，即可允许 Agent 按需联网。浅灰底表示已开启。每个会话单独记住选择，新聊天默认关闭。没有可用渠道时，点击变淡的地球图标可直接打开「联网检索」设置。
+
+**Web search** offers two independent options. The **browser extension** searches the public web and specified websites in Chrome or Edge, including signed-in library and publisher sites. **TinyFish** offers cloud search with an API key, without a local browser. Configure either one. In **Settings → Web search**, turn off **Enable TinyFish** to use only the connected browser; the saved key is retained. Saving or testing a key does not re-enable the service. The switch applies to new questions.
+
+中文：联网检索只需配置一种方式。**浏览器插件**支持公开网络及指定网站检索，也可使用已有登录和机构权限；**TinyFish** 使用 Key 进行云端检索，无需连接浏览器。在「联网检索」关闭 TinyFish 即可只使用已连接的浏览器，已保存的 Key 会保留；保存或测试 Key 不会自动重新启用。开关对新问题生效。
+
+If TinyFish search is unavailable, an already connected browser can continue the search in a dedicated Bing tab. If only source fetching fails, the search results are retained and selected sources are opened in the browser. The same failed service is not retried for every query or source within that task. Browser results remain candidates until their original content has actually been read.
+
+**Store installation / 商店安装：** [Chrome Web Store / Chrome 商店](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) · [Microsoft Edge Add-ons / Edge 商店](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg)
+
+Open **Settings → Agent for Research → Web search**, choose **Chrome** or **Edge** and install the extension. Version 0.2.11 connects automatically when the local runtime is available. Accept any new permissions requested by the browser during installation or update. If you previously paused the connection, resume it in the extension.
+
+在 Zotero **设置 → Agent for Research → 联网检索** 中，点击 **Chrome** 或 **Edge** 即可从商店安装。扩展 0.2.11 在本地组件可用后自动连接。安装或更新时，请确认浏览器提示的权限。如果之前手动暂停了连接，请在扩展中恢复。
+
+Store-installed extensions receive browser-extension updates through their store. Zotero XPI and local runtime updates are distributed separately. See the [browser search guide](docs/browser-search.md).
+
+通过商店安装的扩展由商店更新；Zotero 插件与本地运行组件单独更新。
 
 Access depends on your browser session, institutional subscription and the information each site exposes. A result may provide a bibliographic record or abstract only. The research log shows which sources were opened. [Browser search guide](docs/browser-search.md)
 
@@ -51,7 +67,9 @@ The reader supports native search forms, JavaScript forms and labelled search co
 
 ## Troubleshooting and development
 
-If the first download fails, check access to GitHub Releases and available disk space, then use **Retry connection**. Settings shows the runtime and data locations for the current computer. Asking another question can incur provider charges. Cache figures in the research log use the provider's reported input-token usage.
+You can use **Codex, Claude Code, Antigravity or DeepSeek Harness** directly in Zotero chat. The local client handles sign-in, model usage and conversation context. To query authorized literature from the client's own chat window, configure the read-only MCP server separately. The `agent-for-research` CLI provides the same six tools. See [client, MCP and CLI setup](docs/MCP_AND_CLI.md).
+
+If the first download fails, check access to GitHub Releases and available disk space, then use **Retry connection**. Asking another question can incur provider charges. Cache figures in the research log use the provider's reported input-token usage.
 
 [Model setup](docs/MODEL_SETUP.md) · [Backup and migration](docs/BACKUP.md) · [Mac runtime](docs/MACOS.md) · [Windows runtime](docs/WINDOWS_BUILD.md) · [Development](docs/DEVELOPMENT.md) · [Release procedure](docs/GITHUB_RELEASE.md)
 

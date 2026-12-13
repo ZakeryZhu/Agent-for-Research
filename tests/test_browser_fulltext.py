@@ -221,6 +221,27 @@ def test_fulltext_work_is_scoped_to_current_search_and_delivered_body():
     assert not reader.pending_fulltext_work("找可读正文的论文")
 
 
+def test_fulltext_followup_matches_requested_site_aliases_and_subdomains():
+    other = candidate(2, url="https://example.org/paper")
+    binding = FakeBinding(
+        [
+            {"kind": "results", "candidates": [candidate()]},
+            {"kind": "results", "candidates": [other]},
+        ]
+    )
+    reader = BrowserPaperReader(binding, lambda: None, Tokenizer())
+    reader.search("阎连科")
+    binding.tab = {"url": "https://example.org/search", "title": "Journal"}
+    source = reader.search("Yan Lianke")["candidates"][0]["source"]
+    reader.papers[source]["sections"] = [{"title": "Results", "text": "Read body."}]
+    reader.task_reads[source] = {"body"}
+
+    for site in ("知网", "CNKI", "https://www.cnki.net/"):
+        pending = reader.pending_fulltext_work(f"在{site} 查找论文全文")
+        assert [item["domain"] for item in pending] == ["kns.cnki.net"]
+    assert not reader.pending_fulltext_work("查找论文全文，不用去知网")
+
+
 def test_fulltext_work_can_end_when_actual_results_have_no_more_paths():
     binding = FakeBinding(
         [

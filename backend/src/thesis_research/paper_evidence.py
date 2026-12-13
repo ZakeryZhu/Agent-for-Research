@@ -58,6 +58,9 @@ class PaperEvidence:
         # Delivery pages these sources against the shared request budget, and
         # only records coverage AFTER they really reached the agent's request.
         return dict(
+            document_read=self.rag.document_read_note(document_id)
+            if hasattr(self.rag, "document_read_note")
+            else None,
             evidence=[
                 dict(
                     chunk_id=r["chunk_id"],

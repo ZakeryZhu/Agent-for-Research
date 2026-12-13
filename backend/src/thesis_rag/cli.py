@@ -7,7 +7,6 @@ from pathlib import Path
 from typing import Any
 
 from .config import RAGConfig
-from .service import RAGService
 
 
 def _print(payload: Any) -> None:
@@ -45,6 +44,8 @@ def build_parser() -> argparse.ArgumentParser:
 def main(argv: list[str] | None = None) -> int:
     args = build_parser().parse_args(argv)
     try:
+        from .service import RAGService
+
         config = RAGConfig.from_env(args.env_file)
         service = RAGService(config)
         if args.command == "ingest":

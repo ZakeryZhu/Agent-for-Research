@@ -21,6 +21,7 @@ from .pdf_pages import quick_page_texts, classify
 from .paths import atomic_json
 
 REVISION = "native-first-pages-v1"
+NATIVE_TEXT_REVISION = 2
 
 
 def table_candidate(text):
@@ -114,13 +115,11 @@ def native_pages(path, plan, cancelled=lambda: False):
         text = "\n\n".join(paragraphs)
         # Index legible prose, not a scanned page's lone number or broken glyphs.
         letters = sum(c.isalpha() for c in text)
-        good = (
-            letters >= 16
-            and classify(text, False, True) != "damaged"
-            and not status.startswith("partial_")
-        )
+        partial = status.startswith("partial_")
+        good = letters >= 16 and classify(text, False, True) != "damaged"
         needs = (
             row["kind"] in ("damaged", "regions")
+            or partial
             or table_candidate(text)
             or (not good and row["kind"] != "blank")
         )
@@ -137,6 +136,8 @@ def native_pages(path, plan, cancelled=lambda: False):
             "tables": [],
             "images": [],
             "native_usable": good,
+            "partial_text": partial and good,
+            "native_text_revision": NATIVE_TEXT_REVISION,
         }
     candidates = [
         int(n)
@@ -177,7 +178,7 @@ def save_native(directory, digest, page_data, pending):
 def assemble(path, digest, page_data, pending, enhanced=None):
     enhanced = enhanced or {}
     elements, tables, images = [], [], []
-    readable, structured, completed, issues = [], [], [], []
+    readable, structured, completed, issues, partial_pages = [], [], [], [], []
 
     def physical_pages(item, number):
         values = item.get("pages", [number])
@@ -193,6 +194,7 @@ def assemble(path, digest, page_data, pending, enhanced=None):
         number = int(key)
         page = enhanced.get(key) or page_data[key]
         original = page_data[key].get("elements", [])
+        partial = bool(page_data[key].get("partial_text")) and key not in enhanced
         original_size = sum(sum(c.isalpha() for c in e["text"]) for e in original)
         enhanced_size = sum(
             sum(c.isalpha() for c in e.get("text", ""))
@@ -216,6 +218,7 @@ def assemble(path, digest, page_data, pending, enhanced=None):
                 )
             ]
             page = dict(page, elements=original + supplements)
+            partial = bool(page_data[key].get("partial_text"))
         covered = any(
             str(c.get("page")) in enhanced
             and any(
@@ -226,12 +229,14 @@ def assemble(path, digest, page_data, pending, enhanced=None):
         )
         if page.get("elements") or covered:
             readable.append(number)
+            if partial:
+                partial_pages.append(number)
         issues.extend(dict(w, page=number) for w in page.get("warnings", []))
         if key in enhanced:
-            if not page.get("warnings"):
+            if not page.get("warnings") and not partial:
                 completed.append(number)
             if (
-                not page.get("warnings")
+                (not page.get("warnings") and not partial)
                 or page.get("tables")
                 or covered
                 or any(
@@ -259,6 +264,15 @@ def assemble(path, digest, page_data, pending, enhanced=None):
                     bboxes=[dict(b, page_no=number) for b in item.get("bboxes", [])],
                     heading_path=item.get("heading_path", []),
                     docling_ref=ref,
+                    quality_flags=[
+                        {
+                            "code": "partial_pdf_text",
+                            "status": "unresolved",
+                            "reason": "本页只提供可辨文字片段。异常字形处保留缺口，精确引文需核对原页。",
+                        }
+                    ]
+                    if partial
+                    else [],
                 )
             )
         for kind, out in (("tables", tables), ("images", images)):
@@ -277,8 +291,11 @@ def assemble(path, digest, page_data, pending, enhanced=None):
     info = {
         "quick_pages": readable,
         "page_count": len(page_data),
-        "partial_pages": [],
+        "partial_pages": partial_pages,
         "processing_revision": REVISION,
+        "native_text_revision": min(
+            (p.get("native_text_revision", 1) for p in page_data.values()), default=1
+        ),
         "structured_pages": structured,
         "pending_pages": sorted(set(pending) - set(completed)),
         "structural_parse": bool(structured) and set(pending) <= set(completed),

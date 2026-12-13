@@ -1,6 +1,6 @@
 import hmac
 import threading
-from typing import Annotated
+from typing import Annotated, Literal
 from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
@@ -24,6 +24,7 @@ class NativeMatch(BaseModel):
 
 
 class TaskInput(BaseModel):
+    agent_backend: Literal["api", "codex", "claude", "antigravity", "deepseek"] = "api"
     question: str = Field(min_length=1, max_length=30000)
     model: str | None = Field(default=None, max_length=180)
     model_choice: str | None = Field(default=None, max_length=180)
@@ -47,8 +48,12 @@ class UpgradeInput(BaseModel):
 
 def create_app(token, runtime_factory=None, shutdown=None):
     from .browser_bridge import BrowserBridge
+    from .client_login import ClientLogins
 
-    browsers = BrowserBridge()
+    from .paths import home
+
+    browsers = BrowserBridge(home() / "browser-preferences.json")
+    logins = ClientLogins()
     runtimes = {}
     lock = threading.RLock()
     upgrade = UpgradeGate()
@@ -61,6 +66,7 @@ def create_app(token, runtime_factory=None, shutdown=None):
         try:
             yield
         finally:
+            logins.close()
             if installer:
                 installer.close()
             for runtime in runtimes.values():
@@ -121,12 +127,74 @@ def create_app(token, runtime_factory=None, shutdown=None):
                 "model_discovery_v1",
                 "direct_reading_notes_v1",
                 "request_usage_v2",
+                "research_tools_v1",
+                "client_chat_v1",
+                "client_login_v1",
+                "client_interaction_v1",
             ]
             + (["runtime_upgrade_v1"] if shutdown else []),
             "upgrading": upgrade.draining,
         }
 
+    @app.get("/v1/{ns}/tools")
+    def research_tool_list(ns: str):
+        from .tool_contracts import TOOLS
+
+        from .paths import validate_namespace
+
+        validate_namespace(ns)
+        return {"tools": [tool.schema() for tool in TOOLS.values()]}
+
+    @app.post("/v1/{ns}/tools/{name}")
+    async def research_tool_call(
+        ns: str, name: str, request: Request, task_id: str | None = None
+    ):
+        from .research_tools import ResearchTools
+        from .tool_contracts import validate_arguments
+
+        body = await request.body()
+        if len(body) > 16384:
+            raise HTTPException(413, "tool_arguments_too_large")
+        try:
+            arguments = await request.json()
+        except (ValueError, UnicodeError):
+            raise ValueError("invalid_tool_arguments") from None
+        if not isinstance(arguments, dict):
+            raise ValueError("invalid_tool_arguments")
+        validate_arguments(name, arguments)
+        return await run_in_threadpool(
+            ResearchTools(runtime(ns), task_id).call, name, arguments
+        )
+
+    @app.put("/v1/{ns}/settings/clients")
+    def client_settings(ns: str, payload: dict):
+        from .client_settings import save
+
+        rt = runtime(ns)
+        with rt.settings.lock:
+            return save(rt.directory, payload)
+
+    @app.post("/v1/{ns}/clients/{kind}/check")
+    def client_check(ns: str, kind: str):
+        from .client_workspace import check_client
+
+        return check_client(runtime(ns).directory, kind)
+
+    @app.post("/v1/{ns}/clients/{kind}/login")
+    def client_login(ns: str, kind: str):
+        return logins.start(runtime(ns).directory, ns, kind)
+
+    @app.get("/v1/{ns}/clients/{kind}/login/{login_id}")
+    def login_status(ns: str, kind: str, login_id: str):
+        return logins.status(ns, kind, login_id)
+
+    @app.delete("/v1/{ns}/clients/{kind}/login/{login_id}")
+    def cancel_login(ns: str, kind: str, login_id: str):
+        return logins.status(ns, kind, login_id, cancel=True)
+
     def upgrade_busy():
+        if logins.busy():
+            return True
         with lock:
             for rt in runtimes.values():
                 # All Zotero profiles must have released their leases. Workers
@@ -163,11 +231,15 @@ def create_app(token, runtime_factory=None, shutdown=None):
     def browser_status():
         return browsers.public()
 
+    @app.put("/v1/browser/preferences")
+    def browser_preferences(payload: dict):
+        return browsers.set_enabled(payload)
+
     @app.post("/v1/browser/install")
-    def browser_install():
+    def browser_install(store: bool = False):
         from .browser_install import install
 
-        return install()
+        return install(export_extension=not store)
 
     @app.post("/v1/browser/hello")
     def browser_hello(payload: dict):
@@ -217,6 +289,10 @@ def create_app(token, runtime_factory=None, shutdown=None):
     @app.put("/v1/{ns}/settings/review-skill")
     def save_review_skill(ns: str, payload: dict):
         return runtime(ns).settings.save_review_skill(payload)
+
+    @app.put("/v1/{ns}/settings/rerank")
+    def save_rerank(ns: str, payload: dict):
+        return runtime(ns).settings.save_rerank(payload)
 
     @app.post("/v1/{ns}/settings/test/tinyfish")
     def test_tinyfish(ns: str):
@@ -454,6 +530,20 @@ def create_app(token, runtime_factory=None, shutdown=None):
     @app.post("/v1/{ns}/conversations/{cid}/tasks/{tid}/stop")
     def stop(ns: str, cid: str, tid: str):
         return runtime(ns).chat.stop(cid, tid)
+
+    @app.post("/v1/{ns}/conversations/{cid}/tasks/{tid}/client-requests/{rid}")
+    def answer_client(ns: str, cid: str, tid: str, rid: str, payload: dict):
+        chat = runtime(ns).chat
+        task = chat._task(cid, tid)
+        if task["status"] != "running":
+            raise HTTPException(409, "客户端问题已结束。")
+        try:
+            chat.client_requests.answer(tid, rid, payload)
+        except KeyError:
+            raise HTTPException(409, "客户端问题已结束。") from None
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+        return {"ok": True}
 
     @app.get("/v1/{ns}/conversations/{cid}/tasks/{tid}/source/{chunk_id}")
     def source(ns: str, cid: str, tid: str, chunk_id: str):

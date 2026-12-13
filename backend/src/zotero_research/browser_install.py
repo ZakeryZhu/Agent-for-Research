@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import json
+import logging
 import os
 import shutil
 import sys
@@ -12,6 +13,8 @@ from pathlib import Path
 from .paths import atomic_json
 
 HOST = "org.zoteroresearchagent.browser"
+STORE_EXTENSION_ID = "kicpmaiahhhhnebkneanhnfhfagnbgil"
+EDGE_STORE_EXTENSION_ID = "ljjlhhokbinopdkjeioeodejpmhibdbg"
 REGISTRY_ROOTS = (
     "Software\\Google\\Chrome\\NativeMessagingHosts\\",
     "Software\\Microsoft\\Edge\\NativeMessagingHosts\\",
@@ -36,6 +39,16 @@ def bundle_root(root=None):
 def extension_id(public_key):
     value = hashlib.sha256(base64.b64decode(public_key, validate=True)).hexdigest()[:32]
     return "".join(chr(ord("a") + int(char, 16)) for char in value)
+
+
+def allowed_origins(public_key):
+    """Trust only our bundled development identity and verified store identities."""
+    return [
+        "chrome-extension://" + ident + "/"
+        for ident in dict.fromkeys(
+            (extension_id(public_key), STORE_EXTENSION_ID, EDGE_STORE_EXTENSION_ID)
+        )
+    ]
 
 
 def export_mac_extension(source, public_key):
@@ -129,7 +142,7 @@ def export_mac_extension(source, public_key):
     return destination
 
 
-def install(root=None):
+def install(root=None, *, export_extension=True):
     if sys.platform != "win32" and sys.platform != "darwin":
         raise ValueError("浏览器组件仅支持 Windows 和 macOS")
     root = bundle_root(root)
@@ -149,18 +162,21 @@ def install(root=None):
         "description": "Zotero Research Agent local browser bridge",
         "path": str(executable),
         "type": "stdio",
-        "allowed_origins": ["chrome-extension://" + ident + "/"],
+        "allowed_origins": allowed_origins(manifest["key"]),
     }
-    extension = export_mac_extension(extension, manifest["key"])
+    exported = (
+        export_mac_extension(extension, manifest["key"]) if export_extension else None
+    )
     atomic_json(native, value)
     if sys.platform == "darwin":
         for path in mac_manifest_paths():
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_json(path, value)
         return {
-            "extension_path": str(extension),
+            "extension_path": str(exported) if exported else None,
             "extension_id": ident,
             "registered": ["Chrome", "Edge"],
+            "store_ready": True,
         }
     import winreg
 
@@ -168,10 +184,34 @@ def install(root=None):
         with winreg.CreateKey(winreg.HKEY_CURRENT_USER, prefix + HOST) as key:
             winreg.SetValueEx(key, "", 0, winreg.REG_SZ, str(native))
     return {
-        "extension_path": str(extension),
+        "extension_path": str(exported) if exported else None,
         "extension_id": ident,
         "registered": ["Chrome", "Edge"],
+        "store_ready": True,
     }
+
+
+def prepare_bundled_host(root=None):
+    """Prepare the local bridge at runtime startup, without exporting an extension."""
+    if sys.platform not in {"win32", "darwin"}:
+        return False
+    root = bundle_root(root)
+    executable = root / (
+        "browser-host" if sys.platform == "darwin" else "BrowserHost.exe"
+    )
+    if (
+        not executable.is_file()
+        or not (root / "browser-extension/manifest.json").is_file()
+    ):
+        return False
+    try:
+        install(root, export_extension=False)
+    except (OSError, ValueError):
+        logging.getLogger(__name__).warning(
+            "Could not prepare the local browser bridge", exc_info=True
+        )
+        return False
+    return True
 
 
 def uninstall(root=None):

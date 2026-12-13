@@ -340,6 +340,24 @@ async function runChecks() {
         a.modelChoice === 'menu-flash' &&
         a.selectedReasoning() === 'none'
     );
+    const en = env.get('ZRA_UI_LANGUAGE') === 'en-US';
+    a.settings.connections.push({
+      id: 'bigmodel',
+      name: en ? '智谱（GLM）' : 'BigModel (GLM)',
+      provider: 'openai_compatible',
+      base_url: 'https://open.bigmodel.cn/api/paas/v4'
+    });
+    a.settings.chat_models = [
+      choices[0],
+      { ...choices[1], connection: 'bigmodel' }
+    ];
+    a.render();
+    await frame();
+    check(
+      'GLM menu subtitle uses the localized name of its actual provider',
+      v.model.buttons.get('menu-glm').querySelector('.zra-model-info small')
+        .textContent === (en ? 'BigModel (GLM)' : '智谱（GLM）')
+    );
     const endingState = await fix();
     check(
       'Layout and selection never create a research/model request',

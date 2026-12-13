@@ -9,33 +9,33 @@ var zraT =
 /* Install only the platform archives pinned in this XPI. User data lives outside
  * the versioned runtime directory and is never unpacked into or replaced. */
 var ZRARuntime = {
-  version: '0.3.61',
+  version: '0.3.64',
   packages: {
     mac: {
-      asset: 'Agent-for-Research-0.3.61-macOS-arm64.zip',
-      size: 232689728,
+      asset: 'Agent-for-Research-0.3.64-macOS-arm64.zip',
+      size: 235227274,
       sha256:
-        'd360851669c5532a52a732a9b98b4b91e31619a81aca6d73cef6a9310924c501',
+        '752301f60e5165dae440c16696417bb2b598793f6dea7ca51b592d220a6993bd',
       payload: 'Agent for Research.app',
       launcher: ['Contents', 'MacOS', 'zra-launcher'],
       launcherHash:
         '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
       manifest: ['Contents', 'Resources', 'runtime-manifest.json'],
       manifestHash:
-        '826cae2df2520aef3189a95830f074b23922eb108d6b3e8023da0f36748d7b46'
+        '9647217fc4afe9a8d9c6444b26ab6a025f519dff6944e37d6c9feb929b06d101'
     },
     win: {
-      asset: 'Agent-for-Research-0.3.61-Windows-x64.zip',
-      size: 222100694,
+      asset: 'Agent-for-Research-0.3.64-Windows-x64.zip',
+      size: 222821468,
       sha256:
-        'c9689edf830f4cce6aefbab84a22df413d1927b41aafea02e0a9e1e3b2c00ad6',
-      payload: 'Agent-for-Research-0.3.61-Windows-x64',
+        '4cabfdbfff6794fd9f12248f5f982e7f4c9d48c0cf86b32dfba216f15e3c38c5',
+      payload: 'Agent-for-Research-0.3.64-Windows-x64',
       launcher: ['启动科研助手.exe'],
       launcherHash:
         '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
       manifest: ['runtime-manifest.json'],
       manifestHash:
-        '5dacf033caf7085a764190baff264a6211929c25f26fec925d93a7880c15a90d'
+        '6a1860c1ac0369a68532c0beb435a539c70c5c710a64391e4d96d58a4759c2ba'
     }
   },
 
@@ -196,6 +196,16 @@ var ZRARuntime = {
     }
   },
 
+  stagingPath(root) {
+    // Windows PowerShell 5 can cache legacy MAX_PATH handling before the
+    // extraction script runs. Keep space for the archive's nested filenames.
+    const uuid = Services.uuid.generateUUID().toString().slice(1, -1);
+    return PathUtils.join(
+      root,
+      Zotero.isWin ? 'z-' + uuid.slice(0, 8) : 'stage-' + uuid
+    );
+  },
+
   unpackCommand(archive, stage) {
     if (Zotero.isMac)
       return {
@@ -299,7 +309,11 @@ var ZRARuntime = {
       // Interrupted unpacking can leave a private staging tree. Use new stage
       // names and only remove directories created by this installer under lock.
       for (const entry of await IOUtils.getChildren(root)) {
-        if (/^stage-[a-f0-9-]{36}$/i.test(PathUtils.filename(entry))) {
+        if (
+          /^(?:stage-[a-f0-9-]{36}|z-[a-f0-9]{8})$/i.test(
+            PathUtils.filename(entry)
+          )
+        ) {
           await IOUtils.remove(entry, { recursive: true, ignoreAbsent: true });
         }
       }
@@ -324,11 +338,12 @@ var ZRARuntime = {
         }
       }
       app.runtimeStatus(zraT('正在安装本地运行组件…'));
-      stage = PathUtils.join(
-        root,
-        'stage-' + Services.uuid.generateUUID().toString().slice(1, -1)
-      );
-      await IOUtils.makeDirectory(stage, { permissions: 0o700 });
+      const scratch = this.stagingPath(root);
+      await IOUtils.makeDirectory(scratch, {
+        permissions: 0o700,
+        ignoreExisting: false
+      });
+      stage = scratch;
       await this.unpack(archive, stage);
       const payload = PathUtils.join(stage, pkg.payload);
       if (!(await this.verifiedPayload(payload, pkg)))

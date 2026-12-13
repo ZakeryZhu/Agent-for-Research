@@ -29,6 +29,7 @@ def paper(source="〔网1〕", title="Online Study", year=2024):
         venue="Journal",
         pdf_url="",
         abstract_read=True,
+        abstract="The original abstract of this online study.",
     )
 
 
@@ -273,7 +274,7 @@ def test_seven_turn_service_chain_reload_quote_and_existing_catalogue(
     # The offline follow-up may genuinely cite old sources, without presenting
     # the whole historical search catalogue as this turn's search activity.
     assert all(
-        "沿用历史来源" in r["excerpt"]
+        r["excerpt"] == paper()["abstract"] and r["excerpt_kind"] == "abstract"
         for r in detail["references"]
         if r.get("kind") == "online"
     )

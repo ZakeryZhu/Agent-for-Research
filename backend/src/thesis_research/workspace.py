@@ -37,6 +37,42 @@ ANSWER_LABEL = re.compile(
 markdown = MarkdownIt("commonmark", {"html": False}).enable("table")
 
 
+def _cjk_strong(state, silent):
+    """Allow CJK punctuation beside ** without changing English or code rules."""
+    pos = state.pos
+    if not state.src.startswith("**", pos) or state.src.startswith("***", pos):
+        return False
+    end = state.src.find("**", pos + 2)
+    body = state.src[pos + 2 : end]
+    after = state.src[end + 2 : end + 3]
+    if (
+        end < 0
+        or not body
+        or len(body) > 800
+        or body != body.strip()
+        or "\n" in body
+        or "*" in body
+        or not re.search(r"[\u3400-\u9fff]", body)
+        or body[-1] not in "，。；：、！？）】”》"
+        or not re.match(r"[\u3400-\u9fff]", after)
+    ):
+        return False
+    if not silent:
+        token = state.push("cjk_strong", "strong", 0)
+        token.content = body
+    state.pos = end + 2
+    return True
+
+
+markdown.inline.ruler.before("emphasis", "cjk_strong", _cjk_strong)
+markdown.add_render_rule(
+    "cjk_strong",
+    lambda _renderer, tokens, i, _options, env: (
+        "<strong>" + markdown.renderInline(tokens[i].content, env) + "</strong>"
+    ),
+)
+
+
 def _math(state, silent):
     opening = re.match(r"\$\$|\$(?![\s\d])|\\\(|\\\[", state.src[state.pos :])
     if not opening:
@@ -203,6 +239,7 @@ def utc_timestamp(value):
 
 
 REASONS = {
+    "client_failed": "客户端任务未完成，请检查连接",
     "cancelled": "已停止",
     "interrupted": "回答未完成",
     "model_request_failed": "模型连接中断",
@@ -245,6 +282,10 @@ def status_text(task):
 def progress_text(event):
     details = event["details"]
     action = event["action"]
+    if action == "客户端状态":
+        return details.get("text", "正在连接客户端…")
+    if action == "客户端工具":
+        return "客户端正在检索和读取文献…"
     if action == "交稿前核验未通过":
         return "正在补读原文并核对引用…"
     if action == "交稿前引用核验通过":
@@ -609,6 +650,11 @@ class ChatWorkspace:
             status=task["status"] if task else None,
             state_text=status_text(task) if task else None,
             model=task["model"] if task else None,
+            **(
+                {"client_run": json.loads(task["client_run_json"])}
+                if not user and task and task.get("client_run_json")
+                else {}
+            ),
             sequence=row["stream_seq"],
         )
 
@@ -710,6 +756,7 @@ class ChatWorkspace:
 
         context_usage = ContextUsage(task_id)
         sequence, event_id, previous, last_text = -1, 0, "", ""
+        previous_run = None
         while True:
             with self.store.connect() as conn:
                 conn.execute("BEGIN")
@@ -741,6 +788,9 @@ class ChatWorkspace:
                     + "\n\n"
                 )
 
+            if task.get("client_run_json") and task["client_run_json"] != previous_run:
+                previous_run = task["client_run_json"]
+                yield emit("client_run", client_run=json.loads(previous_run))
             for entry in entries:
                 event_id = entry["event_id"]
                 event = dict(entry) | {"details": json.loads(entry["details_json"])}
@@ -894,15 +944,20 @@ class ChatWorkspace:
         from .online_history import (
             task_activity_papers,
             task_reading_label,
-            persisted_papers,
+            presentation_excerpts,
         )
 
         current_online = task_activity_papers(self.store, conversation, task_id)
-        current_online_by_source = {paper["source"]: paper for paper in current_online}
-        saved_online_sources = {
-            paper["source"]
-            for paper in persisted_papers(self.store, conversation, task_id)
-        }
+        online_excerpts = presentation_excerpts(
+            self.store,
+            conversation,
+            task_id,
+            {
+                source
+                for citation in (review.citations if review else [])
+                for source in citation["sources"]
+            },
+        )
         legacy_answer, unresolved_citations = _answer_display(task.get("result"), refs)
         if review:
             legacy_answer, unresolved_citations = review.text, review.unresolved
@@ -938,25 +993,13 @@ class ChatWorkspace:
                         known.add(cid)
             for citation in review.citations:
                 if citation["sources"]:
-                    activity = next(
+                    excerpt = next(
                         (
-                            current_online_by_source[s]
+                            online_excerpts[s]
                             for s in citation["sources"]
-                            if s in current_online_by_source
+                            if online_excerpts[s]["excerpt"]
                         ),
-                        None,
-                    )
-                    label = (
-                        "本轮引用 · " + task_reading_label(activity)
-                        if activity
-                        else (
-                            "已保存来源 · "
-                            if any(
-                                s in saved_online_sources for s in citation["sources"]
-                            )
-                            else "沿用历史来源 · "
-                        )
-                        + citation.get("reading_label", "")
+                        {"excerpt": "", "excerpt_kind": "unavailable"},
                     )
                     refs.append(
                         dict(
@@ -967,7 +1010,7 @@ class ChatWorkspace:
                             url=citation["url"],
                             source=citation["sources"][0],
                             pages=[],
-                            excerpt=label,
+                            **excerpt,
                             chunk_id=None,
                             pdf=False,
                             metadata_missing=citation["metadata_missing"],
@@ -1007,6 +1050,14 @@ class ChatWorkspace:
             )
         return dict(
             model=task["model"],
+            **(
+                {"client_run": json.loads(task["client_run_json"])}
+                if task.get("client_run_json")
+                else {}
+            ),
+            usage_source="client"
+            if (task.get("route_reason") or "").startswith("client:")
+            else "api",
             elapsed=task["safety"].get("elapsed_seconds"),
             status=status_text(task),
             end_reason=task["end_reason"],

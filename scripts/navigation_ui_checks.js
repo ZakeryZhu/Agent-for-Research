@@ -91,53 +91,10 @@ async function runChecks() {
     win.resizeTo(1220, 900);
     a.resizePanel(win, 520, true);
     await sleep(300);
-    report.phase = 'collapse';
-    const row = v.items.get('11');
-    v.jumpToMessage('11');
-    await click(row.detailButton);
-    await wait(() => row.panel, 'detail');
-    check(
-      'Source panel has bottom collapse tooltip',
-      row.panel.lastElementChild.querySelector('button').title === '折叠内容'
-    );
-    for (const label of ['研究过程', '工具日志']) {
-      const section = [...row.panel.querySelectorAll('details')].find(
-        (d) => d.firstElementChild.textContent === label
-      );
-      await click(section.firstElementChild);
-      await wait(
-        () => section.open && section.querySelector('.zra-collapse-end'),
-        label
-      );
-      section.insertBefore(
-        v.el('pre', 'Synthetic log line with bounded text.\n'.repeat(120)),
-        section.lastElementChild
-      );
-      await click(section.querySelector('.zra-collapse-end'));
-      check(
-        label + ' collapses from bottom and restores focus',
-        !section.open &&
-          win.document.activeElement === section.firstElementChild
-      );
-      check(
-        label + ' header remains visible',
-        section.getBoundingClientRect().top >=
-          v.feed.getBoundingClientRect().top - 2
-      );
-    }
-    await snapshot(v, 'detail-collapse.png');
-    await click(row.panel.lastElementChild.querySelector('button'));
-    check(
-      'Source panel collapses from bottom',
-      !row.open &&
-        !row.panel.isConnected &&
-        row.detailButton.getAttribute('aria-expanded') === 'false'
-    );
-    report.phase = 'citation-location';
-    const originalDetail = a.taskDetail.bind(a),
-      baseDetail = await originalDetail(a.conversation, row.message.task_id);
+    report.phase = 'citation-popover';
+    const row = v.items.get('11'),
+      originalDetail = a.taskDetail.bind(a);
     const citationDetail = {
-      ...baseDetail,
       references: Array.from({ length: 45 }, (_, i) => ({
         citation_number: i + 1,
         chunk_id: 'fixture-' + i,
@@ -153,56 +110,35 @@ async function runChecks() {
     link.href = '#';
     link.dataset.citationNumber = '22';
     row.body.append(link);
+    v.jumpToMessage('11');
     await click(link);
     await wait(
-      () => row.panel?.querySelector('.zra-source-target'),
+      () => v.citationPopover.querySelector('.zra-source'),
       'citation target'
     );
-    let target = row.panel.querySelector('.zra-source-target'),
-      rect = target.getBoundingClientRect(),
-      feed = v.feed.getBoundingClientRect();
     check(
-      'Exact reference has persistent marker and accessible focus',
-      target.dataset.citationNumber === '22' &&
-        target.getAttribute('aria-current') === 'true' &&
-        win.document.activeElement === target &&
-        target.querySelector('.zra-source-location').textContent.includes('22')
-    );
-    check(
-      'Reference heading is visible, not approximate nearest scroll',
-      rect.top >= feed.top && rect.top < feed.top + 60
+      'Citation opens only its own source with accessible dismissal',
+      v.citationPopover.querySelector('.zra-source').dataset.citationNumber ===
+        '22' &&
+        win.document.activeElement ===
+          v.citationPopover.querySelector('.zra-citation-close')
     );
     await snapshot(v, 'citation-exact-target.png');
-    link.dataset.citationNumber = '24';
-    row.body.append(link);
-    await click(link);
-    await sleep(150);
-    check(
-      'Another citation clears previous target',
-      row.panel.querySelectorAll('.zra-source-target').length === 1 &&
-        row.panel.querySelector('.zra-source-target').dataset.citationNumber ===
-          '24'
-    );
+    v.closeCitation();
     link.dataset.citationNumber = '1';
     link.dataset.citationChunk = 'fixture-29';
-    row.body.append(link);
     await click(link);
-    await sleep(150);
+    await wait(
+      () => v.citationPopover.querySelector('.zra-source'),
+      'exact chunk'
+    );
     check(
       'Exact chunk takes precedence over fallback number',
-      row.panel.querySelector('.zra-source-target').dataset.citationNumber ===
+      v.citationPopover.querySelector('.zra-source').dataset.citationNumber ===
         '30'
     );
-    await v.toggleDetail(row);
-    const early = v.locateCitation(row, { citationNumber: '21' }),
-      later = v.locateCitation(row, { citationNumber: '26' });
-    await Promise.all([early, later]);
-    check(
-      'Rapid clicks during detail loading select latest citation',
-      row.panel.querySelector('.zra-source-target').dataset.citationNumber ===
-        '26'
-    );
-    await v.toggleDetail(row);
+    await click(v.citationPopover.querySelector('.zra-citation-close'));
+    check('Close dismisses citation card', v.citationPopover.hidden);
     a.taskDetail = originalDetail;
     link.remove();
     report.phase = 'navigation';

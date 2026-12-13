@@ -1,6 +1,22 @@
 """Rank observed reading links without treating promotional PDFs as articles."""
 
 import re
+from urllib.parse import unquote, urlsplit
+
+
+def direct_pdf_url(url):
+    """Recognize file URLs, including repository download/content endpoints.
+
+    This is only a transport hint. The browser still validates the response bytes.
+    """
+    parts = urlsplit(url)
+    path = unquote(parts.path)
+    return bool(re.search(r"\.pdf(?:/(?:content|download))?/?$", path, re.I)) or bool(
+        parts.hostname in {"arxiv.org", "www.arxiv.org", "export.arxiv.org"}
+        and re.fullmatch(
+            r"/pdf/(?:\d{4}\.\d{4,5}|[a-z.-]+/\d{7})(?:v\d+)?/?", path, re.I
+        )
+    )
 
 
 def reading_priority(link):

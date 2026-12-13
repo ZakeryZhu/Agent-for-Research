@@ -34,6 +34,7 @@ async function runChecks() {
   try {
     const a = await wait(() => Zotero.ZRA, 'plugin');
     await a.connect(false);
+    const english = env.get('ZRA_UI_LANGUAGE') === 'en-US';
     const defaults = JSON.parse(JSON.stringify(a.settings));
     const alternative = {
       ...defaults.chat_models[0],
@@ -67,7 +68,10 @@ async function runChecks() {
       () => win.document.getElementById('zra-settings'),
       'settings'
     );
-    await wait(() => root.querySelector('.zra-locations'), 'rendered');
+    await wait(
+      () => root.querySelector('[data-action=toggle-ocr]'),
+      'rendered'
+    );
     const frame = () =>
       new Promise((r) =>
         win.requestAnimationFrame(() => win.requestAnimationFrame(r))
@@ -95,19 +99,21 @@ async function runChecks() {
       );
       await frame();
     }
-    const language = root.querySelector('.zra-language-settings'),
+    const language = root.querySelector('#zra-ui-language'),
       processing = root.querySelector('.zra-processing-settings'),
       skill = root.querySelector('.zra-review-settings');
-    const connection = language.previousElementSibling,
+    const connection = root.querySelector('.zra-runtime-connection'),
       connectionStatus = connection.querySelector('[data-status=runtime]'),
       reconnect = connection.querySelector('[data-action=retry-runtime]');
     const connected = connectionStatus?.textContent;
     check(
-      'Connection status and retry share the row above language',
+      'Connection status and retry share the settings header',
       connection.classList.contains('zra-runtime-connection') &&
         connectionStatus &&
         reconnect &&
-        !language.open
+        root.firstElementChild.contains(connection) &&
+        connection.dataset.connected === 'true' &&
+        !connection.hidden
     );
     check(
       'Language offers three direct radio choices with no nested dropdown',
@@ -115,13 +121,11 @@ async function runChecks() {
         .map((o) => o.value)
         .join(',') === 'auto,zh-CN,en-US' && !language.querySelector('select')
     );
-    await click(language.firstElementChild);
     check(
-      'One click exposes all three language choices',
-      language.open &&
-        [...language.querySelectorAll('.zra-language-choice')].every(
-          (n) => n.getBoundingClientRect().height > 0
-        )
+      'Appearance shows all three language choices',
+      [...language.querySelectorAll('.zra-language-choice')].every(
+        (n) => n.getBoundingClientRect().height > 0
+      )
     );
     const choice = language.querySelector('input[value="en-US"]');
     await click(choice);
@@ -129,13 +133,11 @@ async function runChecks() {
       'Clicking a language persists the preference',
       a.getPref('uiLanguage') === 'en-US' && choice.checked
     );
-    await click(language.firstElementChild);
     check(
-      'Skill follows processing and is collapsible',
-      processing.nextElementSibling === skill &&
-        skill.localName === 'details' &&
-        !skill.open &&
-        skill.firstElementChild.textContent === 'Skill'
+      'Skills has its own tab after Document processing',
+      processing.closest('[role=tabpanel]').nextElementSibling ===
+        skill.closest('[role=tabpanel]') &&
+        skill.closest('[role=tabpanel]').hidden
     );
     check(
       'Processing roles have requested order',
@@ -147,7 +149,8 @@ async function runChecks() {
       'Old global save controls and automatic PDF blurb removed',
       !root.querySelector('[data-action=save-model-settings]') &&
         !root.querySelector('[data-action=save-test-model]') &&
-        !root.textContent.includes('文库中的 PDF 自动同步')
+        !root.textContent.includes('文库中的 PDF 自动同步') &&
+        !root.querySelector('.zra-index-settings,.zra-locations')
     );
     const opening = (await fixture()).requests.slice(baseline);
     check(
@@ -158,22 +161,100 @@ async function runChecks() {
           r.path.endsWith('/index/ocr-control')
       ) && prompts.length === 0
     );
-    await click(processing.firstElementChild);
+    await click(root.querySelector('[role=tab][data-settings-tab=processing]'));
     const cloud = root.querySelector('[data-ocr-mode=cloud]'),
       local = root.querySelector('[data-ocr-mode=local]'),
       key = root.querySelector('[data-field=mineru-key]'),
       save = root.querySelector('[data-action=save-mineru]'),
       ocr = root.querySelector('[data-action=toggle-ocr]'),
       vector = root.querySelector('[data-action=toggle-vector]');
-    await click(cloud);
+    const rerank = root.querySelector('[data-role=rerank]');
+    const rerankSwitch = rerank.querySelector('[data-action=toggle-rerank]');
+    const choose = rerank.querySelector('[data-action=choose-role-model]');
+    const picker = rerank.querySelector('[data-picker-for=rerank]');
+    check(
+      'The local OCR card shows only the segmented selector and header controls',
+      root.querySelector('.zra-mineru-settings').hidden &&
+        root
+          .querySelector('.zra-ocr-settings .zra-ocr-modes')
+          .getAttribute('role') === 'radiogroup' &&
+        !root.querySelector('.zra-ocr-settings > .zra-note')
+    );
+    check(
+      'Processing switches report their initial real states',
+      [rerankSwitch, vector, ocr].every(
+        (button) => button.getAttribute('role') === 'switch'
+      ) &&
+        rerankSwitch.getAttribute('aria-checked') === 'true' &&
+        vector.getAttribute('aria-checked') === 'true' &&
+        ocr.getAttribute('aria-checked') === 'false'
+    );
+    await click(choose);
+    check(
+      'Choose model keeps the existing provider and search picker',
+      choose.textContent === (english ? 'Choose model' : '选择模型') &&
+        !picker.hidden &&
+        picker.querySelector('[data-field=connection]').value === 'sf' &&
+        picker.querySelector('[data-field=model-search]')
+    );
+    await click(picker.querySelector('[data-action=close-model-picker]'));
+    const beforeToggle = await a.api(a.path('/settings'));
+    await click(rerankSwitch);
+    await wait(
+      () =>
+        !rerankSwitch.disabled &&
+        rerankSwitch.getAttribute('aria-checked') === 'false',
+      'rerank disabled'
+    );
+    const paused = await a.api(a.path('/settings'));
+    check(
+      'Pausing rerank persists only the switch and retains the configured model',
+      !paused.rerank_enabled &&
+        JSON.stringify(paused.roles.rerank) ===
+          JSON.stringify(beforeToggle.roles.rerank) &&
+        (await requests('/settings/rerank')).at(-1).body.enabled === false &&
+        (await requests('/index/control')).length === 0
+    );
+    await click(rerank.querySelector('[data-action=test-rerank]'));
+    await wait(
+      () =>
+        !rerankSwitch.disabled &&
+        rerank.querySelector('[data-status=rerank]').dataset.kind === 'success',
+      'test while paused'
+    );
+    check(
+      'Save and test can verify the saved role while rerank stays paused',
+      rerankSwitch.getAttribute('aria-checked') === 'false' &&
+        (await requests('/settings/test/rerank')).length === 1
+    );
+    await click(rerankSwitch);
+    await wait(
+      () =>
+        !rerankSwitch.disabled &&
+        rerankSwitch.getAttribute('aria-checked') === 'true',
+      'rerank re-enabled'
+    );
+    await click(cloud.closest('label'));
+    check(
+      'Cloud key field is blank and masked',
+      key.type === 'password' && !key.placeholder && !key.value
+    );
     key.value = 'synthetic-mineru-key';
+    key.dispatchEvent(new win.Event('input', { bubbles: true }));
+    const reveal = root.querySelector('[data-action=reveal-mineru-key]');
+    await click(reveal);
+    check('The eye reveals only an unsaved entry', key.type === 'text');
+    await click(reveal);
     await click(save);
     await wait(() => !save.disabled, 'key saved');
     check(
       'Cloud key save is explicit but does not authorize OCR',
       (await requests('/settings/mineru')).length === 1 &&
         (await requests('/index/ocr-control')).length === 0 &&
-        prompts.length === 0
+        prompts.length === 0 &&
+        key.type === 'password' &&
+        !key.value &&
+        reveal.hidden
     );
     await click(ocr);
     await wait(() => !ocr.disabled, 'declined');
@@ -203,7 +284,7 @@ async function runChecks() {
       (await requests('/index/ocr-control')).at(-1).body.paused &&
         prompts.length === 2
     );
-    await click(local);
+    await click(local.closest('label'));
     check(
       'Changing OCR radio does not start it',
       (await requests('/index/ocr-control')).length === 2
@@ -232,65 +313,51 @@ async function runChecks() {
     await click(ocr);
     await wait(() => !ocr.disabled, 'local pause');
     const models = root.querySelector('.zra-model-catalog');
-    await click(models.firstElementChild);
+    await click(root.querySelector('[role=tab][data-settings-tab=models]'));
+    const manager = models.querySelector('.zra-model-manager');
+    manager.open = true;
     const selected = models.querySelector(
-        '[data-chat-model-id=alternate-fixture]'
-      ),
-      test = selected.querySelector('[data-action=test-chat-model]'),
-      remove = selected.querySelector('[data-action=remove-chat-model]');
-    check(
-      'Each model has adjacent Test and save / Remove actions',
-      [...models.querySelectorAll('.zra-selected-model')].every(
-        (n) =>
-          n.querySelector('[data-action=test-chat-model]') &&
-          n.querySelector('[data-action=remove-chat-model]')
-      ) && test.nextElementSibling === remove
+      '[data-chat-model-id=alternate-fixture]'
     );
-    await click(test);
-    await wait(() => !test.disabled, 'model tested');
-    check(
-      'Model test targets chosen model without changing default',
-      (await requests('/settings/test-model/alternate-fixture')).length === 1 &&
-        a.settings.default_model_choice === originalDefault
-    );
+    selected.querySelector('.zra-model-edit').open = true;
+    const saveModel = selected.querySelector('[data-action=save-chat-model]');
     const modelStatus = selected.querySelector('[data-status=chat-model]');
     check(
-      'Model save/test result stays with that model; connection is unchanged',
-      modelStatus.dataset.kind === 'success' &&
-        !!modelStatus.textContent &&
-        connectionStatus.textContent === connected &&
-        !root.querySelector(':scope > .zra-feedback')
+      'Model management retains save and remove without a second test button',
+      saveModel &&
+        selected.querySelector('[data-action=remove-chat-model]') &&
+        !selected.querySelector(
+          '[data-action=test-chat-model],[data-action=default-chat-model]'
+        )
     );
-    const originalAPI = a.api;
-    try {
-      a.api = async function (path, ...args) {
-        return path.endsWith('/settings/test-model/alternate-fixture')
-          ? { ok: false, error: 'synthetic model test failure' }
-          : originalAPI.call(this, path, ...args);
-      };
-      await click(test);
-      await wait(() => !test.disabled, 'model failure shown');
-      check(
-        'Failed model test remains local and does not look like a runtime failure',
-        modelStatus.dataset.kind === 'error' &&
-          modelStatus.textContent.includes('synthetic model test failure') &&
-          connectionStatus.textContent === connected
-      );
-    } finally {
-      a.api = originalAPI;
-    }
+    await click(saveModel);
+    await wait(
+      () => !saveModel.disabled && !!modelStatus.textContent,
+      'model edits saved'
+    );
+    check(
+      'Saving edits keeps the existing fallback and stays in the model row',
+      a.settings.default_model_choice === originalDefault &&
+        connection.dataset.connected === 'true' &&
+        modelStatus.textContent.includes(
+          english ? 'Model settings saved' : '模型设置已保存'
+        )
+    );
     const originalConnect = a.connect;
     try {
       a.connect = async () => {
         throw Error('synthetic runtime reconnect failure');
       };
+      a.runtimeStatus('synthetic runtime disconnected');
       await click(reconnect);
       await wait(() => !reconnect.disabled, 'retry failed');
       check(
         'Runtime retry failure updates only its own status',
         connectionStatus.textContent ===
           'synthetic runtime reconnect failure' &&
-          modelStatus.textContent.includes('synthetic model test failure')
+          modelStatus.textContent.includes(
+            english ? 'Model settings saved' : '模型设置已保存'
+          )
       );
     } finally {
       a.connect = originalConnect;
@@ -307,7 +374,7 @@ async function runChecks() {
     }
     root.style.width = '';
     for (const p of root.querySelectorAll('details')) p.open = false;
-    processing.open = true;
+    await click(root.querySelector('[role=tab][data-settings-tab=processing]'));
     processing.scrollIntoView();
     await frame();
     async function capture(name) {
@@ -333,13 +400,11 @@ async function runChecks() {
     root.querySelector('.zra-ocr-settings').scrollIntoView();
     await frame();
     await capture('cloud-ocr-settings.png');
-    processing.open = false;
-    models.open = true;
+    await click(root.querySelector('[role=tab][data-settings-tab=models]'));
     models.scrollIntoView();
     await frame();
     await capture('model-actions.png');
-    models.open = false;
-    language.open = true;
+    await click(root.querySelector('[role=tab][data-settings-tab=interface]'));
     root.scrollIntoView();
     await frame();
     await capture('settings-overview.png');

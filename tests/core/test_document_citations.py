@@ -244,6 +244,7 @@ def test_online_detail_and_reload_use_same_numbers_and_preserve_raw_message(tmp_
                 "authors": ["Writer"],
                 "year": 2022,
                 "abstract_read": True,
+                "abstract": "An original abstract saved from the publication.",
             }
         }
     }
@@ -258,7 +259,11 @@ def test_online_detail_and_reload_use_same_numbers_and_preserve_raw_message(tmp_
     assert detail["references"][0]["citation_number"] == 1
     assert detail["references"][0]["chunk_id"] is None
     assert detail["references"][0]["url"] == "https://example.org/p"
-    assert detail["references"][0]["excerpt"] == "已保存来源 · 已读原始摘要"
+    assert (
+        detail["references"][0]["excerpt"]
+        == "An original abstract saved from the publication."
+    )
+    assert detail["references"][0]["excerpt_kind"] == "abstract"
     assert message["citations"] == detail["citations"]
     assert service.store.conversation_messages(cid)[-1]["content"] == raw
 

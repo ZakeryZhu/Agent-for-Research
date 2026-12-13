@@ -53,10 +53,8 @@ async function runChecks() {
       view.contextMeter.dataset.state === 'unknown' && !tip().includes('%')
     );
     check(
-      'Unknown occupancy has a broken ring, not a full remaining circle',
-      win
-        .getComputedStyle(view.contextMeter.querySelector('.zra-context-track'))
-        .strokeDasharray.includes('5')
+      'No context indicator before the first measured request',
+      view.contextWrap.hidden
     );
     await a.send('Synthetic context request', false);
     const tid = a.active;
@@ -81,7 +79,7 @@ async function runChecks() {
     await wait(() => tip().includes('50%'));
     check(
       'Live estimate arrives over SSE',
-      view.contextMeter.dataset.state === 'ready'
+      view.contextMeter.dataset.state === 'ready' && !view.contextWrap.hidden
     );
     check(
       'Estimate is identified without a long tooltip',

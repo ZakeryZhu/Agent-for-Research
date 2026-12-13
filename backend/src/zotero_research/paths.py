@@ -17,9 +17,14 @@ def home() -> Path:
     return root.resolve()
 
 
-def profile(namespace: str) -> Path:
+def validate_namespace(namespace: str) -> str:
     if not re.fullmatch(r"[A-Za-z0-9-]{8,80}", namespace):
         raise ValueError("invalid_profile_namespace")
+    return namespace
+
+
+def profile(namespace: str) -> Path:
+    validate_namespace(namespace)
     path = home() / "profiles" / namespace
     path.mkdir(parents=True, exist_ok=True, mode=0o700)
     return path

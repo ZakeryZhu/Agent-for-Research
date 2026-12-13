@@ -5,6 +5,7 @@ protocol. A task leases one tab; changing the UI selection cannot retarget it.
 """
 
 import copy
+import json
 import threading
 import time
 from uuid import uuid4
@@ -12,6 +13,9 @@ from urllib.parse import urlsplit, urlunsplit
 
 
 COMMAND_TIMEOUT_SECONDS = 90
+# Longer than the native host's 30-second request budget. Explicit disconnect
+# still revokes the session immediately; no task can adopt a replacement ID.
+SESSION_TTL_SECONDS = 45
 
 
 def safe_url(value):
@@ -30,7 +34,7 @@ def safe_url(value):
 
 
 class BrowserBridge:
-    def __init__(self):
+    def __init__(self, preferences_path=None):
         self.lock = threading.RLock()
         self.sessions = {}
         self.pending = {}
@@ -39,6 +43,62 @@ class BrowserBridge:
         self.running = {}
         self.leases = {}
         self.controls = []
+        self.preferences_path = preferences_path
+        self.enabled = {"Chrome": True, "Edge": True}
+        if preferences_path and preferences_path.exists():
+            try:
+                saved = json.loads(preferences_path.read_text("utf-8"))
+                if not isinstance(saved, dict):
+                    raise ValueError("Invalid browser preferences")
+                for browser in self.enabled:
+                    if browser in saved:
+                        if type(saved[browser]) is not bool:
+                            raise ValueError("Invalid browser preference")
+                        self.enabled[browser] = saved[browser]
+            except (ValueError, OSError):
+                # A damaged permission file must not silently re-enable access.
+                self.enabled = {"Chrome": False, "Edge": False}
+
+    def set_enabled(self, payload):
+        if (
+            not isinstance(payload, dict)
+            or not isinstance(payload.get("browser"), str)
+            or payload.get("browser") not in {"Chrome", "Edge"}
+            or type(payload.get("enabled")) is not bool
+        ):
+            raise ValueError("浏览器开关参数无效")
+        browser = payload["browser"]
+        with self.lock:
+            updated = self.enabled | {browser: payload["enabled"]}
+            if self.preferences_path:
+                from .paths import atomic_json
+
+                atomic_json(self.preferences_path, updated)
+            self.enabled = updated
+            if not updated[browser]:
+                for item in self.pending.values():
+                    session = self.sessions.get(item["session"])
+                    if not session or session["browser"] != browser:
+                        continue
+                    if item["sent"] and not item["event"].is_set():
+                        self.controls.append(
+                            {
+                                "session": item["session"],
+                                "command": {
+                                    "action": "cancel",
+                                    "target": item["command"]["id"],
+                                },
+                            }
+                        )
+                    item["result"] = {"error": "此浏览器的 Agent 访问已关闭。"}
+                    item["event"].set()
+            return self.public()
+
+    def _authorized_session(self, sid):
+        session = self._session(sid)
+        if not self.enabled[session["browser"]]:
+            raise ValueError("此浏览器的 Agent 访问已关闭。")
+        return session
 
     def register(self, payload):
         if payload.get("browser") not in {"Chrome", "Edge"}:
@@ -57,7 +117,7 @@ class BrowserBridge:
 
     def _session(self, sid):
         session = self.sessions.get(sid)
-        if not session or time.monotonic() - session["seen"] > 15:
+        if not session or time.monotonic() - session["seen"] >= SESSION_TTL_SECONDS:
             raise ValueError("浏览器连接已断开，请重新连接原浏览器")
         return session
 
@@ -107,13 +167,22 @@ class BrowserBridge:
                 "sessions": [
                     {k: copy.deepcopy(s[k]) for k in ("id", "name", "browser", "tabs")}
                     for s in self.sessions.values()
-                    if time.monotonic() - s["seen"] < 15
-                ]
+                    if time.monotonic() - s["seen"] < SESSION_TTL_SECONDS
+                    and self.enabled[s["browser"]]
+                ],
+                "enabled": dict(self.enabled),
+                "connected_browsers": sorted(
+                    {
+                        s["browser"]
+                        for s in self.sessions.values()
+                        if time.monotonic() - s["seen"] < SESSION_TTL_SECONDS
+                    }
+                ),
             }
 
     def bind(self, sid, tab_id):
         with self.lock:
-            session = self._session(sid)
+            session = self._authorized_session(sid)
             tab = next((t for t in session["tabs"] if t["id"] == tab_id), None)
             if not tab:
                 raise ValueError("该网页已关闭或不可用，请重新打开目标网站")
@@ -133,8 +202,14 @@ class BrowserBridge:
             for index, item in enumerate(self.controls):
                 if item["session"] == sid:
                     return {"command": self.controls.pop(index)["command"]}
+            if not self.enabled[session["browser"]]:
+                return {"command": None}
             for item in self.pending.values():
-                if item["session"] == sid and not item["sent"]:
+                if (
+                    item["session"] == sid
+                    and not item["sent"]
+                    and not item["event"].is_set()
+                ):
                     tab_id = item["command"].get("tab_id")
                     if tab_id is not None:
                         if any(
@@ -169,6 +244,14 @@ class BrowserBridge:
                     ]
                 return {"accepted": False}  # late results cannot enter a new task
             if item["event"].is_set():
+                if isinstance(payload.get("result"), dict):
+                    self.running.pop(ident, None)
+                    self.controls = [
+                        control
+                        for control in self.controls
+                        if control["session"] != sid
+                        or control["command"].get("target") != ident
+                    ]
                 return {"accepted": False}
             result = payload.get("result")
             if not isinstance(result, dict):
@@ -218,14 +301,14 @@ class BrowserBridge:
             "command": {"id": ident, **command},
         }
         with self.lock:
-            self._session(sid)
+            self._authorized_session(sid)
             self.pending[ident] = item
         try:
             deadline = time.monotonic() + timeout
             while not item["event"].wait(0.2):
                 check()
                 with self.lock:
-                    self._session(sid)
+                    self._authorized_session(sid)
                 if time.monotonic() > deadline:
                     with self.lock:
                         blocked = (
@@ -241,7 +324,7 @@ class BrowserBridge:
                     )
             check()
             with self.lock:
-                self._session(sid)
+                self._authorized_session(sid)
             return item["result"]
         finally:
             with self.lock:

@@ -12,6 +12,7 @@ from html.parser import HTMLParser
 from urllib.request import getproxies, proxy_bypass
 
 import httpx
+from httpx import ConnectTimeout
 from contextlib import contextmanager
 from .online_locator import locate, VERSION as EXTRACTOR_VERSION
 
@@ -225,6 +226,14 @@ class TinyFishSearchError(RuntimeError):
         super().__init__(message)
         self.code, self.status, self.attempts = code, status, attempts
 
+    def details(self):
+        return {
+            "provider": "tinyfish",
+            "code": self.code,
+            "attempts": self.attempts,
+            "http_status": self.status,
+        }
+
 
 def _text(value, limit):
     return " ".join(value.split())[:limit] if isinstance(value, str) else ""
@@ -424,9 +433,11 @@ def _request_json(method, url, key, check, *, operation, max_bytes, timeout, **k
                         "attempts": attempt,
                     }
                     return payload
-        except httpx.TimeoutException:
+        except httpx.TimeoutException as exc:
             error = TinyFishSearchError(
-                f"TinyFish {operation}网络连接或响应超时",
+                f"TinyFish {operation}连接超时（尚未收到服务响应）"
+                if isinstance(exc, ConnectTimeout)
+                else f"TinyFish {operation}网络连接或响应超时",
                 code="timeout",
                 attempts=attempt,
             )
@@ -1369,7 +1380,14 @@ class OnlinePaperReader:
             )
         except TinyFishSearchError as exc:
             self.search_errors.append(str(exc))
-            return {"candidates": [], "status": str(exc)}
+            # A failed request is not a successful empty search. Keep its cause
+            # machine-readable for another authorized transport and allow retry.
+            self.searches.pop(key, None)
+            return {
+                "candidates": [],
+                "status": str(exc),
+                "search_error": exc.details(),
+            }
         new = []
         matched = []
         updated = []
@@ -1399,14 +1417,14 @@ class OnlinePaperReader:
                 continue
             new.append(paper | {"source": f"〔网{len(self.papers) + len(new) + 1}〕"})
         status = ""
+        fetch_error = None
         if new:
             try:
-                new, _ = fetch_papers(
-                    self.key, new, [], self.check, cache=self.fetch_cache
-                )
+                new, _ = self._fetch_papers(new)
             except TinyFishSearchError as exc:
                 status = "原文暂不可用，仍可查看检索结果：" + str(exc)
                 self.search_errors.append(str(exc))
+                fetch_error = exc.details()
             self.papers.update((paper["source"], paper) for paper in new)
         self.searches[key] = [paper["source"] for paper in [*new, *matched]]
         result = {
@@ -1427,7 +1445,12 @@ class OnlinePaperReader:
             result["updated_sources"] = list(
                 {item["source"]: item for item in updated}.values()
             )
+        if fetch_error:
+            result["fetch_error"] = fetch_error
         return result
+
+    def _fetch_papers(self, papers):
+        return fetch_papers(self.key, papers, [], self.check, cache=self.fetch_cache)
 
     def fit_search(self, result, remaining_input):
         if len(self._tokens(json.dumps(result, ensure_ascii=False))) <= remaining_input:
@@ -1493,6 +1516,7 @@ class OnlinePaperReader:
                 "candidates": [],
                 "url": url,
                 "availability": exc.code,
+                "fetch_error": exc.details(),
                 "status": str(exc),
                 "next_action": "可打开其他已知来源；相同网址网络失败不代表论文不存在。",
             }
@@ -1644,9 +1668,7 @@ class OnlinePaperReader:
             and paper.get("extractor_version", 0) < EXTRACTOR_VERSION
             and paper.get("fetch_diagnostics")
         ):
-            fetched, _ = fetch_papers(
-                self.key, [paper], [], self.check, cache=self.fetch_cache
-            )
+            fetched, _ = self._fetch_papers([paper])
             paper.update(fetched[0])
             self.pages.pop(source, None)
         if source not in self.pages:

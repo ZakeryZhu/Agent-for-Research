@@ -44,6 +44,7 @@ def research_config(directory, roles):
         rerank_model=rerank["model"],
         rerank_api_base=rerank["base_url"],
         rerank_api_key=rerank["key"],
+        rerank_enabled=rerank.get("enabled", True),
         expansion_provider=expansion["provider"],
         expansion_model=expansion["model"],
         expansion_api_base=expansion["base_url"],
@@ -252,9 +253,12 @@ class ProfileRuntime:
         if not sources or row is None:
             raise HTTPException(404, "此来源不在任务范围内")
         current = {r["source_id"]: r for r in self.registry.rows()}
+        from .citation_excerpt import partial_text_layout
+
         return {
             "chunk_id": chunk_id,
             "pages": row["pages"],
+            "excerpt_layout": partial_text_layout(row),
             "physical_pages_one_based": True,
             "origins": [
                 {
@@ -289,6 +293,11 @@ class HistoryFacade:
         self.runtime, self.store = runtime, runtime.store
 
     def get_task(self, task_id):
+        task = self.store.get_task(task_id)
+        if task and (task.get("route_reason") or "").startswith("client:"):
+            from .client_workspace import task_detail
+
+            return task_detail(self.runtime, task)
         scope = self.runtime.registry.task_scope(task_id) or {
             "sources": [],
             "coverage": {},
@@ -301,9 +310,63 @@ class HistoryFacade:
 
 class PluginWorkspace(ChatWorkspace):
     def __init__(self, runtime):
+        from .client_requests import ClientRequests
+
         self.runtime = runtime
         super().__init__(runtime.facade)
         self.start_lock = threading.Lock()
+        self.client_requests = ClientRequests()
+
+    def _events(self, conversation, task_id):
+        from .token_usage import conversation_usage
+
+        previous = None
+        last_usage = None
+        next_usage = 0.0
+        for event in super()._events(conversation, task_id):
+            pending = self.client_requests.current(task_id)
+            if pending != previous:
+                previous = pending
+                yield (
+                    "data: "
+                    + json.dumps(
+                        {
+                            "type": "client_request",
+                            "conversation_id": conversation,
+                            "task_id": task_id,
+                            "request": pending,
+                        },
+                        ensure_ascii=False,
+                    )
+                    + "\n\n"
+                )
+            if time.monotonic() >= next_usage or any(
+                kind in event for kind in ('"completed"', '"stopped"', '"error"')
+            ):
+                next_usage = time.monotonic() + 1
+                usage = conversation_usage(self.store, conversation)
+                if usage != last_usage:
+                    last_usage = usage
+                    yield (
+                        "data: "
+                        + json.dumps(
+                            {
+                                "type": "token_usage",
+                                "conversation_id": conversation,
+                                "task_id": task_id,
+                                "token_usage": usage,
+                            }
+                        )
+                        + "\n\n"
+                    )
+            yield event
+
+    def conversation(self, conversation):
+        from .token_usage import conversation_usage
+
+        return super().conversation(conversation) | {
+            "token_usage": conversation_usage(self.store, conversation)
+        }
 
     def _quote_for_scope(self, conversation, quote, scope):
         if not quote or quote.get("source_type", "assistant") in {"user", "assistant"}:
@@ -365,6 +428,10 @@ class PluginWorkspace(ChatWorkspace):
                 "created": False,
                 "scope": saved.get("coverage", {}),
             }
+        if getattr(request, "agent_backend", "api") != "api":
+            from .client_workspace import start
+
+            return start(self, conversation, request)
         roles = self.runtime.settings.snapshot(
             model_choice=getattr(request, "model_choice", None),
             model=request.model,
@@ -397,7 +464,8 @@ class PluginWorkspace(ChatWorkspace):
             online_search_key = self.runtime.settings.tinyfish_key()
             if not online_search_key and not online_routes.sessions:
                 raise HTTPException(
-                    422, "请先授权连接 Chrome / Edge 浏览器，或在设置中配置公网检索。"
+                    422,
+                    "请先授权连接 Chrome / Edge 浏览器，或在设置中启用 TinyFish 并保存 Key。",
                 )
         scope = (
             self.runtime.registry.snapshot(request.scope, allow_online_only=True)
@@ -593,10 +661,14 @@ class PluginWorkspace(ChatWorkspace):
         }
 
     def detail(self, conversation, task_id):
+        from .citation_excerpt import enrich_reference
+
         value = super().detail(conversation, task_id)
+        scope = self.runtime.registry.task_scope(task_id) or {}
         for ref in value["references"]:
             if ref.get("chunk_id"):
                 ref["zotero"] = self.runtime.source(task_id, ref["chunk_id"])
+                enrich_reference(ref, scope)
         value["scope"] = (self.runtime.registry.task_scope(task_id) or {}).get(
             "coverage", {}
         )

@@ -95,6 +95,7 @@ Zotero 引用使用实际工具读取过的完整 Chunk ID。同一聊天此前�
 不强制检索顺序或跳数。若证据不足可明确说不足，若继续探索没有明确价值可主动停止。
 遵守每轮工具调用上限。连续读取同一篇文献时用 get_document_chunks，通常每批先读 5 个 Chunk，按需要续读；不要把一整段连续范围拆成许多 get_chunk 并行请求。
 讲解、总结或通读论文时，使用 get_document_chunks 分段直接阅读，或 paper_read 获取按预算分页的原文；这些工具不调用其他模型分析。阅读一批或一个章节后，可在同一次决策中用 record_findings 的 reading_notes 保存摘要、关键摘录和来源，并同时请求下一批。无需逐 Chunk 登记，未写笔记也可继续阅读或作答。已读内容优先复用笔记，需要细节就用 get_chunk/get_document_chunks 回读真实原文。摘要是阅读成果，不可冒充逐字引文。
+讲解当前文献的指定小节时，先定位该小节并读取其上下文。部分文字可读仍可支持对实际片段的解释；异常字形留下的缺口不可猜补或拼接为完整引文。原文缺失时明确说明缺口，不能以网上同主题材料替代该小节原文。
 根据用户问题实际需要的证据范围，自主判断研究深度。
 文献研究盘点先覆盖不同论文，再按需阅读。能够用直接相关段落确认某文献讨论的现象时，不必通读整篇。把不同论文与修辞现象对应起来，及时综合已提供的证据；不要因旧工具消息退出近期窗口而从头读。page_complete=true表示该批已结束，不要重复请求结束游标。
 对于概念定义、术语解释等问题，在获得直接、可靠且足以回答问题的文献依据后，应及时结束检索。
@@ -169,12 +170,25 @@ class ResearchAgent:
             pass  # Accounting is centralized in the graph tool batch.
 
         def compact(chunk: dict[str, Any]) -> dict[str, Any]:
+            partial = any(
+                flag.get("code") == "partial_pdf_text"
+                for fragment in chunk.get("source_fragments", [])
+                for flag in fragment.get("quality_flags", [])
+            )
             return {
                 "chunk_id": chunk["chunk_id"],
                 "document_id": chunk["document_id"],
                 "document_name": chunk["document_name"],
                 "pages": chunk["pages"],
                 "text": chunk.get("text", chunk.get("normalized_text", "")),
+                **(
+                    {
+                        "text_status": "partial_pdf_text",
+                        "exact_quote_requires_page_check": True,
+                    }
+                    if partial
+                    else {}
+                ),
                 **({"table_id": chunk["table_id"]} if chunk.get("table_id") else {}),
                 **({"image_id": chunk["image_id"]} if chunk.get("image_id") else {}),
                 **(
@@ -213,7 +227,7 @@ class ResearchAgent:
                     result["literal_hit_chunks"] = sum(
                         bool(row.get("literal_matches")) for row in rows
                     )
-                if document_id and not rows and hasattr(self.rag, "document_read_note"):
+                if document_id and hasattr(self.rag, "document_read_note"):
                     result["document_read"] = getattr(self.rag, "document_read_note")(
                         document_id
                     )

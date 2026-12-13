@@ -41,9 +41,15 @@ async function runChecks() {
     return await r.json();
   }
   async function snapshot(w, root, name) {
-    await new Promise((r) =>
-      w.requestAnimationFrame(() => w.requestAnimationFrame(r))
-    );
+    await new Promise((r) => {
+      const timer = w.setTimeout(r, 100);
+      w.requestAnimationFrame(() =>
+        w.requestAnimationFrame(() => {
+          w.clearTimeout(timer);
+          r();
+        })
+      );
+    });
     const b = root.getBoundingClientRect(),
       canvas = w.document.createElementNS(
         'http://www.w3.org/1999/xhtml',
@@ -62,7 +68,7 @@ async function runChecks() {
         'white'
       );
     await IOUtils.write(
-      dir + '/' + name,
+      PathUtils.join(dir, name),
       Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) =>
         c.charCodeAt(0)
       )
@@ -78,17 +84,24 @@ async function runChecks() {
     root.style.cssText =
       'position:fixed;left:20px;top:20px;width:700px;height:650px;overflow:auto;background:white;z-index:2147483647;padding:14px;';
     win.document.documentElement.append(root);
-    const skill = () =>
-      [...root.querySelectorAll('fieldset')].find(
-        (el) => el.querySelector('legend')?.textContent === '文献综述写作'
-      );
-    const toggle = () => skill()?.querySelector('input[type="checkbox"]');
+    const skill = () => root.querySelector('.zra-review-settings');
+    const toggle = () => skill()?.querySelector('input[role="switch"]');
     const reopen = async () => {
       a.settings = await a.api(a.path('/settings'));
       await a.renderSettings(win, root);
+      root.querySelector('#zra-tab-skills').click();
+      await wait(
+        () => !skill()?.closest('[role=tabpanel]').hidden,
+        'skills tab'
+      );
     };
     await reopen();
-    check('可选 skill 默认可用且启用', toggle()?.checked && !toggle().disabled);
+    check(
+      '可选 skill 默认可用且启用',
+      skill()?.querySelector('h3')?.textContent === '文献综述写作' &&
+        toggle()?.checked &&
+        !toggle().disabled
+    );
     toggle().checked = false;
     toggle().dispatchEvent(new win.Event('change', { bubbles: true }));
     await wait(
@@ -151,15 +164,15 @@ async function runChecks() {
     const originalSend = a.send,
       originalTinyfish = a.settings.tinyfish;
     const sent = [];
+    const pressed = () =>
+      v.onlineSearch.getAttribute('aria-pressed') === 'true';
     try {
       a.settings.tinyfish = { ...(originalTinyfish || {}), has_key: true };
       v.renderComposer();
-      check('online search 初始关闭', !v.onlineSearch.checked);
+      check('联网检索初始关闭', !pressed());
       v.onlineSearch.click();
-      check(
-        '手动开启后保存开关',
-        v.onlineSearch.checked && a.getPref('onlineSearchEnabled', false)
-      );
+      await wait(pressed, 'web search on');
+      check('手动开启后保存开关', pressed() && a.webSearchEnabled());
       a.send = async (text, online) => {
         sent.push(online);
       };
@@ -167,34 +180,31 @@ async function runChecks() {
       v.send.click();
       await wait(() => sent.length === 1, 'first-online-submit');
       await sleep(30);
-      check('发送一次后仍保持勾选', sent[0] === true && v.onlineSearch.checked);
+      check('发送一次后仍保持开启', sent[0] === true && pressed());
       v.send.click();
       await wait(() => sent.length === 2, 'second-online-submit');
       await sleep(30);
-      check(
-        '连续发送仍使用联网且保持勾选',
-        sent[1] === true && v.onlineSearch.checked
-      );
+      check('连续发送仍使用联网且保持开启', sent[1] === true && pressed());
       await a.load('history-2');
+      check('其他聊天默认关闭联网', !pressed());
       await a.load('history-1');
-      check('切换聊天不取消联网开关', v.onlineSearch.checked);
+      check('回到原聊天恢复联网选择', pressed());
       a.settings.tinyfish = { has_key: false };
       v.renderComposer();
       check(
-        '密钥暂不可用只禁用而不丢失选择',
-        v.onlineSearch.checked && v.onlineSearch.disabled
+        '密钥暂不可用时仍保留选择，联网可用性取决于浏览器',
+        a.webSearchEnabled() && pressed() === a.browserSessions.length > 0
       );
       a.settings.tinyfish = { has_key: true };
       v.renderComposer();
       v.onlineSearch.click();
+      await wait(() => !pressed(), 'web search off');
       v.send.click();
       await wait(() => sent.length === 3, 'offline-submit');
       await sleep(30);
       check(
         '再次点击才关闭且发送不联网',
-        !v.onlineSearch.checked &&
-          sent[2] === false &&
-          !a.getPref('onlineSearchEnabled', true)
+        !pressed() && sent[2] === false && !a.webSearchEnabled()
       );
     } finally {
       a.send = originalSend;
@@ -228,17 +238,15 @@ async function runChecks() {
         !row.body.textContent.includes('[2]')
     );
     links[1].click();
-    await wait(() => row.panel?.isConnected, 'citation-details');
     await wait(
-      () =>
-        win.document.activeElement?.closest?.('[data-chunk-id]')?.dataset
-          .chunkId === 'doc_0123456789abcdef_chunk_0002',
-      'exact-second-source'
+      () => v.citationPopover.querySelector('[data-chunk-id]'),
+      'citation-details'
     );
     check(
-      '点击第二处引用定位第二个片段而非第一个',
-      win.document.activeElement.closest('[data-chunk-id]').dataset.chunkId ===
-        'doc_0123456789abcdef_chunk_0002'
+      '点击第二处引用显示第二个片段而非第一个',
+      v.citationPopover.querySelectorAll('.zra-source').length === 1 &&
+        v.citationPopover.querySelector('[data-chunk-id]').dataset.chunkId ===
+          'doc_0123456789abcdef_chunk_0002'
     );
     let opened = null;
     const oldOpen = a.openSource;
@@ -246,7 +254,7 @@ async function runChecks() {
       a.openSource = async (source) => {
         opened = source;
       };
-      win.document.activeElement.click();
+      v.citationPopover.querySelector('.zra-source-link').click();
       await wait(() => opened, 'source-callback');
       check('第二个片段保留 PDF 第3页定位', opened.pages[0] === 3);
     } finally {
@@ -261,12 +269,10 @@ async function runChecks() {
       };
       row.body.querySelectorAll('[data-citation-number]')[2].click();
       await wait(
-        () =>
-          win.document.activeElement?.closest?.('[data-citation-number]')
-            ?.dataset.citationNumber === '2',
+        () => v.citationPopover.querySelector('[data-citation-number="2"]'),
         'online-source'
       );
-      win.document.activeElement.click();
+      v.citationPopover.querySelector('.zra-source-link').click();
       await wait(() => online, 'online-link');
       check(
         '在线来源仍可打开原始网址',
@@ -275,6 +281,7 @@ async function runChecks() {
     } finally {
       Zotero.launchURL = launch;
     }
+    v.closeCitation();
     report.phase = 'incomplete-answer';
     const originalBody = row.body.textContent,
       originalTimestamp = row.stamp.textContent;
@@ -397,16 +404,20 @@ async function runChecks() {
       'expanded-citations'
     );
     const br = vb.items.get('11');
-    br.detailButton.click();
-    await wait(() => br.panel?.isConnected, 'expanded-details');
+    br.body.querySelector('[data-citation-number]').click();
+    await wait(
+      () => vb.citationPopover.querySelector('.zra-source'),
+      'expanded-details'
+    );
     check(
       '展开窗口同样显示已保存的未完成提示',
       !br.incomplete.hidden && br.incomplete.textContent === failed.notice
     );
     check(
-      '来源详情与保存的超时状态一致',
-      br.panel.textContent.includes('达到时间上限')
+      '来源卡片不重复显示过程状态',
+      !vb.citationPopover.textContent.includes('达到时间上限')
     );
+    vb.closeCitation();
     checkLayout(vb, 'expanded-700');
     check(
       '展开窗口约700px',
@@ -525,7 +536,7 @@ async function runChecks() {
     report.error = String(e) + '\n' + e.stack;
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

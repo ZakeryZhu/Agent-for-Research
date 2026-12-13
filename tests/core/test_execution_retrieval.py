@@ -1,5 +1,6 @@
 import json
 import time
+from dataclasses import replace
 import pytest
 from langchain_core.messages import AIMessage, ToolMessage
 from thesis_research.safety import TaskSafety, SafetyStop
@@ -146,8 +147,10 @@ def test_all_candidate_caps_and_default_fair_allocation(tmp_path):
         lib.retrieve("q", mode="evidence", document_ids=["a"], per_paper={"a": 6})
 
 
-def test_document_fusion_deduplicates_and_rerank_failure_falls_back(tmp_path):
-    _, _, _, s = setup(tmp_path)
+@pytest.mark.parametrize("enabled", [True, False])
+def test_document_fusion_deduplicates_and_rerank_failure_falls_back(tmp_path, enabled):
+    cfg, _, _, s = setup(tmp_path)
+    s.config = replace(cfg, rerank_enabled=enabled)
     lib = object.__new__(LibraryRetrieval)
     lib.safety = s
     a = FakeRAG.row | {"document_id": "a", "document_name": "a.pdf"}
@@ -170,8 +173,8 @@ def test_document_fusion_deduplicates_and_rerank_failure_falls_back(tmp_path):
     result = lib.retrieve("q", candidate_count=10)
     assert len(result["papers"]) == 2
     assert result["papers"][0]["document_id"] == "b"
-    assert result["rerank_status"] == "failed_fallback_rrf"
-    assert result["rerank_error_type"] == "missing_credential"
+    assert result["rerank_status"] == ("failed_fallback_rrf" if enabled else "disabled")
+    assert result["rerank_error_type"] == ("missing_credential" if enabled else None)
     assert result["papers"][1]["channel_ranks"]["bm25"] == 1
     assert result["papers"][0]["channel_ranks"]["bm25"] == 2
 

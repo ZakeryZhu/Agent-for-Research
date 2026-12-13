@@ -174,7 +174,10 @@ class SafeTextNormalizer:
                 "docling_ref": element.docling_ref,
             }
             changes = [dict(item, **context) for item in normalized.changes]
-            flags = [dict(item, **context) for item in normalized.quality_flags]
+            flags = [
+                dict(item, **context)
+                for item in [*element.quality_flags, *normalized.quality_flags]
+            ]
             components = [
                 {
                     "source_element_id": element.element_id,

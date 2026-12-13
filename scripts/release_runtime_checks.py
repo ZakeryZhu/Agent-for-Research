@@ -14,8 +14,16 @@ import re
 import subprocess
 import tempfile
 import time
+import zipfile
 from urllib.error import HTTPError, URLError
 from urllib.request import Request, build_opener, ProxyHandler
+
+
+def string_pin(block, name):
+    matches = re.findall(r"\b" + re.escape(name) + r"\s*:\s*'([^']+)'", block)
+    if len(matches) != 1:
+        raise ValueError("Installer pin missing or duplicated: " + name)
+    return matches[0]
 
 
 def main():
@@ -29,7 +37,7 @@ def main():
     versions = json.loads((root / "versions.json").read_text(encoding="utf-8"))
     installer = (root / "plugin/runtime-installer.js").read_text(encoding="utf-8")
     pins = re.search(r"    win: \{(.*?)\n    \}", installer, re.S)[1]
-    pinned = lambda name: re.search(r"\b" + name + r": '([^']+)'", pins)[1]
+    pinned = lambda name: string_pin(pins, name)
     digest = lambda path: hashlib.sha256(path.read_bytes()).hexdigest()
     checks = []
 
@@ -46,12 +54,9 @@ def main():
         and archive.stat().st_size == int(re.search(r"\bsize: (\d+)", pins)[1]),
     )
     report = root / "work/release-windows-validation.json"
-    with tempfile.TemporaryDirectory(prefix="zra-release-") as directory:
+    with tempfile.TemporaryDirectory(prefix="zra-") as directory:
         temp = Path(directory)
-        extraction = (
-            temp / "用户's Agent for Research" / "runtimes" / "stage-0123456789abcdef"
-        )
-        extraction.mkdir(parents=True)
+        runtimes = temp / "用户's Agent" / "runtimes"
         system_directory = Path(os.environ["SystemRoot"]) / "System32"
         plan = json.loads(
             subprocess.check_output(
@@ -60,7 +65,7 @@ def main():
                     str(root / "scripts/managed_runtime_checks.cjs"),
                     "--unpack-command",
                     str(archive),
-                    str(extraction),
+                    str(runtimes),
                     str(system_directory),
                 ],
                 encoding="utf-8",
@@ -71,6 +76,24 @@ def main():
             Path(plan["command"])
             == system_directory / "WindowsPowerShell/v1.0/powershell.exe",
         )
+        extraction = Path(plan["stage"])
+        assert extraction.parent == runtimes
+        with zipfile.ZipFile(archive) as bundle:
+            # Model a standard Windows profile even on a short CI runner path.
+            root_dir = (
+                Path("C:/Users")
+                / ("u" * 20)
+                / "AppData/Local/ZoteroResearchAgent/runtimes"
+            )
+            check(
+                "windows_staging_paths_fit_legacy_limits",
+                all(
+                    len(str(root_dir / extraction.name / name).encode("utf-16-le")) // 2
+                    < 260
+                    for name in bundle.namelist()
+                ),
+            )
+        extraction.mkdir(parents=True)
         subprocess.run([plan["command"], *plan["arguments"]], check=True, timeout=180)
         stage = extraction / pinned("payload")
         manifest_path = stage / "runtime-manifest.json"

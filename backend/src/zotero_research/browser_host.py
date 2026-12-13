@@ -4,6 +4,9 @@ import json
 import struct
 import sys
 import threading
+import time
+import logging
+from logging.handlers import RotatingFileHandler
 import httpx
 from .paths import home
 
@@ -49,6 +52,18 @@ def main():
             write_frame(sys.stdout.buffer, data)
 
     root = home()
+    logger = logging.getLogger("browser_connection")
+    try:
+        handler = RotatingFileHandler(
+            root / "browser-connection.log",
+            maxBytes=128_000,
+            backupCount=1,
+            encoding="utf-8",
+        )
+        handler.setFormatter(logging.Formatter("%(asctime)s %(process)d %(message)s"))
+        logger.addHandler(handler)
+    except OSError:
+        pass
     try:
         endpoint = json.loads((root / "endpoint.json").read_text("utf-8"))
         token = json.loads((root / "pairing.json").read_text("utf-8"))["token"]
@@ -62,13 +77,30 @@ def main():
         base_url=f"http://127.0.0.1:{port}",
         trust_env=False,
         headers={"Authorization": "Bearer " + token},
-        timeout=8,
+        # Cold index initialization can briefly stall the local service. Give
+        # its heartbeat a longer read budget without replaying tab commands.
+        # Fresh loopback connections also avoid an expired server keep-alive
+        # being reset as the event loop resumes after that initialization.
+        timeout=httpx.Timeout(30, connect=3),
+        limits=httpx.Limits(max_keepalive_connections=0),
     ) as client:
 
         def call(path, payload):
-            response = client.post("/v1/browser/" + path, json=payload)
-            response.raise_for_status()
-            return response.json()
+            started = time.monotonic()
+            try:
+                response = client.post("/v1/browser/" + path, json=payload)
+                response.raise_for_status()
+                return response.json()
+            except Exception as exc:
+                # No URL, tab content, session ID, payload, or credentials in logs.
+                logger.warning(
+                    "%s %s status=%s elapsed=%.2fs",
+                    path.rsplit("/", 1)[-1],
+                    type(exc).__name__,
+                    getattr(getattr(exc, "response", None), "status_code", None),
+                    time.monotonic() - started,
+                )
+                raise
 
         def reader():
             try:

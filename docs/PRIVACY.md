@@ -18,6 +18,7 @@ The plugin does not edit Zotero's database, change the contents of a paper, or s
 | Configured reranker | The query and candidate titles, available abstracts and matching passages | When reranking results outside the existing cache |
 | Selected chat model | The question, selected text, necessary conversation history, tool results and research excerpts | During research and answer generation |
 | Query expansion model | The query and relevant retrieval context | During query expansion |
+| Connected agent client | Your question, selected context and requested research excerpts, subject to the client’s own data policy | When you use a local agent or its configured MCP integration |
 | Public web search provider | Web queries and target pages needed for the requested search | When public online search runs |
 
 Runtime and parser downloads do not include PDF contents. Opening a source card does not call a model. Saving model roles does not send a test request by itself. Selecting the connection test sends a request to the corresponding service.
@@ -25,6 +26,8 @@ Runtime and parser downloads do not include PDF contents. Opening a source card 
 A conversation appends successive turns to its history. At the configured threshold, the current chat model compresses the context. Automatic Research Memory extraction and recall are disabled. There is no separate memory-model call. A task takes a snapshot of its document scope and model roles at its start. Switching papers affects subsequent tasks. Historical citations retain their content version and indicate when the original attachment has changed.
 
 ## Local data and credentials
+
+[Browser extension 0.2.11](BROWSER_PRIVACY.md) requests HTTPS website access and the downloads permission through the browser's installation or update prompt. It connects automatically once the local component is available, unless you paused the connection. Connected tab titles, URLs and state are shared with the local component; webpage bodies are read only for requested tasks. No separate PDF authorization button is required. For a requested CNKI paper, the extension clicks the observed PDF download control and matches only that task's download URL and ID. The local component reads a fresh file with a random task-specific name under `Agent-for-Research` in the browser's download location, validates its size, PDF format and paper title, and removes the temporary file after reading. It does not scan download history or other local files, export cookies, accept download-security warnings, or purchase access. Extracted passages follow the selected chat model data flow above.
 
 Persistent credentials use macOS Keychain or Windows Credential Manager. Ordinary settings store connection names, URLs and model IDs. Settings do not display full keys. Session-only credentials expire when the service exits. The plugin does not take API keys from another web application. On macOS the data root is created with mode 0700 and pairing and settings files with mode 0600.
 
