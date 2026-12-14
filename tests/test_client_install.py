@@ -106,7 +106,7 @@ def test_install_offers_match_every_combination_of_existing_clients(
             kinds
         ) - present
         assert {k for k, row in rows.items() if row["installed"]} == present
-        assert all(row["permission_mode"] == "native" for row in rows.values())
+        assert all(row["permission_mode"] == "ask" for row in rows.values())
     assert not (isolated / "clients.json").exists()
 
 

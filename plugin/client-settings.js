@@ -169,6 +169,16 @@ var ZRAClientSettings = {
     );
     const fields = new Map(),
       cards = el('div', undefined, 'zra-card-list');
+    if (Object.values(data.clients).some((client) => client.permission_modes))
+      section.append(
+        el(
+          'p',
+          t(
+            '工具授权仅处理客户端转交的请求。客户端已放行或禁止的操作，以及系统权限，仍按原设置执行。保存后对该客户端的后续提问生效。'
+          ),
+          'zra-note'
+        )
+      );
     section.append(cards);
     const payload = () => ({
       default: fields.get(app.settings.external_clients.default)?.enabled
@@ -192,11 +202,29 @@ var ZRAClientSettings = {
     });
     const save = async () => {
       const previous = app.settings.external_clients.default;
-      const value = await app.api(
-        app.path('/settings/clients'),
-        'PUT',
-        payload()
-      );
+      const next = payload();
+      for (const [kind, client] of Object.entries(next.clients)) {
+        const saved = app.settings.external_clients.clients[kind];
+        if (
+          client.permission_mode === 'full' &&
+          (saved.permission_mode !== 'full' ||
+            client.executable !== saved.executable)
+        ) {
+          if (
+            !app.confirmProcessing(
+              saved.name + ' · ' + t('启用完全访问'),
+              '此客户端以后可通过插件执行命令、修改或删除文件、向外部服务发送数据，无需逐次确认。设置会跨对话保留，直到你更改。确定启用吗？'
+            )
+          ) {
+            const permission = fields.get(kind).permission;
+            permission.value = saved.permission_mode;
+            permission.dispatchEvent(new win.Event('change'));
+            return false;
+          }
+          client.confirm_full_access = true;
+        }
+      }
+      const value = await app.api(app.path('/settings/clients'), 'PUT', next);
       app.settings.external_clients = value;
       if (previous !== value.default) {
         const choice = app.defaultModelChoice();
@@ -204,6 +232,7 @@ var ZRAClientSettings = {
       }
       app.render();
       for (const [kind, row] of fields) row.paint(value.clients[kind]);
+      return true;
     };
     const links = {
       codex: 'https://developers.openai.com/codex/cli/',
@@ -244,23 +273,37 @@ var ZRAClientSettings = {
       const permissionNote = el('p', undefined, 'zra-note');
       if (permission) {
         permission.dataset.field = 'client-permission';
-        this.fill(
-          permission,
-          [
-            ['native', t('跟随客户端（默认）')],
-            ['ask', t('谨慎模式')],
-            ['task', t('便捷模式')]
-          ],
-          cfg.permission_mode
-        );
+        const modes = cfg.permission_modes || ['native', 'ask', 'task'];
+        const legacy = !modes.includes(cfg.permission_mode);
+        const labels = {
+          native: t('跟随客户端（默认）'),
+          task: t('便捷模式'),
+          ask: t('请求批准'),
+          auto: t('帮我批准'),
+          full: t('完全访问')
+        };
+        const notes = {
+          native: '保留客户端权限设置。支持会话授权时，可在确认时自行选择。',
+          task: '可在本轮重复读取已授权文献，或允许同类检索和链接查询。换网站、改操作或无法核实范围时会再次确认。',
+          ask: '逐次确认客户端转交的操作，包括只读文献请求。',
+          auto: '自动批准范围内的文献读取、常规网页检索和链接查询。检索词会发给目标网站。文件写入、其他脚本及无法核实的操作仍需确认。',
+          full: '自动批准客户端转交的常规工具请求，包括执行命令、修改文件和向外发送数据。登录、额外权限和必须由你决定的操作仍需确认。'
+        };
+        const items = modes.map((id) => [id, labels[id]]);
+        if (legacy)
+          items.unshift([
+            cfg.permission_mode,
+            t('沿用原设置') +
+              ' · ' +
+              (cfg.permission_mode === 'native'
+                ? t('跟随客户端')
+                : labels[cfg.permission_mode])
+          ]);
+        this.fill(permission, items, cfg.permission_mode);
+        // Keep a saved legacy value without offering it as another mode.
+        if (legacy) permission.firstChild.hidden = true;
         const describe = () => {
-          permissionNote.textContent = t(
-            permission.value === 'ask'
-              ? '逐次确认客户端转交的操作，包括只读文献请求。'
-              : permission.value === 'task'
-                ? '可在本轮重复读取已授权文献，或允许同类检索和链接查询。换网站、改操作或无法核实范围时会再次确认。'
-                : '保留客户端权限设置。支持会话授权时，可在确认时自行选择。'
-          );
+          permissionNote.textContent = t(notes[permission.value] || notes.ask);
         };
         permission.addEventListener('change', describe);
         describe();
@@ -360,8 +403,9 @@ var ZRAClientSettings = {
             delete app.clientCatalogs?.[kind];
             if (!card.isConnected) return;
             paint(saved);
-          } else if (action === 'check') await save();
-          else if (
+          } else if (action === 'check') {
+            if (!(await save())) return;
+          } else if (
             executable.value.trim() !==
             app.settings.external_clients.clients[kind].executable
           ) {

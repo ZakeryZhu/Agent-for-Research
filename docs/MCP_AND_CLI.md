@@ -91,53 +91,58 @@ its six tools remain read-only and scoped to the selected literature. Native web
 search needs no plugin online-search toggle. The plugin's separate browser/search
 workflow and its toggle remain available for API-mode conversations.
 
-Each client card has its own **Tool permissions** setting. Choose **Save and
-connect** to apply it to new tasks. It controls only requests the client forwards
-to Zotero. The plugin does not change the client's global approval policy.
+Each client has its own **Tool permissions** setting. Select a mode and click
+**Save and connect** once. The saved mode applies from the next prompt, in both
+existing and new conversations, and survives a restart. An active turn retains
+the policy it started with.
 
-- **Follow client** keeps existing behavior. Claude Code and ACP clients
-  (Antigravity and DeepSeek Harness) keep their one-time handling of recognized
-  read-only literature tools. Other requests are presented for review.
-- **Ask each time** prompts for every forwarded action, including literature reads.
-  Only the shortest available grant is offered. Permissions already granted in
-  the client or operating system are outside this setting.
-- **Task permissions** lets the user authorize all six read-only literature tools
-  for one task after reviewing a qualified request. Each use must match the
-  research server, tool and argument contract and the original literature scope.
-  The grant expires with the task, even if the next prompt resumes the same chat.
-  Browser control, shell commands, file edits and third-party tools never inherit it.
+The client applies its own rules first. If it runs a tool without asking the
+plugin, Zotero cannot intercept that operation. A denial by the client or the
+operating system still stands. For an ordinary approval forwarded to Zotero,
+the plugin applies the selected mode. It never changes the client's global
+configuration or disables its sandbox.
 
-In **Task permissions**, **Allow similar actions for this task** is a separate
-opt-in for a recognized operation. The card shows the scope before you agree.
-For example, a search page can accept new keywords on the same HTTPS host and
-path with the same filters. A link-header check has its own grant for a single
-host. Reading a supported article collection, visiting a browser origin and
-submitting queries to a built-in search tool each require a separate decision.
-The same rules apply to all sites and all four adapters. Availability depends on
-the structured information and one-time choices the client supplies.
+- **Ask for approval** is the default for new profiles. Review each forwarded
+  request, including literature reads.
+- **Approve for me** checks each request independently, starting with the first
+  one. Automatically approve verified reads through the six scoped literature
+  tools, recognized searches, supported article pages and HTTPS link checks.
+  Search terms and URLs go to the destination service. A different site must
+  pass the same checks. File changes, general scripts, browser access without
+  a verifiable operation and unknown requests still require review.
+- **Full access** can approve one-time requests for commands, file changes,
+  browser tools and data transfers, across conversations. Enable it only for
+  a client you trust. Saving this mode or changing its executable path requires
+  explicit confirmation for that client. To revoke it, switch modes and save.
 
-The adapter validates each new request and sends only its one-time response.
-It never groups commands by executable name or trusts a tool's display text.
-Arbitrary scripts, mixed destinations, file writes, unrecognized operations
-and sensitive approvals remain separate. Choosing **Allow once**, refusing
-or cancelling creates no grant. Resuming a chat starts with no task grants.
+Automatic responses always use the client's single-use decision. They never
+save an always-allow rule or authorize a wider literature scope. Sign-in flows,
+questions, extra permission requests and explicit human review remain manual.
+If a client omits a usable single-use option or supplies conflicting details,
+review the request in Zotero. A request that the client handles elsewhere may
+still display its own prompt.
 
-Codex can offer **Allow for this session** on supported prompts. The client
-controls its lifetime and can reuse it with different arguments or sites.
-Check the displayed action and details before granting it. If a client requires
-separate approvals, the plugin cannot combine them. A native always-allow rule
-can affect later tasks and is never used as a temporary approval.
+Profiles with **Follow client** or **Task permissions** keep the previous
+behavior until the user selects a new mode. Follow client retains the original
+handling of recognized literature reads and native decision options. In Task
+permissions, granting similar actions or the six literature tools requires a
+decision each turn. A grant for one search endpoint cannot be used on a different
+website or for a different action.
 
-在每个客户端的“工具授权”中选择偏好，点击“保存并连接”后对新任务生效。
-“跟随客户端”保留现有行为，包括 Antigravity 对已识别的只读文献工具的单次放行。
-“谨慎模式”逐次确认客户端交给插件的请求。“便捷模式”可在确认时选择本轮允许
-六个只读文献工具。每次读取仍校验服务、工具、参数和已授权文献范围，任务结束即失效。
-文献权限不会扩展到浏览器和系统命令。另选“本轮允许同类操作”时，插件会根据
-弹窗列出的范围逐次核对操作。例如，同一网站的同一检索入口可更换检索词，
-查询链接响应头则需单独授权。混合多个网站、执行任意脚本、写入文件以及无法
-确认范围的操作仍需单独确认。下次提问时本轮授权自动失效。
-客户端提供“允许本会话”时，
-请留意同一工具的后续调用可能更换参数或网站。插件不改变客户端的全局授权策略。
+在每个客户端的“工具授权”中选好一档，点击“保存并连接”。从下一次提问开始，
+该客户端在原对话、新对话和重启后都会沿用这项设置。正在执行的任务保持原规则。
+
+- **请求批准**是新用户的默认选项。客户端转交的每项操作都需确认。
+- **帮我批准**从首次请求开始，自动批准已核实的范围内文献读取、常规检索、
+  文献页面访问和链接查询。检索词会发给目标网站。写入文件、通用脚本及
+  无法核实的操作仍需确认。
+- **完全访问**可自动批准客户端转交的命令、文件修改和对外发送数据等请求。
+  启用或更改对应的程序路径需单独确认。选择其他档位并保存即可关闭。
+
+客户端自行放行的操作可能不会经过插件。客户端或系统明确禁止的操作仍然受限。
+插件仅对当前请求回复单次决定，保留客户端配置和文献授权范围。登录、补充信息、
+额外权限及明确要求本人确认的请求仍由用户处理。升级后原“跟随客户端”或
+“便捷模式”继续生效，直到你手动选择其他档位并保存。
 
 Client questions and remaining permission requests appear inside the Zotero composer.
 Expand **View action details** to inspect an action before deciding.

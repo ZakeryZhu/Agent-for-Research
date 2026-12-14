@@ -111,6 +111,98 @@ def command(client, policy, cmd, ask):
 
 @pytest.mark.parametrize("client", ["antigravity", "deepseek", "claude", "codex"])
 @pytest.mark.parametrize(
+    "template", [CHROME, 'open "<url>"', "Start-Process '<url>'", BATCH]
+)
+def test_approved_search_needs_no_first_or_later_prompt_across_turns(client, template):
+    seen = []
+    reject = "no" if client in ("antigravity", "deepseek") else "reject"
+    for url in (URL, "https://pubmed.ncbi.nlm.nih.gov/?term=translation", URL):
+        # New policy object for each prompt, including a resumed conversation.
+        policy = TurnPermissions("auto")
+        cmd = template.replace("<url>", url)
+        assert command(client, policy, cmd, unexpected) == "accept"
+        assert (
+            command(client, policy, cmd + "; echo extra", choose(reject, seen))
+            == "decline"
+        )
+        assert (
+            command(client, TurnPermissions("ask"), cmd, choose(reject, seen))
+            == "decline"
+        )
+        assert (
+            command(client, TurnPermissions("full"), cmd + "; echo extra", unexpected)
+            == "accept"
+        )
+    assert len(seen) == 6
+    assert all(
+        not any(o["id"] in ("always", "task_similar", "session") for o in r["options"])
+        for r in seen
+    )
+
+
+@pytest.mark.parametrize("mode", ["auto", "full"])
+def test_delegation_respects_required_review_and_missing_one_time_choice(mode):
+    policy, seen = TurnPermissions(mode), []
+    cmd = f'open "{URL}"'
+    for change in (
+        {"requiresHumanApproval": True},
+        {"_meta": {"requiresHumanApproval": True}},
+        {"isSensitive": True},
+        {"requiresUserInput": True},
+        {"options": [NO, ALWAYS]},
+        {"options": [ONCE, {"kind": "allow_once", "optionId": "other"}, NO]},
+    ):
+        params = {
+            "options": [ONCE, ALWAYS, NO],
+            "toolCall": {
+                "name": "run_command",
+                "title": cmd,
+                "args": {"CommandLine": cmd},
+            },
+            **change,
+        }
+        result = acp_permission(params, choose("no", seen), {}, policy)
+        assert result["result"]["outcome"]["optionId"] == "no"
+        assert "always" not in {o["id"] for o in seen[-1]["options"]}
+    for change in (
+        {"requires_user_input": True},
+        {"blocked_path": "/tmp/x"},
+        {"is_sensitive": True},
+        {"requires_human_approval": True},
+    ):
+        msg = {
+            "request": {
+                "subtype": "can_use_tool",
+                "tool_name": "Bash",
+                "input": {"command": cmd},
+                **change,
+            }
+        }
+        assert (
+            claude_request(msg, choose("reject", seen), policy)["response"]["response"][
+                "behavior"
+            ]
+            == "deny"
+        )
+    for change in (
+        {"additionalPermissions": {"network": {"enabled": True}}},
+        {"kind": "humanCommand"},
+        {"_meta": {"codex_strict_auto_review": True}},
+        {"availableDecisions": ["decline"]},
+        {"approvalId": "managed"},
+    ):
+        msg = {
+            "method": "item/commandExecution/requestApproval",
+            "params": {"command": cmd, **change},
+        }
+        assert codex_request(msg, choose("reject", seen), {}, policy)["result"] == {
+            "decision": "decline"
+        }
+    assert len(seen) == 15
+
+
+@pytest.mark.parametrize("client", ["antigravity", "deepseek", "claude", "codex"])
+@pytest.mark.parametrize(
     "template",
     [
         CHROME,

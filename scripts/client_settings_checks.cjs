@@ -367,6 +367,80 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(root.querySelectorAll(permissionSelector).length, 3);
   assert.equal(app.settings.external_clients.default, 'api');
   assert.ok(app.settings.external_clients.clients.antigravity.installed);
+  // A modern service exposes exactly three choices. A legacy value remains
+  // selected until its owner deliberately switches to a different policy.
+  app.api = saveApi;
+  const requested = {
+    codex: 'task',
+    claude: 'ask',
+    antigravity: 'native',
+    deepseek: 'auto'
+  };
+  for (const [kind, row] of Object.entries(
+    app.settings.external_clients.clients
+  )) {
+    row.permission_modes = ['ask', 'auto', 'full'];
+    row.permission_mode = requested[kind];
+    row.name = kind;
+  }
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  assert.ok(root.textContent.includes('客户端已放行或禁止的操作'));
+  const controls = {};
+  for (const [kind, mode] of Object.entries(requested)) {
+    const panel = root.querySelector('[data-client="' + kind + '"]');
+    const select = panel.querySelector(permissionSelector);
+    controls[kind] = select;
+    assert.equal(select.value, mode);
+    assert.deepEqual(
+      [...select.children].filter((o) => !o.hidden).map((o) => o.textContent),
+      ['请求批准', '帮我批准', '完全访问']
+    );
+    if (mode === 'native' || mode === 'task')
+      assert.ok(select.firstChild.textContent.includes('沿用原设置'));
+    Object.defineProperty(select, 'value', { value: mode, writable: true });
+  }
+  const choose = (name, mode) => {
+    controls[name].value = mode;
+    controls[name].dispatchEvent(new window.Event('change'));
+  };
+  const checkButton = root.querySelector(
+    '[data-client="codex"] [data-action="check-client"]'
+  );
+  const saveModes = async () => {
+    checkButton.click();
+    for (let i = 0; i < 20 && checkButton.disabled; i++) await tick();
+    assert.equal(checkButton.disabled, false);
+  };
+  const confirmations = [];
+  app.confirmProcessing = (title, message) => {
+    confirmations.push(title);
+    assert.ok(message.includes('删除文件'));
+    return confirmations.length !== 1;
+  };
+  calls.length = 0;
+  choose('codex', 'auto');
+  assert.ok(root.textContent.includes('自动批准范围内的文献读取'));
+  choose('deepseek', 'full');
+  await saveModes();
+  assert.equal(controls.deepseek.value, 'auto');
+  assert.equal(calls.length, 0);
+  choose('deepseek', 'full');
+  await saveModes();
+  const saved = calls[0].body.clients;
+  assert.equal(saved.codex.permission_mode, 'auto');
+  assert.equal(saved.antigravity.permission_mode, 'native');
+  assert.equal(saved.claude.permission_mode, 'ask');
+  assert.equal(saved.deepseek.permission_mode, 'full');
+  assert.equal(saved.deepseek.confirm_full_access, true);
+  assert.ok(!saved.codex.confirm_full_access);
+  calls.length = 0;
+  await saveModes();
+  assert.equal(calls[0].body.clients.deepseek.confirm_full_access, undefined);
+  assert.deepEqual(confirmations, [
+    'deepseek · 启用完全访问',
+    'deepseek · 启用完全访问'
+  ]);
   console.log(
     'PASS: client settings, native paths, model choices, install/retry/check and sign-in'
   );

@@ -1,7 +1,13 @@
 """Codex app-server approval envelopes. Never infer permission from a prompt."""
 
 from .client_actions import codex_command_action, command_preview, origin_action
-from .client_permissions import Ask, TurnPermissions, summary, verified_read
+from .client_permissions import (
+    Ask,
+    TurnPermissions,
+    requires_review,
+    summary,
+    verified_read,
+)
 
 SESSION_NOTE = "本会话授权适用于同一工具的后续调用，参数可能改变，也可能涉及其他网站。"
 LABELS = {
@@ -45,19 +51,18 @@ def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | Non
     persist = meta.get("persist")
     hints = meta.get("tool_annotations") or {}
     eligible = (
-        policy.mode in ("native", "task")
-        and isinstance(server, str)
+        isinstance(server, str)
         and bool(server)
         and isinstance(tool, str)
         and bool(tool)
-        and not meta.get("codex_strict_auto_review")
-        and not meta.get("codex_sensitive_action")
-        and not meta.get("codex_requires_user_input")
+        and not requires_review(params)
         and isinstance(hints, dict)
         and not hints.get("destructiveHint")
     )
-    session = eligible and (
-        persist == "session" or isinstance(persist, list) and "session" in persist
+    session = (
+        eligible
+        and policy.mode in ("native", "task")
+        and (persist == "session" or isinstance(persist, list) and "session" in persist)
     )
     access = (
         origin_action(server, tool, meta)
@@ -67,10 +72,10 @@ def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | Non
         and isinstance(tool, str)
         else None
     )
+    delegated = eligible and not browser and isinstance(arguments, dict)
     read = (
-        policy.mode == "task"
-        and session
-        and not browser
+        delegated
+        and (policy.mode == "auto" or (policy.mode == "task" and session))
         and server == "agent_for_research"
         and params.get("environmentId") is None
         and not meta.get("connector_id")
@@ -94,7 +99,7 @@ def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | Non
         request,
         read_once="allow" if read else None,
         action=access,
-        once="allow",
+        once="allow" if delegated or access else None,
         context=(
             "codex-mcp",
             summary(params.get("threadId")),
@@ -202,16 +207,20 @@ def action_approval(
         or detail.get("reason")
         or ""
     )
-    group = None
-    if (
-        method == "item/commandExecution/requestApproval"
+    delegated = (
+        not extra
+        and not params.get("grantRoot")
         and params.get("kind", "command") == "command"
         and not params.get("additionalPermissions")
         and not params.get("networkApprovalContext")
         and not params.get("approvalId")
         and not params.get("proposedNetworkPolicyAmendments")
+        and not requires_review(detail)
         and "allow" in decisions
-    ):
+        and (file_change or bool(params.get("command")))
+    )
+    group = None
+    if delegated and method == "item/commandExecution/requestApproval":
         group = codex_command_action(params.get("command", ""))
     if policy.mode == "task" and group:
         options = [o for o in options if o["id"] != "session"]
@@ -229,7 +238,7 @@ def action_approval(
         ask,
         request,
         action=group,
-        once="allow",
+        once="allow" if delegated else None,
         context=(
             "codex-exec",
             *(

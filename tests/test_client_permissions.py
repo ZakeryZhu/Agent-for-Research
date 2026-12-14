@@ -1,4 +1,4 @@
-"""Client approvals stay explicit, protocol-aware and scoped to a single task."""
+"""Client decisions honor saved modes, one-time protocol choices and legacy grants."""
 
 import pytest
 
@@ -210,7 +210,12 @@ def read(
         return response["behavior"] == "allow"
     target = {"ServerName": server, "ToolName": tool, "Arguments": args}
     call = (
-        {"name": "call_mcp_tool", "title": f"MCP Tool {tool}", "rawInput": target}
+        {
+            "kind": "execute",
+            "name": "call_mcp_tool",
+            "title": f"MCP Tool {tool}",
+            "rawInput": target,
+        }
         if client == "antigravity"
         else {"title": f"{server}: {tool}", "rawInput": args}
     )
@@ -263,7 +268,7 @@ def test_four_clients_task_reads_verified_again_on_every_call(client):
 
 def test_mode_round_trip_legacy_update_and_bad_mode_do_not_relax_choice(tmp_path):
     cfg = client_settings.read(tmp_path)
-    assert all(c["permission_mode"] == "native" for c in cfg["clients"].values())
+    assert all(c["permission_mode"] == "ask" for c in cfg["clients"].values())
     cfg["clients"]["antigravity"]["permission_mode"] = "ask"
     cfg["clients"]["codex"]["permission_mode"] = "task"
     client_settings.save(tmp_path, cfg)
@@ -276,4 +281,151 @@ def test_mode_round_trip_legacy_update_and_bad_mode_do_not_relax_choice(tmp_path
     saved = client_settings.read(tmp_path)["clients"]
     assert saved["codex"]["permission_mode"] == "task"
     assert saved["antigravity"]["permission_mode"] == "ask"
-    assert saved["claude"]["permission_mode"] == "native"
+    assert saved["claude"]["permission_mode"] == "ask"
+
+
+@pytest.mark.parametrize("client", list(client_settings.CLIENTS))
+def test_one_setting_applies_to_new_and_resumed_turns_and_can_be_revoked(
+    tmp_path, client
+):
+    cfg = client_settings.read(tmp_path)
+    row = cfg["clients"][client]
+    row["permission_mode"] = "auto"
+    client_settings.save(tmp_path, cfg)
+
+    def reload():
+        return TurnPermissions(
+            client_settings.read(tmp_path)["clients"][client]["permission_mode"]
+        )
+
+    seen = []
+    for _ in range(3):
+        p = reload()
+        assert read(client, p, chooser("reject", seen))
+        assert read(
+            client,
+            p,
+            chooser("reject", seen),
+            tool="library_search",
+            args={"query": "water"},
+        )
+    assert not seen
+    for changes in (
+        {"server": "another"},
+        {"args": {"namespace": "other"}},
+        {"tool": "write_file"},
+    ):
+        assert not read(client, reload(), chooser("reject", seen), **changes)
+    assert len(seen) == 3
+    row["permission_mode"] = "ask"
+    client_settings.save(tmp_path, cfg)
+    assert not read(client, reload(), chooser("reject", seen))
+    assert len(seen) == 4
+
+
+def test_upgrade_keeps_old_values_and_full_access_requires_specific_confirmation(
+    tmp_path,
+):
+    cfg = client_settings.read(tmp_path)
+    rows = cfg["clients"]
+    rows["codex"]["permission_mode"] = "task"
+    rows["antigravity"]["permission_mode"] = "native"
+    first = client_settings.save(tmp_path, cfg)
+    assert all(
+        row["permission_modes"] == ["ask", "auto", "full"]
+        for row in first["clients"].values()
+    )
+    rows["claude"]["permission_mode"] = "full"
+    rows["codex"]["confirm_full_access"] = True
+    for invalid in (1, False, "true", None):
+        rows["claude"]["confirm_full_access"] = invalid
+        with pytest.raises(ClientError):
+            client_settings.save(tmp_path, cfg)
+        assert (
+            client_settings.read(tmp_path)["clients"]["claude"]["permission_mode"]
+            == "ask"
+        )
+    rows["claude"]["confirm_full_access"] = True
+    client_settings.save(tmp_path, cfg)
+    saved = client_settings.read(tmp_path)
+    assert all("confirm_full_access" not in r for r in saved["clients"].values())
+    # Saving another client or an older XPI payload needs no repeated approval.
+    saved["clients"]["deepseek"]["permission_mode"] = "auto"
+    del saved["clients"]["claude"]["permission_mode"]
+    client_settings.save(tmp_path, saved)
+    result = client_settings.read(tmp_path)["clients"]
+    assert {k: v["permission_mode"] for k, v in result.items()} == {
+        "codex": "task",
+        "antigravity": "native",
+        "claude": "full",
+        "deepseek": "auto",
+    }
+
+
+@pytest.mark.parametrize("mode", ["auto", "full"])
+def test_client_reserved_prompts_stay_manual(mode):
+    seen = []
+    policy = TurnPermissions(mode)
+    for attr in (
+        "codex_sensitive_action",
+        "codex_strict_auto_review",
+        "codex_requires_user_input",
+    ):
+        call = mcp(
+            "agent_for_research",
+            "library_status",
+            tool_annotations={"readOnlyHint": True},
+            tool_params={},
+            **{attr: True},
+        )
+        assert codex_request(call, chooser("reject", seen), {}, policy)["result"] == {
+            "action": "decline"
+        }
+    auth = mcp(codex_approval_kind="browser_auth")
+    assert codex_request(auth, chooser("cancel", seen), {}, policy)["result"] == {
+        "action": "cancel"
+    }
+    extra = {
+        "method": "item/permissions/requestApproval",
+        "params": {"permissions": {"network": {"enabled": True}}},
+    }
+    assert codex_request(extra, chooser("reject", seen), {}, policy)["result"] == {
+        "permissions": {},
+        "scope": "turn",
+    }
+    form = mcp()
+    form["params"]["requestedSchema"]["properties"] = {"name": {"type": "string"}}
+    assert codex_request(form, chooser("cancel", seen), {}, policy)["result"] == {
+        "action": "cancel"
+    }
+    question = {
+        "request": {
+            "subtype": "can_use_tool",
+            "tool_name": "AskUserQuestion",
+            "input": {"questions": [{"question": "Which?"}]},
+        }
+    }
+    assert (
+        claude_request(question, chooser("cancel", seen), policy)["response"][
+            "response"
+        ]["behavior"]
+        == "deny"
+    )
+    assert len(seen) == 7
+
+
+def test_full_access_uses_once_and_never_saves_native_rules():
+    seen = []
+    p = TurnPermissions("full")
+    assert codex_request(mcp(), chooser("reject", seen), {}, p)["result"] == {
+        "action": "accept"
+    }
+    msg = {"method": "item/fileChange/requestApproval", "params": {"itemId": "file"}}
+    assert codex_request(msg, chooser("reject", seen), {}, p)["result"] == {
+        "decision": "accept"
+    }
+    assert not seen
+    assert codex_request(msg, chooser("reject", seen), {}, TurnPermissions("auto"))[
+        "result"
+    ] == {"decision": "decline"}
+    assert len(seen) == 1

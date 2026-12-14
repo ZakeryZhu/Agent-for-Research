@@ -22,6 +22,13 @@ The plugin does not edit Zotero's database, change the contents of a paper, or s
 | Connected agent client | Your question, selected context and requested research excerpts, subject to the client’s own data policy | When you use a local agent or its configured MCP integration |
 | Public web search provider | Web queries and target pages needed for the requested search | When public online search runs |
 
+Tool permissions are saved per client in the local profile. **Approve for me**
+can send search terms and link requests to external sites without a prompt.
+**Full access** can also approve commands, changes to local files and data
+transfers across chats. The client and operating system still enforce their own
+restrictions. To change this behavior for future tasks, choose **Ask for
+approval** and save. See [client permissions](MCP_AND_CLI.md).
+
 Runtime and parser downloads do not include PDF contents. Opening a source card does not call a model. Saving model roles does not send a test request by itself. Selecting the connection test sends a request to the corresponding service.
 
 A conversation appends successive turns to its history. At the configured threshold, the current chat model compresses the context. Automatic Research Memory extraction and recall are disabled. There is no separate memory-model call. A task takes a snapshot of its document scope and model roles at its start. Switching papers affects subsequent tasks. Historical citations retain their content version and indicate when the original attachment has changed.

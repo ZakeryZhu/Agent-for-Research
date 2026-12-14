@@ -11,7 +11,7 @@ import sys
 
 from .paths import atomic_json, home_path
 from .client_packages import package_for
-from .client_permissions import MODES
+from .client_permissions import LEGACY_MODES, MODES
 from .client_process import ClientError
 
 CLIENTS = {
@@ -177,7 +177,9 @@ def read(directory: Path) -> dict:
                 "executable": "",
                 "model": "",
                 "effort": "",
-                "permission_mode": "native",
+                "permission_mode": "native"
+                if kind in data.get("clients", {})
+                else "ask",
                 **data.get("clients", {}).get(kind, {}),
             }
             for kind in CLIENTS
@@ -195,6 +197,7 @@ def public(directory: Path) -> dict:
             cfg["install"] = {"version": package.version, "size": package.size}
         cfg.update(
             name=CLIENTS[kind],
+            permission_modes=list(MODES),
             detected=found,
             installed=bool(found),
             login_supported=not is_harness_runtime(kind, found),
@@ -222,7 +225,7 @@ def save(directory: Path, payload: dict) -> dict:
         cfg: dict = {"enabled": item.get("enabled", True)}
         # An older XPI may update model settings without sending this field.
         mode = item.get("permission_mode", previous[kind]["permission_mode"])
-        if mode not in MODES:
+        if mode not in MODES + LEGACY_MODES:
             raise ClientError("客户端授权偏好无效。")
         cfg["permission_mode"] = mode
         for field, limit in (("executable", 2048), ("model", 180), ("effort", 64)):
@@ -239,6 +242,15 @@ def save(directory: Path, payload: dict) -> dict:
             raise ClientError(
                 "未找到可执行文件，请选择客户端程序本身，不要填写命令行参数。"
             )
+        if (
+            mode == "full"
+            and (
+                previous[kind]["permission_mode"] != "full"
+                or previous[kind]["executable"] != cfg["executable"]
+            )
+            and item.get("confirm_full_access") is not True
+        ):
+            raise ClientError("请在该客户端的工具授权设置中确认完全访问。")
         result["clients"][kind] = cfg
     if default != "api" and not result["clients"][default]["enabled"]:
         raise ClientError("默认客户端必须处于启用状态。")

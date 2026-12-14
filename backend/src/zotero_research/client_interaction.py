@@ -8,6 +8,7 @@ from .client_permissions import (
     CHOICES,
     READ_TOOLS,
     TurnPermissions,
+    requires_review,
     summary,
     verified_read,
 )
@@ -156,6 +157,8 @@ def claude_request(
     result = None
     if subtype == "can_use_tool":
         name, arguments = request.get("tool_name", ""), request.get("input", {})
+        if not isinstance(name, str):
+            raise ClientError("客户端请求无效。")
         if name == "AskUserQuestion":
             reply = ask_questions(
                 ask, question_form(arguments.get("questions", []), claude=True)
@@ -176,14 +179,18 @@ def claude_request(
             read = verified_read(tool, arguments)
             command = arguments.get("command") if isinstance(arguments, dict) else None
             action = tool_action(name, arguments)
-            restricted = any(
-                request.get(k)
-                for k in (
-                    "blocked_path",
-                    "is_sensitive",
-                    "requires_user_input",
-                    "agent_id",
-                    "permission_mode_override",
+            restricted = (
+                not name
+                or name in ("ExitPlanMode", "EnterPlanMode")
+                or not isinstance(request.get("input"), dict)
+                or requires_review(message, request)
+                or any(
+                    request.get(k)
+                    for k in (
+                        "blocked_path",
+                        "agent_id",
+                        "permission_mode_override",
+                    )
                 )
             )
             allowed = (
@@ -287,6 +294,7 @@ def acp_permission(
     once = [o["optionId"] for o in valid if o.get("kind") == "allow_once"]
     consistent = (
         len(once) == 1
+        and not requires_review(previous, call, params)
         and all(
             previous[key] == call[key]
             for key in ("name", "args", "rawInput", "title", "kind")
@@ -295,7 +303,16 @@ def acp_permission(
         and call.get("args", call.get("rawInput"))
         == call.get("rawInput", call.get("args"))
     )
-    read = consistent and acp_literature_call(
+    # Antigravity also classifies read-only MCP calls as "execute".
+    inspectable = consistent and call.get("kind") in (
+        None,
+        "execute",
+        "other",
+        "read",
+        "search",
+        "fetch",
+    )
+    read = inspectable and acp_literature_call(
         call, legacy_title=policy.mode == "native"
     )
     title = str(call.get("title") or "客户端请求操作确认")
@@ -305,17 +322,17 @@ def acp_permission(
     name = call.get("name") or (
         title if call.get("kind") == "other" and "rawInput" in call else ""
     )
-    eligible = (
+    delegated = (
         consistent
-        and not read
-        and call.get("kind") in (None, "execute", "other", "search", "fetch", "read")
-        and not any(
-            call.get(k) or params.get(k)
-            for k in ("isSensitive", "requiresUserInput", "requiresHumanApproval")
-        )
+        and isinstance(target, dict)
+        and isinstance(name, str)
+        and (bool(name) or bool(call.get("title")))
+        and (inspectable or call.get("kind") in ("edit", "delete", "move"))
     )
     action = (
-        tool_action(name, target) if eligible and isinstance(target, dict) else None
+        tool_action(name, target)
+        if inspectable and not read and isinstance(target, dict)
+        else None
     )
     preview = ""
     detail = dict(call)
@@ -352,7 +369,7 @@ def acp_permission(
         read_once=once[0] if read else None,
         native_read=True,
         action=action,
-        once=once[0] if consistent else None,
+        once=once[0] if delegated else None,
         context=(
             "acp",
             str(params.get("sessionId")),

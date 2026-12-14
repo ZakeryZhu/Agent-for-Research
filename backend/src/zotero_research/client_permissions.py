@@ -1,4 +1,4 @@
-"""Approval choices belong to one client task, never to the profile or chat."""
+"""Apply the saved client policy to each request. Legacy grants last one turn."""
 
 from dataclasses import dataclass, field
 import json
@@ -10,7 +10,8 @@ from .tool_contracts import validate_arguments
 
 Ask = Callable[[dict], dict]
 CHOICES = [{"id": "allow", "label": "允许本次"}, {"id": "reject", "label": "拒绝"}]
-MODES = ("native", "ask", "task")
+MODES = ("ask", "auto", "full")
+LEGACY_MODES = ("native", "task")
 # New tools must be reviewed before they can inherit a read grant.
 READ_TOOLS = frozenset(
     {
@@ -30,6 +31,28 @@ def summary(value) -> str:
         if isinstance(value, str)
         else json.dumps(value, ensure_ascii=False, indent=2)
     )
+
+
+def requires_review(*records: dict) -> bool:
+    """Respect explicit client review flags on the request and its metadata."""
+    for record in records:
+        for data in (record, record.get("_meta", {})):
+            if not isinstance(data, dict) or any(
+                data.get(key)
+                for key in (
+                    "codex_strict_auto_review",
+                    "codex_sensitive_action",
+                    "codex_requires_user_input",
+                    "requiresUserInput",
+                    "requiresHumanApproval",
+                    "isSensitive",
+                    "requires_user_input",
+                    "requires_human_approval",
+                    "is_sensitive",
+                )
+            ):
+                return True
+    return False
 
 
 def verified_read(tool, arguments) -> bool:
@@ -66,6 +89,13 @@ class TurnPermissions:
         """Return a native one-shot choice. Never send a private option to a client."""
         options = request["options"]
         ids = [o["id"] for o in options]
+        # The adapter supplies an unambiguous one-shot response only for actions
+        # the client delegated to us. Never persist a rule in the client itself.
+        if self.mode in ("auto", "full"):
+            if read_once and ids.count(read_once) == 1:
+                return read_once
+            if once and ids.count(once) == 1 and (action or self.mode == "full"):
+                return once
         grant = None
         if action:
             request = {**request, "title": action.title, "action": action.target}
