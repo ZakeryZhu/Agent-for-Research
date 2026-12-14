@@ -31,6 +31,7 @@ app.settings = {
           enabled: true,
           executable: '',
           model: '',
+          permission_mode: 'native',
           detected: null,
           login_supported: true,
           model_options_supported: true,
@@ -74,7 +75,16 @@ app.api = async (url, method, body) => {
 };
 const root = window.document.querySelector('main');
 const saveApi = app.api;
+app.settings.external_clients.clients.antigravity.missing_hint = 'Install agy';
 context.ZRAClientSettings.render(app, window, root);
+assert.equal(
+  root.querySelector('[data-client="antigravity"] [data-status]').textContent,
+  'Install agy'
+);
+assert.equal(
+  root.querySelector('[data-client="codex"] [data-status]').textContent,
+  '尚未找到客户端，请先安装。'
+);
 assert.equal(root.querySelectorAll('[data-client]').length, 4);
 assert.equal(app.chatModelChoices().length, 4);
 assert.equal(app.chatModelChoices()[0].backend, 'codex');
@@ -87,6 +97,22 @@ assert.equal(root.querySelector('[data-field="default-client"]'), null);
 assert.ok(root.textContent.includes('登陆Agent客户端，保存并连接'));
 app.modelChoice = 'client:codex';
 const card = root.querySelector('[data-client="codex"]');
+const permissionSelector = '[data-field="client-permission"]';
+assert.equal(root.querySelectorAll(permissionSelector).length, 4);
+const permission = card.querySelector(permissionSelector);
+assert.equal(permission.value, 'native');
+assert.deepEqual(
+  [...permission.children].map((o) => o.value),
+  ['native', 'ask', 'task']
+);
+Object.defineProperty(permission, 'value', { value: 'ask', writable: true });
+permission.dispatchEvent(new window.Event('change'));
+assert.ok(card.textContent.includes('逐次确认'));
+permission.value = 'task';
+permission.dispatchEvent(new window.Event('change'));
+assert.ok(card.textContent.includes('本轮重复读取'));
+assert.ok(card.textContent.includes('同类检索和链接查询'));
+assert.equal(calls.length, 0);
 card.querySelector('[data-field="client-executable"]').value =
   '/Applications/Codex.app/Contents/Resources/codex';
 card.querySelector('[data-field="client-model"]').value = 'native-model';
@@ -103,6 +129,9 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(calls[0].method, 'PUT');
   assert.equal(calls[0].body.default, 'codex');
   assert.equal(calls[0].body.clients.codex.model, 'native-model');
+  assert.equal(calls[0].body.clients.codex.permission_mode, 'task');
+  assert.equal(calls[0].body.clients.antigravity.permission_mode, 'native');
+  assert.ok(!('missing_hint' in calls[0].body.clients.antigravity));
   assert.equal(calls[1].method, 'POST');
   assert.ok(calls[1].url.endsWith('/clients/codex/check'));
   assert.equal(card.querySelector('[data-status]').textContent, 'Connected');
@@ -250,8 +279,170 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   );
   assert.equal(app.settings.external_clients.clients.codex.enabled, false);
   assert.equal(app.settings.external_clients.default, 'api');
+  // Installation is opt-in and separate from the settings save and sign-in flows.
+  const agy = app.settings.external_clients.clients.antigravity;
+  agy.install = { version: '1.2.3', size: 98000000 };
+  agy.login_supported = true;
+  agy.installed = false;
+  agy.missing_hint = 'Install agy';
+  const installs = [];
+  let finishInstall;
+  app.api = async (url, method, body) => {
+    installs.push([url.split('/clients/')[1], method, body]);
+    if (url.endsWith('/check'))
+      return { installed: true, ready: false, message: 'Please sign in' };
+    if (installs.length === 1) throw new Error('Retry download');
+    return new Promise((resolve) => {
+      finishInstall = resolve;
+    });
+  };
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  const agyCard = root.querySelector('[data-client="antigravity"]');
+  const install = agyCard.querySelector('[data-action="install-client"]');
+  const pathField = agyCard.querySelector('[data-field="client-executable"]');
+  const status = agyCard.querySelector('[data-status]');
+  const modelField = agyCard.querySelector('[data-field="client-model"]');
+  const unsavedMode = agyCard.querySelector(permissionSelector);
+  Object.defineProperty(unsavedMode, 'value', { value: 'ask', writable: true });
+  modelField.value = 'unsaved-model';
+  assert.equal(install.hidden, false);
+  assert.ok(agyCard.textContent.includes('1.2.3 · 98 MB'));
+  assert.equal(
+    agyCard.querySelector('[data-action="login-client"]').hidden,
+    true
+  );
+  assert.equal(
+    root.querySelector('[data-client="codex"] [data-action="install-client"]')
+      .hidden,
+    true
+  );
+  pathField.value = '/custom/path';
+  pathField.dispatchEvent(new window.Event('input'));
+  assert.ok(install.hidden);
+  install.click();
+  await tick();
+  assert.deepEqual(installs, []);
+  pathField.value = '';
+  pathField.dispatchEvent(new window.Event('input'));
+  install.click();
+  await tick();
+  assert.equal(status.textContent, 'Retry download');
+  assert.equal(install.disabled, false);
+  install.click();
+  install.click();
+  await tick();
+  assert.ok(install.disabled && pathField.disabled);
+  assert.equal(installs.length, 2);
+  finishInstall({
+    ...agy,
+    install: undefined,
+    detected: '/managed/agy',
+    installed: true
+  });
+  await tick();
+  assert.deepEqual(installs, [
+    ['antigravity/install', 'POST', undefined],
+    ['antigravity/install', 'POST', undefined],
+    ['antigravity/check', 'POST', undefined]
+  ]);
+  assert.equal(status.textContent, 'CLI 已安装。 Please sign in');
+  assert.equal(status.dataset.ready, 'false');
+  assert.ok(install.hidden);
+  assert.equal(
+    agyCard.querySelector('[data-action="login-client"]').hidden,
+    false
+  );
+  assert.equal(pathField.placeholder, '/managed/agy');
+  assert.equal(pathField.value, '');
+  assert.equal(modelField.value, 'unsaved-model');
+  assert.equal(unsavedMode.value, 'ask');
+  assert.equal(
+    app.settings.external_clients.clients.antigravity.permission_mode,
+    'native'
+  );
+  delete app.settings.external_clients.clients.claude.permission_mode;
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  assert.equal(root.querySelectorAll(permissionSelector).length, 3);
+  assert.equal(app.settings.external_clients.default, 'api');
+  assert.ok(app.settings.external_clients.clients.antigravity.installed);
+  // A modern service exposes exactly three choices. A legacy value remains
+  // selected until its owner deliberately switches to a different policy.
+  app.api = saveApi;
+  const requested = {
+    codex: 'task',
+    claude: 'ask',
+    antigravity: 'native',
+    deepseek: 'auto'
+  };
+  for (const [kind, row] of Object.entries(
+    app.settings.external_clients.clients
+  )) {
+    row.permission_modes = ['ask', 'auto', 'full'];
+    row.permission_mode = requested[kind];
+    row.name = kind;
+  }
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  assert.ok(root.textContent.includes('客户端已放行或禁止的操作'));
+  const controls = {};
+  for (const [kind, mode] of Object.entries(requested)) {
+    const panel = root.querySelector('[data-client="' + kind + '"]');
+    const select = panel.querySelector(permissionSelector);
+    controls[kind] = select;
+    assert.equal(select.value, mode);
+    assert.deepEqual(
+      [...select.children].filter((o) => !o.hidden).map((o) => o.textContent),
+      ['请求批准', '帮我批准', '完全访问']
+    );
+    if (mode === 'native' || mode === 'task')
+      assert.ok(select.firstChild.textContent.includes('沿用原设置'));
+    Object.defineProperty(select, 'value', { value: mode, writable: true });
+  }
+  const choose = (name, mode) => {
+    controls[name].value = mode;
+    controls[name].dispatchEvent(new window.Event('change'));
+  };
+  const checkButton = root.querySelector(
+    '[data-client="codex"] [data-action="check-client"]'
+  );
+  const saveModes = async () => {
+    checkButton.click();
+    for (let i = 0; i < 20 && checkButton.disabled; i++) await tick();
+    assert.equal(checkButton.disabled, false);
+  };
+  const confirmations = [];
+  app.confirmProcessing = (title, message) => {
+    confirmations.push(title);
+    assert.ok(message.includes('删除文件'));
+    return confirmations.length !== 1;
+  };
+  calls.length = 0;
+  choose('codex', 'auto');
+  assert.ok(root.textContent.includes('自动批准范围内的文献读取'));
+  choose('deepseek', 'full');
+  await saveModes();
+  assert.equal(controls.deepseek.value, 'auto');
+  assert.equal(calls.length, 0);
+  choose('deepseek', 'full');
+  await saveModes();
+  const saved = calls[0].body.clients;
+  assert.equal(saved.codex.permission_mode, 'auto');
+  assert.equal(saved.antigravity.permission_mode, 'native');
+  assert.equal(saved.claude.permission_mode, 'ask');
+  assert.equal(saved.deepseek.permission_mode, 'full');
+  assert.equal(saved.deepseek.confirm_full_access, true);
+  assert.ok(!saved.codex.confirm_full_access);
+  calls.length = 0;
+  await saveModes();
+  assert.equal(calls[0].body.clients.deepseek.confirm_full_access, undefined);
+  assert.deepEqual(confirmations, [
+    'deepseek · 启用完全访问',
+    'deepseek · 启用完全访问'
+  ]);
   console.log(
-    'PASS: client settings save/probe, native paths, model choices and default selection'
+    'PASS: client settings, native paths, model choices, install/retry/check and sign-in'
   );
 })().catch((error) => {
   console.error(error);

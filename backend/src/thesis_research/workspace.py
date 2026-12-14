@@ -205,19 +205,27 @@ class ChatTurn:
     cancelled: threading.Event = field(default_factory=threading.Event)
     partial: str = ""
     last_save: float = 0.0
+    _saved_text: str = field(default="", init=False, repr=False)
     online_search_key: str | None = field(default=None, repr=False)
     browser_binding: object | None = field(default=None, repr=False)
     online_routes: object | None = field(default=None, repr=False)
 
-    def on_delta(self, text):
-        self.partial += text
-        now = time.monotonic()
+    def on_delta(self, text, *, replace=False):
+        self.partial = text if replace else self.partial + text
         if not self.last_save:
             self.store.record_event(
                 self.task_id, "流式", "模型首次公开文本", {"at": time.time()}
             )
-        if now - self.last_save >= 0.08:
+        self.flush(False)
+
+    def flush(self, force=True):
+        """Only the producing worker writes snapshots, never a late timer."""
+        if self.partial == self._saved_text:
+            return
+        now = time.monotonic()
+        if force or now - self.last_save >= 0.08:
             self.store.save_chat_snapshot(self.message_id, self.partial)
+            self._saved_text = self.partial
             self.last_save = now
 
 

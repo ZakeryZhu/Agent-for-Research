@@ -14,12 +14,20 @@ The plugin does not edit Zotero's database, change the contents of a paper, or s
 | --- | --- | --- |
 | GitHub Releases | A request for the platform runtime archive, including the byte range when resuming a download | When a compatible runtime is needed |
 | Model resource host | A request for parser resources | When Docling first needs those resources |
+| npm registry, Google Cloud Storage or Python Package Index | A request for the selected official CLI package for your operating system and architecture | Only when you click **Install CLI**. The plugin then checks the local connection without sending a chat prompt. |
 | Configured embedding service | Text chunks or a search query | During vector indexing and semantic search |
 | Configured reranker | The query and candidate titles, available abstracts and matching passages | When reranking results outside the existing cache |
 | Selected chat model | The question, selected text, necessary conversation history, tool results and research excerpts | During research and answer generation |
 | Query expansion model | The query and relevant retrieval context | During query expansion |
 | Connected agent client | Your question, selected context and requested research excerpts, subject to the client’s own data policy | When you use a local agent or its configured MCP integration |
 | Public web search provider | Web queries and target pages needed for the requested search | When public online search runs |
+
+Tool permissions are saved per client in the local profile. **Approve for me**
+can send search terms and link requests to external sites without a prompt.
+**Full access** can also approve commands, changes to local files and data
+transfers across chats. The client and operating system still enforce their own
+restrictions. To change this behavior for future tasks, choose **Ask for
+approval** and save. See [client permissions](MCP_AND_CLI.md).
 
 Runtime and parser downloads do not include PDF contents. Opening a source card does not call a model. Saving model roles does not send a test request by itself. Selecting the connection test sends a request to the corresponding service.
 

@@ -169,6 +169,16 @@ var ZRAClientSettings = {
     );
     const fields = new Map(),
       cards = el('div', undefined, 'zra-card-list');
+    if (Object.values(data.clients).some((client) => client.permission_modes))
+      section.append(
+        el(
+          'p',
+          t(
+            '工具授权仅处理客户端转交的请求。客户端已放行或禁止的操作，以及系统权限，仍按原设置执行。保存后对该客户端的后续提问生效。'
+          ),
+          'zra-note'
+        )
+      );
     section.append(cards);
     const payload = () => ({
       default: fields.get(app.settings.external_clients.default)?.enabled
@@ -182,18 +192,39 @@ var ZRAClientSettings = {
             enabled: row.enabled.checked,
             executable: row.executable.value.trim(),
             model: row.model.value.trim(),
-            effort: row.effort.value || ''
+            effort: row.effort.value || '',
+            ...(row.permission && {
+              permission_mode: row.permission.value
+            })
           }
         ])
       )
     });
     const save = async () => {
       const previous = app.settings.external_clients.default;
-      const value = await app.api(
-        app.path('/settings/clients'),
-        'PUT',
-        payload()
-      );
+      const next = payload();
+      for (const [kind, client] of Object.entries(next.clients)) {
+        const saved = app.settings.external_clients.clients[kind];
+        if (
+          client.permission_mode === 'full' &&
+          (saved.permission_mode !== 'full' ||
+            client.executable !== saved.executable)
+        ) {
+          if (
+            !app.confirmProcessing(
+              saved.name + ' · ' + t('启用完全访问'),
+              '此客户端以后可通过插件执行命令、修改或删除文件、向外部服务发送数据，无需逐次确认。设置会跨对话保留，直到你更改。确定启用吗？'
+            )
+          ) {
+            const permission = fields.get(kind).permission;
+            permission.value = saved.permission_mode;
+            permission.dispatchEvent(new win.Event('change'));
+            return false;
+          }
+          client.confirm_full_access = true;
+        }
+      }
+      const value = await app.api(app.path('/settings/clients'), 'PUT', next);
       app.settings.external_clients = value;
       if (previous !== value.default) {
         const choice = app.defaultModelChoice();
@@ -201,6 +232,7 @@ var ZRAClientSettings = {
       }
       app.render();
       for (const [kind, row] of fields) row.paint(value.clients[kind]);
+      return true;
     };
     const links = {
       codex: 'https://developers.openai.com/codex/cli/',
@@ -223,10 +255,6 @@ var ZRAClientSettings = {
       heading.append(icon, title);
       const body = el('div', undefined, 'zra-card-body');
       card.append(heading, body);
-      const paint = (saved) => {
-        badge.hidden = !saved.enabled;
-      };
-      paint(cfg);
       const enabled = el('input');
       enabled.type = 'checkbox';
       enabled.checked = cfg.enabled;
@@ -236,11 +264,51 @@ var ZRAClientSettings = {
         executable = el('input');
       executable.type = 'text';
       executable.value = cfg.executable;
-      executable.placeholder = cfg.detected || t('客户端可执行文件的完整路径');
       executable.dataset.field = 'client-executable';
       pathLabel.append(executable);
       const advanced = el('details');
       advanced.append(el('summary', t('高级设置')), pathLabel);
+      const permission = cfg.permission_mode ? el('select') : null;
+      const permissionLabel = el('label', t('工具授权'));
+      const permissionNote = el('p', undefined, 'zra-note');
+      if (permission) {
+        permission.dataset.field = 'client-permission';
+        const modes = cfg.permission_modes || ['native', 'ask', 'task'];
+        const legacy = !modes.includes(cfg.permission_mode);
+        const labels = {
+          native: t('跟随客户端（默认）'),
+          task: t('便捷模式'),
+          ask: t('请求批准'),
+          auto: t('帮我批准'),
+          full: t('完全访问')
+        };
+        const notes = {
+          native: '保留客户端权限设置。支持会话授权时，可在确认时自行选择。',
+          task: '可在本轮重复读取已授权文献，或允许同类检索和链接查询。换网站、改操作或无法核实范围时会再次确认。',
+          ask: '逐次确认客户端转交的操作，包括只读文献请求。',
+          auto: '自动批准范围内的文献读取、常规网页检索和链接查询。检索词会发给目标网站。文件写入、其他脚本及无法核实的操作仍需确认。',
+          full: '自动批准客户端转交的常规工具请求，包括执行命令、修改文件和向外发送数据。登录、额外权限和必须由你决定的操作仍需确认。'
+        };
+        const items = modes.map((id) => [id, labels[id]]);
+        if (legacy)
+          items.unshift([
+            cfg.permission_mode,
+            t('沿用原设置') +
+              ' · ' +
+              (cfg.permission_mode === 'native'
+                ? t('跟随客户端')
+                : labels[cfg.permission_mode])
+          ]);
+        this.fill(permission, items, cfg.permission_mode);
+        // Keep a saved legacy value without offering it as another mode.
+        if (legacy) permission.firstChild.hidden = true;
+        const describe = () => {
+          permissionNote.textContent = t(notes[permission.value] || notes.ask);
+        };
+        permission.addEventListener('change', describe);
+        describe();
+        permissionLabel.append(permission);
+      }
       const modelLabel = el('label', t('客户端模型')),
         model = el('input'),
         modelList = el('select'),
@@ -256,7 +324,6 @@ var ZRAClientSettings = {
       const manual = el('label', t('模型（留空使用客户端默认）'));
       manual.append(model);
       advanced.append(manual);
-      fields.set(kind, { enabled, executable, model, effort, paint });
       const updateOptions = (catalog, level) => {
         const value = model.value.trim();
         this.fill(modelList, this.options(catalog, value), value);
@@ -290,7 +357,7 @@ var ZRAClientSettings = {
             ? cfg.login_supported
               ? '点击登录会先检查连接，需要授权时将打开浏览器。'
               : '已找到程序，请检查连接。'
-            : '尚未找到客户端，请先安装。'
+            : cfg.missing_hint || '尚未找到客户端，请先安装。'
         ),
         'zra-note'
       );
@@ -306,13 +373,39 @@ var ZRAClientSettings = {
         return status;
       };
       const loginLabel = t('登录') + ' ' + cfg.name;
+      const installLabel = t('一键安装 CLI');
       let pending = '';
-      const run = async (signIn) => {
-        check.disabled = login.disabled = executable.disabled = true;
+      const setBusy = (busy) => {
+        for (const control of [check, login, install, executable])
+          control.disabled = busy;
+      };
+      const run = async (action) => {
+        if (check.disabled || (action === 'install' && install.hidden)) return;
+        setBusy(true);
         delete notice.dataset.ready;
         try {
-          if (!signIn) await save();
-          else if (
+          if (action === 'install') {
+            const namespace = app.namespace;
+            if (executable.value.trim()) return;
+            install.textContent = t('正在安装…');
+            notice.textContent = t(
+              '正在下载并校验官方 CLI，完成后会自动检查连接。'
+            );
+            const saved = await app.api(base + '/install', 'POST');
+            const clients = app.settings?.external_clients?.clients;
+            if (
+              app.namespace !== namespace ||
+              !clients?.[kind] ||
+              clients[kind].executable
+            )
+              return;
+            clients[kind] = saved;
+            delete app.clientCatalogs?.[kind];
+            if (!card.isConnected) return;
+            paint(saved);
+          } else if (action === 'check') {
+            if (!(await save())) return;
+          } else if (
             executable.value.trim() !==
             app.settings.external_clients.clients[kind].executable
           ) {
@@ -320,7 +413,14 @@ var ZRAClientSettings = {
             return;
           }
           const status = await probe();
-          if (!signIn || status.ready || !status.installed || !card.isConnected)
+          if (action === 'install' && status.installed)
+            notice.textContent = t('CLI 已安装。') + ' ' + t(status.message);
+          if (
+            action !== 'login' ||
+            status.ready ||
+            !status.installed ||
+            !card.isConnected
+          )
             return;
           let job = await app.api(base + '/login', 'POST');
           if (job.state === 'opened') {
@@ -353,11 +453,12 @@ var ZRAClientSettings = {
         } finally {
           pending = '';
           login.textContent = loginLabel;
-          check.disabled = login.disabled = executable.disabled = false;
+          install.textContent = installLabel;
+          setBusy(false);
         }
       };
       const login = app.button(doc, loginLabel, async () => {
-        if (!pending) return run(true);
+        if (!pending) return run('login');
         login.disabled = true;
         try {
           await app.api(pending, 'DELETE');
@@ -367,19 +468,59 @@ var ZRAClientSettings = {
         }
       });
       login.dataset.action = 'login-client';
-      const check = app.button(doc, t('保存并连接'), () => run(false));
+      const check = app.button(doc, t('保存并连接'), () => run('check'));
       check.dataset.action = 'check-client';
-      check.classList.add('zra-primary');
+      const install = app.button(doc, installLabel, () => run('install'));
+      install.dataset.action = 'install-client';
+      install.classList.add('zra-primary');
+      const info = el('p', undefined, 'zra-note');
+      const paint = (saved) => {
+        badge.hidden = !saved.enabled;
+        executable.placeholder =
+          saved.detected || t('客户端可执行文件的完整路径');
+        const pkg = saved.install;
+        const offer =
+          pkg &&
+          !saved.installed &&
+          !saved.executable &&
+          !executable.value.trim();
+        install.hidden = info.hidden = !offer;
+        login.hidden = Boolean(offer) || !saved.login_supported;
+        check.classList.toggle('zra-primary', !offer);
+        if (offer) {
+          info.textContent = [
+            cfg.name + ' ' + pkg.version,
+            Math.ceil(pkg.size / 1000000) + ' MB',
+            t('从官方源下载到插件专用目录，安装后自动检查连接。'),
+            ...(kind === 'deepseek'
+              ? [t('此 CLI 为预发布版。使用账号登录请安装官方桌面版。')]
+              : [])
+          ].join(' · ');
+        }
+      };
+      fields.set(kind, {
+        enabled,
+        executable,
+        model,
+        effort,
+        permission,
+        paint
+      });
+      executable.addEventListener('input', () =>
+        paint(app.settings.external_clients.clients[kind])
+      );
+      paint(cfg);
       const help = app.button(doc, t('安装与登录说明'), () =>
         Zotero.launchURL(links[kind])
       );
       const actions = el('div', undefined, 'zra-client-actions');
-      if (cfg.login_supported) actions.append(login);
-      actions.append(check, help);
+      actions.append(install, login, check, help);
       const selectors = el('div', undefined, 'zra-client-selectors');
       selectors.append(modelLabel);
       if (cfg.model_options_supported) selectors.append(effortLabel);
-      body.append(enabledLabel, selectors, advanced, actions, notice);
+      body.append(enabledLabel, selectors);
+      if (permission) body.append(permissionLabel, permissionNote);
+      body.append(advanced, info, actions, notice);
       cards.append(card);
       if (cfg.model_options_supported && cfg.installed && cfg.enabled) {
         const load = () => {

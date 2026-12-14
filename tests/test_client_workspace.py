@@ -190,12 +190,16 @@ def test_sessions_are_persistent_and_scope_specific(tmp_path):
 def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
     rt, _ = client_runtime
     settings = client_settings.read(rt.directory)
-    settings["clients"]["codex"].update(model="configured", effort="medium")
+    settings["clients"]["codex"].update(
+        model="configured", effort="medium", permission_mode="ask"
+    )
     client_settings.save(rt.directory, settings)
     selections = []
+    policies = []
 
     def runner(turn):
         selections.append((turn.model, turn.effort))
+        policies.append(turn.permissions)
         turn.on_session("official-session")
         return "ok"
 
@@ -209,6 +213,8 @@ def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
         task = ask(rt, cid, **options)
         assert finish(rt, task)["status"] == "completed"
     assert selections == [("configured", "medium"), ("override", "low"), ("", "")]
+    assert all(p.mode == "ask" for p in policies)
+    assert len({id(p) for p in policies}) == 3
     assert client_settings.read(rt.directory)["clients"]["codex"]["effort"] == "medium"
     with pytest.raises(ClientError):
         ask(rt, cid, model="--unsafe")
@@ -254,6 +260,8 @@ def test_discovery_works_without_gui_shell_path(
     monkeypatch.setattr(client_settings.sys, "platform", platform)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(client_settings.shutil, "which", lambda command: None)
+    # A real desktop installation has priority over ~/.local/bin/dsh.
+    monkeypatch.setattr("zotero_research.client_harness.candidates", lambda: [])
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     assert client_settings.executable(kind) == str(binary.resolve())
 
@@ -369,3 +377,32 @@ def test_login_expiry_and_missing_program(tmp_path, monkeypatch):
         assert not manager.busy()
     finally:
         manager.close()
+
+
+@pytest.mark.parametrize("end", ["completed", "cancelled", "client_failed"])
+def test_desktop_release_warning_survives_history_and_does_not_replace_output(
+    client_runtime, monkeypatch, end
+):
+    from zotero_research.client_cleanup import DESKTOP_WARNING
+
+    rt, _ = client_runtime
+
+    def runner(turn):
+        turn.on_usage("model", "low")
+        turn.on_delta("进度")
+        turn.on_replace("有效回答。")
+        turn.on_cleanup_warning(DESKTOP_WARNING)
+        if end == "cancelled":
+            raise ClientCancelled()
+        if end == "client_failed":
+            raise ClientError("connection closed")
+        return "有效回答。"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    tid = ask(rt, cid)
+    assert finish(rt, tid)["end_reason"] == end
+    reply = rt.chat.conversation(cid)["messages"][-1]
+    assert reply["client_run"]["cleanup_warning"] == DESKTOP_WARNING
+    assert reply["client_run"]["model"] == "model"
+    assert reply["text"] == "有效回答。"

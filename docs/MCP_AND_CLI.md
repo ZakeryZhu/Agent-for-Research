@@ -14,13 +14,19 @@ Both directions are available:
 
 ## Ask a client from Zotero
 
-1. Install the official [Codex CLI](https://developers.openai.com/codex/cli/),
-   [Claude Code](https://code.claude.com/docs/en/setup), or
-   [Antigravity CLI](https://antigravity.google/docs/cli/). The CLI must be available
-   on the same computer as the Zotero backend. A desktop app without its callable
-   CLI is insufficient.
-2. Open plugin **Settings → Model services → Direct client connection** and click **Sign in** on the
-   client card. An existing CLI session is checked first. If needed, finish
+1. Open **Settings → Model services → Direct client connection** and expand a client.
+   If the plugin cannot find the CLI on Apple Silicon macOS or x64 Windows, click
+   **Install CLI**. Check the version and download size on the card first.
+   The plugin downloads only the selected package, verifies its pinned digest,
+   installs it under `client-tools/<client>` in the runtime data directory and
+   checks the connection. The installation is shared by local profiles. It leaves
+   PATH, existing installations, model choices and login settings unchanged.
+   You can also install [Codex CLI](https://developers.openai.com/codex/cli/),
+   [Claude Code](https://code.claude.com/docs/en/setup),
+   [Antigravity CLI](https://antigravity.google/docs/cli/) or
+   [DeepSeek Harness](https://www.deepseek.com/en/download/) yourself.
+2. Click **Sign in** on the client card if needed. An existing CLI session is
+   checked first. If needed, finish
    authorization in your browser. The plugin rechecks the connection automatically.
    You can cancel a pending sign-in. It expires after five minutes.
 3. If detection fails, open **Advanced settings**, enter the absolute path and
@@ -28,6 +34,12 @@ Both directions are available:
    native `.exe`, without command-line arguments. On macOS GUI apps may not inherit
    your shell PATH; common user/Homebrew locations are also checked.
    Checking the connection does not send a model prompt.
+   On macOS, after the existing locations, the plugin checks the Codex CLI
+   bundled with ChatGPT or Codex, Claude Code in common npm and nvm locations,
+   `~/bin/agy` and bundled `agy` or `dsh` launchers. An Antigravity desktop
+   installation by itself may lack the `agy` command required for ACP.
+   A manually specified path always takes precedence. Clear it to resume
+   automatic detection.
 4. Under **Model services → Direct client connection**, choose **Client default**
    or pick a model and reasoning effort in settings.
    Save the settings to change your defaults. In the chat model menu you can
@@ -47,6 +59,15 @@ detected on Windows and macOS. Its login button opens the desktop app, where you
 sign in using the client's own account flow, then return to **Save and connect**.
 Its model menu can include both account and API routes. Billing follows the
 selected Harness provider. The integration does not copy credentials between apps.
+The optional [standalone DeepSeek CLI](https://pypi.org/project/deepseek-harness-runtime-bin/)
+is a prerelease that works without a system Node.js installation. It can report
+models before you configure a provider. Use the desktop app for account sign-in.
+An ACP connection alone does not confirm model access or billing eligibility.
+
+Managed CLIs have the lowest discovery priority. To remove one, quit Zotero and
+delete just its subdirectory under `client-tools`. If a download fails, retry
+or use **Installation and sign-in instructions** on the same card.
+
 The API platform and key editor, model discovery, and selected-model cards share
 the **Model services → API connection** section.
 
@@ -56,6 +77,21 @@ client session for the same Zotero conversation and literature scope. Switching
 clients or changing the selected sources/versions starts a separate context;
 existing API chats are not silently copied into it. Stopping a turn interrupts
 the owned client process and revokes that task's research-tool access.
+
+Direct clients save the last burst of text before a tool or approval wait and
+while the client is silent. For Codex, the completed message can correct a
+streamed draft. Progress text and browser activity markers stay out of the
+final answer.
+
+When a Codex turn uses the bundled local Computer Use tool, the plugin waits
+for its end-of-turn response and resets that turn's dedicated tool session
+before closing the connection. If it cannot confirm cleanup, the reply shows
+a warning even after you reopen the conversation. The response confirms tool
+cleanup only. Use the system screen sharing indicator to check for active capture.
+The plugin leaves shared system services, open tabs and other sessions alone.
+On interruption Claude Code receives an interrupt and Antigravity and DeepSeek
+Harness receive a cancellation request. Clients advertising ACP session close
+also receive it at the end of a turn. Session history remains available.
 
 The adapters use Codex `app-server --stdio`, Claude Code's `--print` streaming
 interface, and Antigravity `agy acp`. They do not read, copy or proxy subscription
@@ -70,16 +106,58 @@ its six tools remain read-only and scoped to the selected literature. Native web
 search needs no plugin online-search toggle. The plugin's separate browser/search
 workflow and its toggle remain available for API-mode conversations.
 
-Antigravity can request permission separately for each literature tool call.
-For the six read-only tools, the adapter checks the `agent_for_research` server,
-tool identity and arguments before selecting the client's one-time permission.
-This does not grant a permanent permission. A generic MCP title alone never
-qualifies. Other servers, commands and file operations still follow the client's
-permission policy.
+Each client has its own **Tool permissions** setting. Select a mode and click
+**Save and connect** once. The saved mode applies from the next prompt, in both
+existing and new conversations, and survives a restart. An active turn retains
+the policy it started with.
 
-Antigravity 调用插件的六个只读文献工具时，插件会核对服务名、工具名和参数，
-仅允许当次调用。每次读取仍受当前文献授权范围限制。其他服务、命令执行和
-文件操作继续遵循客户端的权限设置。
+The client applies its own rules first. If it runs a tool without asking the
+plugin, Zotero cannot intercept that operation. A denial by the client or the
+operating system still stands. For an ordinary approval forwarded to Zotero,
+the plugin applies the selected mode. It never changes the client's global
+configuration or disables its sandbox.
+
+- **Ask for approval** is the default for new profiles. Review each forwarded
+  request, including literature reads.
+- **Approve for me** checks each request independently, starting with the first
+  one. Automatically approve verified reads through the six scoped literature
+  tools, recognized searches, supported article pages and HTTPS link checks.
+  Search terms and URLs go to the destination service. A different site must
+  pass the same checks. File changes, general scripts, browser access without
+  a verifiable operation and unknown requests still require review.
+- **Full access** can approve one-time requests for commands, file changes,
+  browser tools and data transfers, across conversations. Enable it only for
+  a client you trust. Saving this mode or changing its executable path requires
+  explicit confirmation for that client. To revoke it, switch modes and save.
+
+Automatic responses always use the client's single-use decision. They never
+save an always-allow rule or authorize a wider literature scope. Sign-in flows,
+questions, extra permission requests and explicit human review remain manual.
+If a client omits a usable single-use option or supplies conflicting details,
+review the request in Zotero. A request that the client handles elsewhere may
+still display its own prompt.
+
+Profiles with **Follow client** or **Task permissions** keep the previous
+behavior until the user selects a new mode. Follow client retains the original
+handling of recognized literature reads and native decision options. In Task
+permissions, granting similar actions or the six literature tools requires a
+decision each turn. A grant for one search endpoint cannot be used on a different
+website or for a different action.
+
+在每个客户端的“工具授权”中选好一档，点击“保存并连接”。从下一次提问开始，
+该客户端在原对话、新对话和重启后都会沿用这项设置。正在执行的任务保持原规则。
+
+- **请求批准**是新用户的默认选项。客户端转交的每项操作都需确认。
+- **帮我批准**从首次请求开始，自动批准已核实的范围内文献读取、常规检索、
+  文献页面访问和链接查询。检索词会发给目标网站。写入文件、通用脚本及
+  无法核实的操作仍需确认。
+- **完全访问**可自动批准客户端转交的命令、文件修改和对外发送数据等请求。
+  启用或更改对应的程序路径需单独确认。选择其他档位并保存即可关闭。
+
+客户端自行放行的操作可能不会经过插件。客户端或系统明确禁止的操作仍然受限。
+插件仅对当前请求回复单次决定，保留客户端配置和文献授权范围。登录、补充信息、
+额外权限及明确要求本人确认的请求仍由用户处理。升级后原“跟随客户端”或
+“便捷模式”继续生效，直到你手动选择其他档位并保存。
 
 Client questions and remaining permission requests appear inside the Zotero composer.
 Expand **View action details** to inspect an action before deciding.

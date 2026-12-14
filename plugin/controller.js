@@ -3833,8 +3833,11 @@ var ZRA = {
       }
     };
     saveRow.append(saveFeedback);
-    if (data.external_clients)
+    if (data.external_clients) {
+      this.settings ??= data;
+      this.settings.external_clients = data.external_clients;
       ZRAClientSettings.render(this, win, modelServices, rootURI);
+    }
     return { processing: advanced, vectorHeader, persist };
   },
   selectScopeCheck(choices, selected) {

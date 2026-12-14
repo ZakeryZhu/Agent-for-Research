@@ -4,13 +4,18 @@ import sys
 from pathlib import Path
 
 
-def home() -> Path:
+def home_path() -> Path:
+    """Locate the data directory without creating it or changing permissions."""
     default = (
         Path.home() / "Library" / "Application Support"
         if sys.platform == "darwin"
         else Path(os.environ.get("LOCALAPPDATA", Path.home()))
     ) / "ZoteroResearchAgent"
-    root = Path(os.environ.get("ZRA_HOME") or default).expanduser()
+    return Path(os.environ.get("ZRA_HOME") or default).expanduser()
+
+
+def home() -> Path:
+    root = home_path()
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
     if os.name != "nt":
         root.chmod(0o700)

@@ -360,7 +360,11 @@ raise SystemExit(pytest.main(sys.argv[5:]))
         "tests/test_research_tools.py",
         "tests/test_client_process.py",
         "tests/test_client_adapters.py",
+        "tests/test_client_interaction.py",
+        "tests/test_client_permissions.py",
+        "tests/test_client_actions.py",
         "tests/test_client_workspace.py",
+        "tests/test_client_install.py",
     ]
     subprocess.run(
         [

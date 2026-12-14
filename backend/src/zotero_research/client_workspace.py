@@ -12,8 +12,16 @@ from fastapi import HTTPException
 from thesis_research.workspace import ChatTurn
 
 from .client_adapters import ClientTurn, RUNNERS, probe
+from .client_permissions import TurnPermissions
 from .client_process import ClientCancelled, ClientError
-from .client_settings import CLIENTS, executable, read, validate_selection
+from .client_settings import (
+    CLIENTS,
+    executable,
+    is_harness_runtime,
+    missing_hint,
+    read,
+    validate_selection,
+)
 from .client_history import bind
 from .scopes import ScopedRAG
 
@@ -27,7 +35,8 @@ def check_client(directory: Path, kind: str) -> dict:
         return {
             "ready": False,
             "installed": False,
-            "message": "未找到客户端，请先安装或在高级设置中指定程序路径。",
+            "message": missing_hint(kind, cfg["executable"])
+            or "未找到客户端，请先安装或在高级设置中指定程序路径。",
         }
     cwd = directory / "client-workspaces/check"
     cwd.mkdir(parents=True, exist_ok=True)
@@ -35,7 +44,11 @@ def check_client(directory: Path, kind: str) -> dict:
         return {
             "installed": True,
             "executable": command,
-            "message": "客户端已连接。",
+            "message": (
+                "DeepSeek CLI 已连接。请在 Harness 中配置账号或 API，实际费用取决于所选渠道。"
+                if is_harness_runtime(kind, command)
+                else "客户端已连接。"
+            ),
             **probe(kind, command, cwd),
         }
     except ClientError as exc:
@@ -199,6 +212,7 @@ def start(workspace, conversation, request) -> dict:
         workspace.jobs[tid] = turn
 
     def status(text):
+        turn.flush()
         workspace.store.record_event(
             tid, "客户端", "客户端状态", {"text": text[:400], "client": kind}
         )
@@ -242,10 +256,10 @@ def start(workspace, conversation, request) -> dict:
                 + request.question
             )
 
-            def delta(text):
-                if len(turn.partial) + len(text) > 1_000_000:
+            def delta(text, *, replace=False):
+                if (0 if replace else len(turn.partial)) + len(text) > 1_000_000:
                     raise ClientError("客户端输出过长，已保留收到的内容并结束本轮。")
-                turn.on_delta(text)
+                turn.on_delta(text, replace=replace)
 
             def connected(value):
                 sessions.save(conversation, kind, scope_key, value)
@@ -298,6 +312,16 @@ def start(workspace, conversation, request) -> dict:
                     )
                 last_run = run
 
+            def cleanup_warning(text):
+                status(text)
+                run = dict(last_run or {"client": kind, "name": CLIENTS[kind]})
+                run["cleanup_warning"] = text
+                with workspace.store.connect() as db:
+                    db.execute(
+                        "UPDATE research_tasks SET client_run_json=? WHERE task_id=? AND status='running'",
+                        (json.dumps(run), tid),
+                    )
+
             answer = RUNNERS[kind](
                 ClientTurn(
                     command,
@@ -311,8 +335,12 @@ def start(workspace, conversation, request) -> dict:
                     connected,
                     status,
                     effort=effort,
+                    permissions=TurnPermissions(cfg["permission_mode"]),
                     on_usage=report,
                     on_tokens=tokens,
+                    on_flush=turn.flush,
+                    on_replace=lambda text: delta(text, replace=True),
+                    on_cleanup_warning=cleanup_warning,
                     on_request=lambda value: workspace.client_requests.ask(
                         tid, turn.cancelled, value | {"client": CLIENTS[kind]}
                     ),

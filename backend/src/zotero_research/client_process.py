@@ -1,5 +1,6 @@
 """Bounded UTF-8 subprocess transport for local agent clients."""
 
+from contextlib import suppress
 import json
 import os
 from pathlib import Path
@@ -18,6 +19,12 @@ class ClientError(ValueError):
 
 class ClientCancelled(Exception):
     pass
+
+
+def cancelled_request(message: dict) -> dict:
+    if message.get("method") == "session/request_permission":
+        return {"result": {"outcome": {"outcome": "cancelled"}}}
+    return {"error": {"code": -32800, "message": "Turn ended"}}
 
 
 def client_environment(executable: str = "") -> dict[str, str]:
@@ -55,6 +62,7 @@ class JsonProcess:
         self.messages: queue.Queue[dict[str, Any] | None] = queue.Queue(2048)
         self.counter = 0
         self.pending: dict[int, dict] = {}
+        self.on_tick: Callable[[], None] | None = None
         self.notification: Callable[[dict], None] = lambda value: None
         self.server_request: Callable[[dict], dict] = lambda value: {
             "error": {"code": -32601, "message": "Unsupported client request"}
@@ -109,6 +117,8 @@ class JsonProcess:
         while True:
             if self.cancelled.is_set():
                 raise ClientCancelled()
+            if self.on_tick:
+                self.on_tick()
             if time.monotonic() >= deadline:
                 raise ClientError("客户端等待超时，已结束本次任务；可以重试。")
             try:
@@ -122,13 +132,15 @@ class JsonProcess:
     def dispatch(self, message: dict):
         if "method" in message:
             if "id" in message:
-                self.send(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": message["id"],
-                        **self.server_request(message),
-                    }
-                )
+                reply = {"jsonrpc": "2.0", "id": message["id"]}
+                try:
+                    response = self.server_request(message)
+                except (ClientCancelled, ClientError):
+                    # Release a blocked approval before sending the interrupt.
+                    with suppress(ClientError):
+                        self.send({**reply, **cancelled_request(message)})
+                    raise
+                self.send({**reply, **response})
             else:
                 self.notification(message)
         elif isinstance(message.get("id"), int):
@@ -146,6 +158,14 @@ class JsonProcess:
         result = self.pending.pop(request_id)
         if "error" in result:
             # Upstream errors can contain tokens, private paths, or server bodies.
+            error = result["error"]
+            if (
+                method in {"session/new", "session/load"}
+                and isinstance(error, dict)
+                and error.get("code") == -32000
+                and error.get("message") == "Authentication required"
+            ):
+                raise ClientError("客户端需要授权，请先登录后再检查连接。")
             raise ClientError(
                 "客户端拒绝了请求，请检查登录、用量、模型及会话是否仍然可用。"
             )
@@ -154,6 +174,19 @@ class JsonProcess:
 
     def notify(self, method: str, params: dict):
         self.send({"jsonrpc": "2.0", "method": method, "params": params})
+
+    def drain(self, finished: Callable[[dict], bool], timeout: float = 1.5):
+        """Wait for a terminal event without running any further user work."""
+        deadline = time.monotonic() + timeout
+        while True:
+            try:
+                message = self.receive(deadline)
+                if finished(message):
+                    return True
+                if "id" in message and "method" in message:
+                    self.dispatch(message)
+            except ClientError:
+                return False
 
     def close(self):
         # Capture descendants while the owned parent is still alive. psutil's
@@ -165,9 +198,13 @@ class JsonProcess:
         try:
             if self.process.stdin:
                 self.process.stdin.close()
-            self.process.wait(timeout=1)
+            self.process.wait(timeout=1.5)
         except (OSError, subprocess.TimeoutExpired):
             pass
+        # A CLI can exit as soon as stdin closes while its tool hosts are still
+        # releasing resources. Give those children their own grace period.
+        if children:
+            _, children = psutil.wait_procs(children, timeout=0.8)
         owned = [*reversed(children), self.identity]
         for process in owned:
             try:

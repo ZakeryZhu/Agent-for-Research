@@ -19,8 +19,10 @@ class Transcript:
         self.server_request = lambda message: {"error": {"code": -32601}}
         self.on_request = lambda method, params: {}
         self.closed = False
+        self.counter = 0
 
     def request(self, method, params, **kwargs):
+        self.counter += 1
         self.calls.append((method, params))
         return self.on_request(method, params)
 
@@ -29,6 +31,12 @@ class Transcript:
         if isinstance(value, Exception):
             raise value
         return value
+
+    def drain(self, finished, timeout=1.5):
+        while self.messages:
+            if finished(self.receive(None)):
+                return True
+        return False
 
     def dispatch(self, message):
         self.notification(message)
@@ -457,3 +465,244 @@ def test_acp_cancellation_notifies_before_close(transport):
         adapters.run_antigravity(turn)
     assert process.notices[-1] == ("session/cancel", {"sessionId": "saved"})
     assert process.closed
+
+
+def codex_transcript(process, *, plugin="unified-computer-use@openai-bundled", fail=""):
+    def request(method, params):
+        if method == "mcpServerStatus/list":
+            desktop = params["serverName"] == "cua_repl"
+            names = ("js", "turn_ended", "js_reset") if desktop else adapters.TOOLS
+            return {
+                "data": [
+                    {
+                        "name": params["serverName"],
+                        "environmentId": "local",
+                        "pluginId": plugin if desktop else None,
+                        "tools": {name: {"name": name} for name in names},
+                    }
+                ]
+            }
+        if method == "mcpServer/tool/call":
+            assert not process.closed
+            assert params["server"] == "cua_repl" and params["environmentId"] == "local"
+            assert params["threadId"] == "session"
+            assert "error" in process.server_request(
+                {"method": "item/commandExecution/requestApproval"}
+            )
+            if fail == params["tool"]:
+                raise ClientError("private diagnostic")
+            return {"content": [], "isError": fail == "isError"}
+        return {
+            "account/read": {"account": {"type": "chatgpt"}},
+            "thread/start": {"thread": {"id": "session"}},
+            "turn/start": {"turn": {"id": "current"}},
+        }.get(method, {})
+
+    process.on_request = request
+
+
+def codex_event(method, **values):
+    return {
+        "method": method,
+        "params": {"threadId": "session", "turnId": "current", **values},
+    }
+
+
+def completed_text(key, phase, text):
+    return codex_event(
+        "item/completed",
+        item={"id": key, "type": "agentMessage", "phase": phase, "text": text},
+    )
+
+
+def codex_end(status="completed"):
+    return codex_event("turn/completed", turn={"status": status, "id": "current"})
+
+
+def test_codex_progress_tail_corrections_and_browser_markers(transport):
+    process, turn, _, _, _ = transport
+    codex_transcript(process)
+    snapshots, visible = [], [""]
+    turn.on_delta = lambda s: visible.append(visible[-1] + s)
+    turn.on_replace = visible.append
+    turn.on_flush = lambda force: snapshots.append(visible[-1]) if force else None
+    marker = '::browser-complete{title="Read browser page"}'
+    process.messages = [
+        codex_event("item/agentMessage/delta", itemId="a", delta="正在查"),
+        completed_text("a", "commentary", "正在查询。"),
+        codex_event("item/started", item={"type": "webSearch"}),
+        codex_event("item/agentMessage/delta", itemId="b", delta=marker[:4]),
+        codex_event("item/agentMessage/delta", itemId="b", delta=marker[4:]),
+        completed_text("b", "commentary", marker),
+        completed_text("p", "partial_answer", "第一点。"),
+        codex_event("item/agentMessage/delta", itemId="c", delta="第二天"),
+        completed_text("c", "final_answer", "第二点。"),
+        completed_text("c", "final_answer", "第二点。"),
+        codex_end(),
+    ]
+    assert adapters.run_codex(turn) == "第一点。第二点。"
+    assert snapshots[0] == "正在查询。" and snapshots[-1] == "第一点。第二点。"
+    assert all("::" not in s for s in visible)
+    assert not any(p.get("serverName") == "cua_repl" for _, p in process.calls)
+
+
+def test_progress_alone_is_not_a_completed_answer(transport):
+    process, turn, *_ = transport
+    codex_transcript(process)
+    process.messages = [completed_text("a", "commentary", "查询中"), codex_end()]
+    assert not adapters.run_codex(turn)
+
+
+@pytest.mark.parametrize("end", ["completed", "failed", "cancel", "timeout"])
+def test_desktop_shutdown_is_scoped_and_acknowledged_before_disconnect(transport, end):
+    process, turn, *_ = transport
+    codex_transcript(process)
+    warnings = []
+    turn.on_cleanup_warning = warnings.append
+    process.messages = [
+        codex_event(
+            "item/started",
+            item={"type": "mcpToolCall", "server": "cua_repl", "tool": "js"},
+        ),
+        codex_event("turn/completed", turn={"id": "old", "status": "completed"}),
+        completed_text("a", "final_answer", "完成。"),
+    ]
+    if end in ("cancel", "timeout"):
+        if end == "cancel":
+            turn.cancelled.set()
+        process.messages += [
+            ClientCancelled() if end == "cancel" else ClientError("timed out"),
+            codex_end("interrupted"),
+        ]
+    else:
+        process.messages.append(codex_end(end))
+    if end == "completed":
+        assert adapters.run_codex(turn) == "完成。"
+    else:
+        with pytest.raises(ClientCancelled if end == "cancel" else ClientError):
+            adapters.run_codex(turn)
+    assert turn.cancelled.is_set() == (end == "cancel")
+    assert bool(process.sent) == (end in ("cancel", "timeout"))
+    assert process.closed and not process.messages and not warnings
+    cleanup = [p for method, p in process.calls if method == "mcpServer/tool/call"]
+    assert [p["tool"] for p in cleanup] == ["turn_ended", "js_reset"]
+    assert cleanup[0]["arguments"] == {
+        "hook_event_name": "Stop" if end == "completed" else "Interrupt",
+        "session_id": "session",
+        "turn_id": "current",
+    }
+
+
+@pytest.mark.parametrize("failure", ["turn_ended", "js_reset", "isError", "untrusted"])
+def test_unverified_desktop_shutdown_preserves_answer_and_warns(transport, failure):
+    process, turn, *_ = transport
+    if failure == "untrusted":
+        codex_transcript(process, plugin="other")
+    else:
+        codex_transcript(process, fail=failure)
+    warnings = []
+    turn.on_cleanup_warning = warnings.append
+    process.messages = [
+        codex_event(
+            "item/completed",
+            item={"type": "mcpToolCall", "server": "cua_repl", "tool": "js"},
+        ),
+        completed_text("a", "final_answer", "完成。"),
+        codex_end(),
+    ]
+    assert adapters.run_codex(turn) == "完成。"
+    assert (
+        len(warnings) == 1
+        and "屏幕共享" in warnings[0]
+        and "private" not in warnings[0]
+    )
+    called = [p["tool"] for m, p in process.calls if m == "mcpServer/tool/call"]
+    assert called == ([] if failure == "untrusted" else ["turn_ended", "js_reset"])
+
+
+def test_foreign_tool_or_turn_never_resets_another_session(transport):
+    process, turn, *_ = transport
+    codex_transcript(process)
+    item = {"type": "mcpToolCall", "server": "cua_repl", "tool": "js"}
+    process.messages = [
+        codex_event("item/started", threadId="other", item=item),
+        codex_event("item/started", turnId="other", item=item),
+        codex_event("item/started", item={**item, "pluginId": "third-party"}),
+        codex_event("item/started", item={**item, "environmentId": "remote"}),
+        completed_text("a", "final_answer", "完成。"),
+        codex_end(),
+    ]
+    assert adapters.run_codex(turn) == "完成。"
+    assert not any(
+        p.get("serverName") == "cua_repl" or p.get("server") == "cua_repl"
+        for _, p in process.calls
+    )
+
+
+@pytest.mark.parametrize("client", ["antigravity", "deepseek"])
+@pytest.mark.parametrize("end", ["success", "cancel", "timeout", "provider_failure"])
+def test_acp_releases_loaded_session_without_losing_history(transport, client, end):
+    process, turn, *_ = transport
+    history = []
+    turn.on_flush = lambda force: history.append(force)
+
+    def request(method, params):
+        if method == "initialize":
+            return {"agentCapabilities": {"sessionCapabilities": {"close": {}}}}
+        if method == "session/new":
+            return {"sessionId": "mine"}
+        if method == "session/prompt":
+
+            def update(**data):
+                process.notification(
+                    {
+                        "method": "session/update",
+                        "params": {"sessionId": "mine", "update": data},
+                    }
+                )
+
+            update(
+                sessionUpdate="agent_message_chunk",
+                content={"type": "text", "text": "完成"},
+            )
+            update(sessionUpdate="tool_call", toolCallId="q", title="web_search")
+            assert history[-1] is True
+            if end == "timeout":
+                raise ClientError("timeout")
+            if end == "cancel":
+                raise ClientCancelled()
+            return {"stopReason": "end_turn" if end == "success" else "refusal"}
+        assert method == "session/close" and params == {"sessionId": "mine"}
+        assert not process.closed
+        assert (
+            process.server_request({"method": "session/request_permission"})["result"][
+                "outcome"
+            ]["outcome"]
+            == "cancelled"
+        )
+        return {}
+
+    process.on_request = request
+    if end == "success":
+        assert adapters.RUNNERS[client](turn) == "完成"
+    else:
+        with pytest.raises(ClientCancelled if end == "cancel" else ClientError):
+            adapters.RUNNERS[client](turn)
+    assert process.calls[-1][0] == "session/close" and process.closed
+    assert bool(process.notices) == (end in ("cancel", "timeout"))
+
+
+@pytest.mark.parametrize("error", [ClientCancelled(), ClientError("timeout")])
+def test_claude_interruption_waits_for_control_response(transport, error):
+    process, turn, *_ = transport
+    history = []
+    turn.on_flush = lambda force: history.append(force)
+    process.messages = [
+        {"type": "stream_event", "event": {"type": "content_block_stop"}},
+        error,
+        {"type": "control_response", "response": {"request_id": "zra-interrupt"}},
+    ]
+    with pytest.raises(type(error)):
+        adapters.run_claude(turn)
+    assert process.sent[-1]["request"]["subtype"] == "interrupt"
+    assert process.closed and not process.messages and history == [True, True]
