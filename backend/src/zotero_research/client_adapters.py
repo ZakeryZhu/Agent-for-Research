@@ -1,7 +1,6 @@
 """Official client interfaces: Codex app-server, Claude CLI and Antigravity ACP."""
 
 from dataclasses import dataclass, field
-from contextlib import suppress
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +16,14 @@ from .client_process import (
     JsonProcess,
     client_environment,
 )
+from .client_cleanup import (
+    DESKTOP_WARNING,
+    finish_acp,
+    finish_codex,
+    interrupt_claude,
+    uses_desktop,
+)
+from .client_codex_text import CodexText
 from .tool_contracts import TOOLS
 from .client_permissions import TurnPermissions
 from .client_interaction import (
@@ -53,8 +60,35 @@ class ClientTurn:
     on_request: Callable[[dict], dict] | None = None
     on_tokens: Callable[[dict], None] | None = None
     permissions: TurnPermissions = field(default_factory=TurnPermissions)
+    on_flush: Callable[[bool], None] = field(default=lambda force: None)
+    on_replace: Callable[[str], None] | None = None
+    on_cleanup_warning: Callable[[str], None] | None = None
+
+    _using_tool: bool = field(default=False, init=False)
+
+    def tool_status(self, text: str):
+        self.on_flush(True)
+        self._using_tool = True
+        self.on_status(text)
+
+    def text(self, text: str, *, replace: bool = False):
+        if self._using_tool:
+            self.on_status("正在生成回答…")
+            self._using_tool = False
+        if replace and self.on_replace:
+            self.on_replace(text)
+        else:
+            self.on_delta(text)
+
+    def attach(self, process: JsonProcess) -> None:
+        # Also flush a short final burst if a client goes silent without a
+        # block-end event. Run on the producer thread, never after completion.
+        process.on_tick = lambda: self.on_flush(False)
 
     def ask(self, request: dict) -> dict:
+        self.on_flush(True)
+        if self.cancelled.is_set():
+            raise ClientCancelled()
         if not self.on_request:
             raise ClientError("客户端需要确认，请在 Zotero 中继续。")
         return self.on_request(request)
@@ -114,6 +148,7 @@ def run_codex(turn: ClientTurn) -> str:
     with JsonProcess(
         codex_command(turn.executable, turn.mcp), turn.cwd, turn.cancelled
     ) as process:
+        turn.attach(process)
         initialize_codex(process)
         items: dict = {}
         process.server_request = lambda message: codex_request(
@@ -197,14 +232,25 @@ def run_codex(turn: ClientTurn) -> str:
                 "Codex 未能加载科研工具，请检查后端运行状态和客户端版本。"
             )
         turn.on_status("科研工具已连接，正在生成回答…")
-        final: list[str] = []
-        terminal: list[dict] = []
+        text = CodexText(turn)
+        terminal = None
+        turn_id = ""
+        desktop_used = False
 
         def notice(message):
-            nonlocal actual_model, actual_effort
+            nonlocal actual_model, actual_effort, turn_id, terminal, desktop_used
             method, values = message.get("method"), message.get("params", {})
             if values.get("threadId") not in (None, session):
                 return
+            if method == "turn/started" and not turn_id:
+                turn_id = values["turn"]["id"]
+            if turn_id and values.get("turnId") not in (None, turn_id):
+                return
+            if method in {"item/started", "item/completed"}:
+                item = values["item"]
+                desktop_used |= uses_desktop(item)
+                if item.get("id"):
+                    items[item["id"]] = item
             if method == "thread/tokenUsage/updated" and turn.on_tokens:
                 total = (values.get("tokenUsage") or {}).get("total") or {}
                 turn.on_tokens(
@@ -226,54 +272,47 @@ def run_codex(turn: ClientTurn) -> str:
                 actual_model = values.get("toModel")
                 turn.report(actual_model, actual_effort)
             elif method == "item/agentMessage/delta":
-                turn.on_delta(values.get("delta", ""))
+                text.delta(values)
             elif method == "item/completed":
-                item = values.get("item", {})
-                if item.get("id"):
-                    items[item["id"]] = item
-                if item.get("type") == "agentMessage" and item.get("text"):
-                    final.append(item["text"])
+                if values["item"].get("type") == "agentMessage":
+                    text.complete(values["item"])
+                turn.on_flush(True)
             elif method == "turn/completed":
-                terminal.append(values["turn"])
+                if not turn_id or values["turn"].get("id") in (None, turn_id):
+                    terminal = values["turn"].get("status", "failed")
             elif method == "item/started":
-                item = values.get("item", {})
-                if item.get("id"):
-                    items[item["id"]] = item
+                item = values["item"]
                 if item.get("type") == "mcpToolCall":
-                    turn.on_status("客户端正在调用工具…")
+                    turn.tool_status("客户端正在调用工具…")
                 elif item.get("type") == "webSearch":
-                    turn.on_status("客户端正在联网检索…")
+                    turn.tool_status("客户端正在联网检索…")
                 elif item.get("type") == "commandExecution":
-                    turn.on_status("客户端正在执行命令…")
+                    turn.tool_status("客户端正在执行命令…")
 
         process.notification = notice
-        response = process.request(
-            "turn/start",
-            {
-                "threadId": session,
-                **({"effort": turn.effort} if turn.effort else {}),
-                "input": [{"type": "text", "text": turn.prompt, "text_elements": []}],
-            },
-        )
-        turn_id = response["turn"]["id"]
-        deadline = time.monotonic() + 1800
         try:
-            while not terminal:
+            response = process.request(
+                "turn/start",
+                {
+                    "threadId": session,
+                    **({"effort": turn.effort} if turn.effort else {}),
+                    "input": [
+                        {"type": "text", "text": turn.prompt, "text_elements": []}
+                    ],
+                },
+            )
+            turn_id = response["turn"]["id"]
+            deadline = time.monotonic() + 1800
+            while terminal is None:
                 process.dispatch(process.receive(deadline))
-        except ClientCancelled:
-            with suppress(ClientError):
-                process.send(
-                    {
-                        "jsonrpc": "2.0",
-                        "id": 999999,
-                        "method": "turn/interrupt",
-                        "params": {"threadId": session, "turnId": turn_id},
-                    }
-                )
-            raise
-        if terminal[-1].get("status") != "completed":
+        finally:
+            released = finish_codex(process, session, turn_id, terminal, desktop_used)
+            turn.on_flush(True)
+            if not released and turn.on_cleanup_warning:
+                turn.on_cleanup_warning(DESKTOP_WARNING)
+        if terminal != "completed":
             raise ClientError("Codex 本轮未完成，请检查客户端用量、模型或连接状态。")
-        return final[-1] if final else ""
+        return text.answer or text.partial
 
 
 def run_claude(turn: ClientTurn) -> str:
@@ -299,6 +338,7 @@ def run_claude(turn: ClientTurn) -> str:
     if turn.effort:
         command.extend(["--effort", turn.effort])
     with JsonProcess(command, turn.cwd, turn.cancelled) as process:
+        turn.attach(process)
         actual_model = actual_effort = ""
         claude_control(process, "initialize")
         claude_control(process, "get_settings")
@@ -312,51 +352,62 @@ def run_claude(turn: ClientTurn) -> str:
         )
         # Keep stdin open for native approval and AskUserQuestion responses.
         deadline = time.monotonic() + 1800
-        while True:
-            message = process.receive(deadline)
-            kind = message.get("type")
-            if kind == "control_request":
-                process.send(claude_request(message, turn.ask, turn.permissions))
-            elif kind == "control_response":
-                envelope = message.get("response", {})
-                if envelope.get("request_id") == "zra-get_settings":
-                    applied = (envelope.get("response") or {}).get("applied") or {}
-                    actual_model = actual_model or clean(applied.get("model"))
-                    actual_effort = clean(applied.get("effort"))
+        finished = False
+        try:
+            while True:
+                message = process.receive(deadline)
+                kind = message.get("type")
+                if kind == "control_request":
+                    process.send(claude_request(message, turn.ask, turn.permissions))
+                elif kind == "control_response":
+                    envelope = message.get("response", {})
+                    if envelope.get("request_id") == "zra-get_settings":
+                        applied = (envelope.get("response") or {}).get("applied") or {}
+                        actual_model = actual_model or clean(applied.get("model"))
+                        actual_effort = clean(applied.get("effort"))
+                        turn.report(actual_model, actual_effort)
+                elif kind == "system" and message.get("subtype") == "init":
+                    if any(
+                        "agent_for_research" in str(error)
+                        for error in message.get("mcp_server_errors") or []
+                    ):
+                        raise ClientError("Claude Code 未能加载科研工具，请检查连接。")
+                    turn.on_session(message.get("session_id", session))
+                    actual_model = clean(message.get("model")) or actual_model
+                    actual_effort = clean(message.get("effort")) or actual_effort
                     turn.report(actual_model, actual_effort)
-            elif kind == "system" and message.get("subtype") == "init":
-                if any(
-                    "agent_for_research" in str(error)
-                    for error in message.get("mcp_server_errors") or []
-                ):
-                    raise ClientError("Claude Code 未能加载科研工具，请检查连接。")
-                turn.on_session(message.get("session_id", session))
-                actual_model = clean(message.get("model")) or actual_model
-                actual_effort = clean(message.get("effort")) or actual_effort
-                turn.report(actual_model, actual_effort)
-            elif kind == "assistant" and not message.get("parent_tool_use_id"):
-                for part in message.get("message", {}).get("content", []):
-                    if part.get("type") == "tool_use":
-                        turn.on_status(
-                            "客户端正在联网检索…"
-                            if part.get("name") in {"WebSearch", "WebFetch"}
-                            else "客户端正在调用工具…"
+                elif kind == "assistant" and not message.get("parent_tool_use_id"):
+                    turn.on_flush(True)
+                    for part in message.get("message", {}).get("content", []):
+                        if part.get("type") == "tool_use":
+                            turn.tool_status(
+                                "客户端正在联网检索…"
+                                if part.get("name") in {"WebSearch", "WebFetch"}
+                                else "客户端正在调用工具…"
+                            )
+                    model = clean(message.get("message", {}).get("model"))
+                    if model and not model.startswith("<"):
+                        actual_model = model
+                        turn.report(actual_model, actual_effort)
+                elif kind == "stream_event":
+                    event = message.get("event", {})
+                    if event.get("type") in {"content_block_stop", "message_stop"}:
+                        turn.on_flush(True)
+                    delta = event.get("delta", {})
+                    if delta.get("type") == "text_delta":
+                        turn.text(delta.get("text", ""))
+                elif kind == "result":
+                    finished = True
+                    if message.get("is_error") or message.get("subtype") != "success":
+                        raise ClientError(
+                            "Claude Code 本轮未完成，请检查客户端登录、用量或模型。"
                         )
-                model = clean(message.get("message", {}).get("model"))
-                if model and not model.startswith("<"):
-                    actual_model = model
-                    turn.report(actual_model, actual_effort)
-            elif kind == "stream_event":
-                delta = message.get("event", {}).get("delta", {})
-                if delta.get("type") == "text_delta":
-                    turn.on_delta(delta.get("text", ""))
-            elif kind == "result":
-                if message.get("is_error") or message.get("subtype") != "success":
-                    raise ClientError(
-                        "Claude Code 本轮未完成，请检查客户端登录、用量或模型。"
-                    )
-                turn.on_session(message.get("session_id", session))
-                return str(message.get("result") or "")
+                    turn.on_session(message.get("session_id", session))
+                    return str(message.get("result") or "")
+        finally:
+            if not finished:
+                interrupt_claude(process)
+            turn.on_flush(True)
 
 
 def initialize_acp(process: JsonProcess) -> dict:
@@ -392,6 +443,7 @@ def run_deepseek(turn: ClientTurn) -> str:
 
 def run_acp(turn: ClientTurn, command: list[str]) -> str:
     with JsonProcess(command, turn.cwd, turn.cancelled) as process:
+        turn.attach(process)
         initialized = initialize_acp(process)
         caps = initialized.get("agentCapabilities", {})
         mcp = {
@@ -414,93 +466,100 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
         else:
             response = process.request("session/new", params)
             session = response["sessionId"]
-        turn.on_session(session)
-
-        def configure(option, value):
-            allowed = acp_values(option)
-            if not option or (allowed and value not in {v["value"] for v in allowed}):
-                raise ClientError("此客户端未提供该选项，请刷新模型列表后重试。")
-            changed = process.request(
-                "session/set_config_option",
-                {"sessionId": session, "configId": option["id"], "value": value},
-            )
-            if "configOptions" in changed:
-                response["configOptions"] = changed["configOptions"]
-            else:
-                option.pop("currentValue", None)
-
-        if turn.model:
-            option = acp_option(response, "model")
-            if option:
-                configure(option, turn.model)
-            elif response.get("models"):
-                process.request(
-                    "session/set_model", {"sessionId": session, "modelId": turn.model}
-                )
-                response["models"]["currentModelId"] = turn.model
-            else:
-                raise ClientError(
-                    "此客户端版本未提供模型选择接口，请留空以使用客户端默认模型。"
-                )
-        if turn.effort:
-            configure(acp_option(response, "effort"), turn.effort)
-
-        def report_config():
-            current = acp_models(response)
-            turn.report(current["default_model"], current["default_effort"])
-
-        report_config()
-        parts: list[str] = []
-        tool_calls: dict = {}
-
-        def notice(message):
-            values = message.get("params", {})
-            if (
-                message.get("method") != "session/update"
-                or values.get("sessionId") != session
-            ):
-                return
-            update = values.get("update", {})
-            if update.get("sessionUpdate") == "config_option_update":
-                response["configOptions"] = update.get("configOptions", [])
-                report_config()
-            elif update.get("sessionUpdate") == "agent_message_chunk":
-                content = update.get("content", {})
-                if content.get("type") == "text":
-                    text = content.get("text", "")
-                    parts.append(text)
-                    turn.on_delta(text)
-            elif update.get("sessionUpdate") in {"tool_call", "tool_call_update"}:
-                key = update.get("toolCallId")
-                tool_calls[key] = {**tool_calls.get(key, {}), **update}
-                turn.on_status(
-                    "客户端正在联网检索…"
-                    if str(tool_calls[key].get("title", "")).lower()
-                    in {"web_search", "web_fetch"}
-                    else "客户端正在调用工具…"
-                )
-
-        def permission(message):
-            params = message.get("params", {})
-            if params.get("sessionId") not in (None, session):
-                return {"error": {"code": -32602, "message": "Unknown session"}}
-            if message.get("method") == "session/request_permission":
-                return acp_permission(params, turn.ask, tool_calls, turn.permissions)
-            if (
-                message.get("method") == "elicitation/create"
-                and params.get("mode") == "form"
-            ):
-                return {"result": elicitation(turn.ask, params)}
-            return {
-                "error": {
-                    "code": -32601,
-                    "message": "Unsupported client request",
-                }
-            }
-
-        process.notification = notice
-        process.server_request = permission
+        pending = False
         try:
+            turn.on_session(session)
+
+            def configure(option, value):
+                allowed = acp_values(option)
+                if not option or (
+                    allowed and value not in {v["value"] for v in allowed}
+                ):
+                    raise ClientError("此客户端未提供该选项，请刷新模型列表后重试。")
+                changed = process.request(
+                    "session/set_config_option",
+                    {"sessionId": session, "configId": option["id"], "value": value},
+                )
+                if "configOptions" in changed:
+                    response["configOptions"] = changed["configOptions"]
+                else:
+                    option.pop("currentValue", None)
+
+            if turn.model:
+                option = acp_option(response, "model")
+                if option:
+                    configure(option, turn.model)
+                elif response.get("models"):
+                    process.request(
+                        "session/set_model",
+                        {"sessionId": session, "modelId": turn.model},
+                    )
+                    response["models"]["currentModelId"] = turn.model
+                else:
+                    raise ClientError(
+                        "此客户端版本未提供模型选择接口，请留空以使用客户端默认模型。"
+                    )
+            if turn.effort:
+                configure(acp_option(response, "effort"), turn.effort)
+
+            def report_config():
+                current = acp_models(response)
+                turn.report(current["default_model"], current["default_effort"])
+
+            report_config()
+            parts: list[str] = []
+            tool_calls: dict = {}
+
+            def notice(message):
+                values = message.get("params", {})
+                if (
+                    message.get("method") != "session/update"
+                    or values.get("sessionId") != session
+                ):
+                    return
+                update = values.get("update", {})
+                if update.get("sessionUpdate") == "config_option_update":
+                    response["configOptions"] = update.get("configOptions", [])
+                    report_config()
+                elif update.get("sessionUpdate") == "agent_message_chunk":
+                    content = update.get("content", {})
+                    if content.get("type") == "text":
+                        text = content.get("text", "")
+                        parts.append(text)
+                        turn.text(text)
+                elif update.get("sessionUpdate") in {"tool_call", "tool_call_update"}:
+                    key = update.get("toolCallId")
+                    tool_calls[key] = {**tool_calls.get(key, {}), **update}
+                    turn.tool_status(
+                        "客户端正在联网检索…"
+                        if str(tool_calls[key].get("title", "")).lower()
+                        in {"web_search", "web_fetch"}
+                        else "客户端正在调用工具…"
+                    )
+
+            def permission(message):
+                params = message.get("params", {})
+                if params.get("sessionId") not in (None, session):
+                    return {"error": {"code": -32602, "message": "Unknown session"}}
+                if message.get("method") == "session/request_permission":
+                    return acp_permission(
+                        params, turn.ask, tool_calls, turn.permissions
+                    )
+                if (
+                    message.get("method") == "elicitation/create"
+                    and params.get("mode") == "form"
+                ):
+                    return {"result": elicitation(turn.ask, params)}
+                return {
+                    "error": {
+                        "code": -32601,
+                        "message": "Unsupported client request",
+                    }
+                }
+
+            process.notification = notice
+            process.server_request = permission
+            pending = True
             result = process.request(
                 "session/prompt",
                 {
@@ -509,13 +568,13 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
                 },
                 timeout=1800,
             )
-        except ClientCancelled:
-            with suppress(ClientError):
-                process.notify("session/cancel", {"sessionId": session})
-            raise
-        if result.get("stopReason") != "end_turn":
-            raise ClientError("客户端本轮未完成，请检查用量和连接状态。")
-        return "".join(parts)
+            pending = False
+            if result.get("stopReason") != "end_turn":
+                raise ClientError("客户端本轮未完成，请检查用量和连接状态。")
+            return "".join(parts)
+        finally:
+            finish_acp(process, session, caps, pending)
+            turn.on_flush(True)
 
 
 RUNNERS = {
@@ -566,10 +625,17 @@ def probe(kind: str, executable: str, cwd: Path) -> dict:
 
     launch = command(executable, "acp") if kind == "deepseek" else [executable, "acp"]
     with JsonProcess(launch, cwd, cancelled) as process:
-        initialize_acp(process)
+        initialized = initialize_acp(process)
         session = process.request(
             "session/new", {"cwd": str(cwd), "mcpServers": []}, timeout=20
         )
+        if session.get("sessionId"):
+            finish_acp(
+                process,
+                session["sessionId"],
+                initialized.get("agentCapabilities", {}),
+                False,
+            )
         return {
             "ready": True,
             "authentication": "client",

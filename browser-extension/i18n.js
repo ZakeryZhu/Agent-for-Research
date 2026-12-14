@@ -1023,6 +1023,7 @@ var ZRAI18n = (() => {
   "此客户端版本不支持会话续接，请升级客户端。": "This client version does not support resuming sessions. Update the client.",
   "此客户端版本未提供模型选择接口，请留空以使用客户端默认模型。": "This client version does not expose model selection. Leave the model blank to use its default.",
   "客户端正在调用工具…": "The client is using tools…",
+  "未能确认桌面控制已结束。请检查系统的屏幕共享指示器，若仍在采集，请从系统菜单停止共享。": "Could not confirm that desktop control ended. Check the screen sharing indicator and stop sharing from the system menu if capture is still active.",
   "客户端本轮未完成，请检查用量和连接状态。": "The client did not finish this turn. Check usage limits and connection.",
   "无法读取 Claude Code 登录状态，请升级客户端后重试。": "Cannot read Claude Code sign-in status. Update the client and try again.",
   "Claude Code 尚未登录，请点击“登录 Claude Code”。": "Claude Code is not signed in. Click Sign in to Claude Code.",

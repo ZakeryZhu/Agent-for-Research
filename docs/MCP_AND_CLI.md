@@ -78,6 +78,21 @@ clients or changing the selected sources/versions starts a separate context;
 existing API chats are not silently copied into it. Stopping a turn interrupts
 the owned client process and revokes that task's research-tool access.
 
+Direct clients save the last burst of text before a tool or approval wait and
+while the client is silent. For Codex, the completed message can correct a
+streamed draft. Progress text and browser activity markers stay out of the
+final answer.
+
+When a Codex turn uses the bundled local Computer Use tool, the plugin waits
+for its end-of-turn response and resets that turn's dedicated tool session
+before closing the connection. If it cannot confirm cleanup, the reply shows
+a warning even after you reopen the conversation. The response confirms tool
+cleanup only. Use the system screen sharing indicator to check for active capture.
+The plugin leaves shared system services, open tabs and other sessions alone.
+On interruption Claude Code receives an interrupt and Antigravity and DeepSeek
+Harness receive a cancellation request. Clients advertising ACP session close
+also receive it at the end of a turn. Session history remains available.
+
 The adapters use Codex `app-server --stdio`, Claude Code's `--print` streaming
 interface, and Antigravity `agy acp`. They do not read, copy or proxy subscription
 credentials, and do not pass backend API-key environment variables to the clients.

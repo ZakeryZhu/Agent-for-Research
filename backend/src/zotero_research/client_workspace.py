@@ -212,6 +212,7 @@ def start(workspace, conversation, request) -> dict:
         workspace.jobs[tid] = turn
 
     def status(text):
+        turn.flush()
         workspace.store.record_event(
             tid, "客户端", "客户端状态", {"text": text[:400], "client": kind}
         )
@@ -255,10 +256,10 @@ def start(workspace, conversation, request) -> dict:
                 + request.question
             )
 
-            def delta(text):
-                if len(turn.partial) + len(text) > 1_000_000:
+            def delta(text, *, replace=False):
+                if (0 if replace else len(turn.partial)) + len(text) > 1_000_000:
                     raise ClientError("客户端输出过长，已保留收到的内容并结束本轮。")
-                turn.on_delta(text)
+                turn.on_delta(text, replace=replace)
 
             def connected(value):
                 sessions.save(conversation, kind, scope_key, value)
@@ -311,6 +312,16 @@ def start(workspace, conversation, request) -> dict:
                     )
                 last_run = run
 
+            def cleanup_warning(text):
+                status(text)
+                run = dict(last_run or {"client": kind, "name": CLIENTS[kind]})
+                run["cleanup_warning"] = text
+                with workspace.store.connect() as db:
+                    db.execute(
+                        "UPDATE research_tasks SET client_run_json=? WHERE task_id=? AND status='running'",
+                        (json.dumps(run), tid),
+                    )
+
             answer = RUNNERS[kind](
                 ClientTurn(
                     command,
@@ -327,6 +338,9 @@ def start(workspace, conversation, request) -> dict:
                     permissions=TurnPermissions(cfg["permission_mode"]),
                     on_usage=report,
                     on_tokens=tokens,
+                    on_flush=turn.flush,
+                    on_replace=lambda text: delta(text, replace=True),
+                    on_cleanup_warning=cleanup_warning,
                     on_request=lambda value: workspace.client_requests.ask(
                         tid, turn.cancelled, value | {"client": CLIENTS[kind]}
                     ),

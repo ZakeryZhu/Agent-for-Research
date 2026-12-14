@@ -2492,7 +2492,7 @@ var ZRAChatView = (() => {
       const detail = this.details.get(m.task_id);
       const incomplete =
         m.role === 'assistant' && m.status !== 'running'
-          ? zraT(m.incomplete_notice || '')
+          ? zraT(m.client_run?.cleanup_warning || m.incomplete_notice || '')
           : '';
       if (row.incomplete.textContent !== incomplete)
         row.incomplete.textContent = incomplete;

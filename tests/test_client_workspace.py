@@ -377,3 +377,32 @@ def test_login_expiry_and_missing_program(tmp_path, monkeypatch):
         assert not manager.busy()
     finally:
         manager.close()
+
+
+@pytest.mark.parametrize("end", ["completed", "cancelled", "client_failed"])
+def test_desktop_release_warning_survives_history_and_does_not_replace_output(
+    client_runtime, monkeypatch, end
+):
+    from zotero_research.client_cleanup import DESKTOP_WARNING
+
+    rt, _ = client_runtime
+
+    def runner(turn):
+        turn.on_usage("model", "low")
+        turn.on_delta("进度")
+        turn.on_replace("有效回答。")
+        turn.on_cleanup_warning(DESKTOP_WARNING)
+        if end == "cancelled":
+            raise ClientCancelled()
+        if end == "client_failed":
+            raise ClientError("connection closed")
+        return "有效回答。"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    tid = ask(rt, cid)
+    assert finish(rt, tid)["end_reason"] == end
+    reply = rt.chat.conversation(cid)["messages"][-1]
+    assert reply["client_run"]["cleanup_warning"] == DESKTOP_WARNING
+    assert reply["client_run"]["model"] == "model"
+    assert reply["text"] == "有效回答。"
