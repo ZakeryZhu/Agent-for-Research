@@ -1,5 +1,6 @@
 """Codex app-server approval envelopes. Never infer permission from a prompt."""
 
+from .client_actions import codex_command_action, command_preview, origin_action
 from .client_permissions import Ask, TurnPermissions, summary, verified_read
 
 SESSION_NOTE = "本会话授权适用于同一工具的后续调用，参数可能改变，也可能涉及其他网站。"
@@ -43,18 +44,28 @@ def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | Non
         tool = "Browser"
     persist = meta.get("persist")
     hints = meta.get("tool_annotations") or {}
-    session = (
+    eligible = (
         policy.mode in ("native", "task")
         and isinstance(server, str)
         and bool(server)
         and isinstance(tool, str)
         and bool(tool)
-        and (persist == "session" or isinstance(persist, list) and "session" in persist)
         and not meta.get("codex_strict_auto_review")
         and not meta.get("codex_sensitive_action")
         and not meta.get("codex_requires_user_input")
         and isinstance(hints, dict)
         and not hints.get("destructiveHint")
+    )
+    session = eligible and (
+        persist == "session" or isinstance(persist, list) and "session" in persist
+    )
+    access = (
+        origin_action(server, tool, meta)
+        if eligible
+        and policy.mode == "task"
+        and isinstance(server, str)
+        and isinstance(tool, str)
+        else None
     )
     read = (
         policy.mode == "task"
@@ -72,13 +83,26 @@ def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | Non
         "detail": summary(
             arguments if arguments is not None else meta.get("tool_params_display", {})
         ),
-        "options": _choices(session and not read),
+        "options": _choices(session and not read and not access),
     }
     if isinstance(origin, str) and origin:
         request["action"] = origin + "\n" + request["action"]
     if session:
         request["scope_note"] = SESSION_NOTE
-    choice = policy.choose(ask, request, read_once="allow" if read else None)
+    choice = policy.choose(
+        ask,
+        request,
+        read_once="allow" if read else None,
+        action=access,
+        once="allow",
+        context=(
+            "codex-mcp",
+            summary(params.get("threadId")),
+            summary(params.get("turnId")),
+            summary(params.get("environmentId")),
+            summary(meta.get("connector_id")),
+        ),
+    )
     if choice == "session":
         return {"action": "accept", "_meta": {"persist": "session"}}
     return {
@@ -178,15 +202,42 @@ def action_approval(
         or detail.get("reason")
         or ""
     )
+    group = None
+    if (
+        method == "item/commandExecution/requestApproval"
+        and params.get("kind", "command") == "command"
+        and not params.get("additionalPermissions")
+        and not params.get("networkApprovalContext")
+        and not params.get("approvalId")
+        and not params.get("proposedNetworkPolicyAmendments")
+        and "allow" in decisions
+    ):
+        group = codex_command_action(params.get("command", ""))
+    if policy.mode == "task" and group:
+        options = [o for o in options if o["id"] != "session"]
     request = {
         "title": "申请额外权限" if extra else "修改文件" if file_change else "执行命令",
-        "action": summary(action),
+        "action": command_preview(action)
+        if isinstance(action, str) and not file_change
+        else summary(action),
         "detail": summary(detail),
         "options": options,
     }
     if "session" in decisions:
         request["scope_note"] = "本会话内，客户端可重复使用所示权限。"
-    choice = policy.choose(ask, request)
+    choice = policy.choose(
+        ask,
+        request,
+        action=group,
+        once="allow",
+        context=(
+            "codex-exec",
+            *(
+                summary(params.get(k))
+                for k in ("threadId", "turnId", "environmentId", "cwd")
+            ),
+        ),
+    )
     if extra:
         return {
             "permissions": params.get("permissions", {})

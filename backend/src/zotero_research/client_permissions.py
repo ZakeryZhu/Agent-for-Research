@@ -5,6 +5,7 @@ import json
 from typing import Callable
 
 from .client_process import ClientError
+from .client_actions import Action
 from .tool_contracts import validate_arguments
 
 Ask = Callable[[dict], dict]
@@ -49,6 +50,7 @@ def verified_read(tool, arguments) -> bool:
 class TurnPermissions:
     mode: str = "native"
     _reads: bool = field(default=False, init=False)
+    _grants: set[tuple[str, ...]] = field(default_factory=set, init=False)
 
     def choose(
         self,
@@ -57,10 +59,33 @@ class TurnPermissions:
         *,
         read_once: str | None = None,
         native_read: bool = False,
+        action: Action | None = None,
+        once: str | None = None,
+        context: tuple[str, ...] = (),
     ) -> str:
-        """Reuse only a verified research read and only as a one-shot decision."""
+        """Return a native one-shot choice. Never send a private option to a client."""
         options = request["options"]
         ids = [o["id"] for o in options]
+        grant = None
+        if action:
+            request = {**request, "title": action.title, "action": action.target}
+            if (
+                self.mode == "task"
+                and once
+                and ids.count(once) == 1
+                and "task_similar" not in ids
+                and not read_once
+            ):
+                grant = (*context, *action.scope)
+                if grant in self._grants:
+                    return once
+                pos = ids.index(once) + 1
+                request["options"] = [
+                    *options[:pos],
+                    {"id": "task_similar", "label": "本轮允许同类操作"},
+                    *options[pos:],
+                ]
+                request["scope_note"] = action.note
         scoped = bool(read_once and ids.count(read_once) == 1)
         remember = scoped and self.mode == "task" and "task_reads" not in ids
         if (
@@ -80,6 +105,9 @@ class TurnPermissions:
                 ],
             }
         choice = ask(request)["option"]
+        if choice == "task_similar" and grant and once:
+            self._grants.add(grant)
+            return once
         if choice == "task_reads" and remember and read_once:
             self._reads = True
             return read_once

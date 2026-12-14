@@ -1,6 +1,7 @@
 """Translate official clients' approval and question protocols for Zotero."""
 
 import json
+from .client_actions import command_preview, tool_action
 from .client_process import ClientError
 from .client_permissions import (
     Ask,
@@ -173,19 +174,37 @@ def claude_request(
         else:
             tool = literature_tool(name)
             read = verified_read(tool, arguments)
+            command = arguments.get("command") if isinstance(arguments, dict) else None
+            action = tool_action(name, arguments)
+            restricted = any(
+                request.get(k)
+                for k in (
+                    "blocked_path",
+                    "is_sensitive",
+                    "requires_user_input",
+                    "agent_id",
+                    "permission_mode_override",
+                )
+            )
             allowed = (
                 policy.choose(
                     ask,
                     {
                         "title": name or "客户端请求操作确认",
-                        "action": request.get("description")
+                        "action": command_preview(command)
+                        or request.get("description")
                         or request.get("title")
                         or "",
                         "detail": summary(arguments),
                         "options": CHOICES,
                     },
-                    read_once="allow" if read else None,
+                    read_once="allow" if read and not restricted else None,
                     native_read=True,
+                    action=action,
+                    once="allow" if not restricted else None,
+                    context=("claude", name, summary(arguments.get("workdir")))
+                    if action
+                    else (),
                 )
                 == "allow"
             )
@@ -234,9 +253,9 @@ def acp_literature_call(call: dict, *, legacy_title: bool) -> bool:
 
 def acp_choice(option: dict) -> dict:
     label = option.get("name") or option["optionId"]
-    if option.get("kind") == "allow_once" and label == "Allow":
+    if option.get("kind") == "allow_once" and label in ("Allow", "Allow once"):
         label = "允许本次"
-    elif option.get("kind") == "reject_once" and label == "Deny":
+    elif option.get("kind") == "reject_once" and label in ("Deny", "Reject"):
         label = "拒绝"
     elif option.get("kind") in ("allow_always", "reject_always"):
         return {
@@ -261,36 +280,88 @@ def acp_permission(
         for o in options
         if isinstance(o.get("optionId"), str)
         and o["optionId"]
-        and o["optionId"] != "cancel"
+        and o["optionId"] not in ("cancel", "task_similar", "task_reads")
         and ids.count(o["optionId"]) == 1
         and (policy.mode == "native" or o.get("kind") in {"allow_once", "reject_once"})
     ]
     once = [o["optionId"] for o in valid if o.get("kind") == "allow_once"]
-    read = (
+    consistent = (
         len(once) == 1
-        and acp_literature_call(call, legacy_title=policy.mode == "native")
         and all(
             previous[key] == call[key]
-            for key in ("name", "args", "rawInput", "title")
+            for key in ("name", "args", "rawInput", "title", "kind")
             if key in previous
         )
+        and call.get("args", call.get("rawInput"))
+        == call.get("rawInput", call.get("args"))
+    )
+    read = consistent and acp_literature_call(
+        call, legacy_title=policy.mode == "native"
     )
     title = str(call.get("title") or "客户端请求操作确认")
     target = call.get("args", call.get("rawInput"))
+    # DSH sends title + rawInput on the preceding tool_call, then just the ID.
+    # Antigravity sends a tool name and often uses the whole command as title.
+    name = call.get("name") or (
+        title if call.get("kind") == "other" and "rawInput" in call else ""
+    )
+    eligible = (
+        consistent
+        and not read
+        and call.get("kind") in (None, "execute", "other", "search", "fetch", "read")
+        and not any(
+            call.get(k) or params.get(k)
+            for k in ("isSensitive", "requiresUserInput", "requiresHumanApproval")
+        )
+    )
+    action = (
+        tool_action(name, target) if eligible and isinstance(target, dict) else None
+    )
+    preview = ""
+    detail = dict(call)
+    if isinstance(target, dict):
+        command = target.get("CommandLine", target.get("command"))
+        if isinstance(command, str):
+            title = "执行命令"
+            preview = command_preview(command)
+            if detail.get("title") == command:
+                detail.pop("title")
+            if "args" in detail and detail.get("rawInput") == target:
+                detail.pop("rawInput")
+        elif read:
+            preview = str(target.get("ToolName") or "")
+        elif not action:
+            preview = str(target.get("toolSummary") or target.get("description") or "")[
+                :140
+            ]
     if call.get("name") == "call_mcp_tool" and isinstance(target, dict):
         server, tool = target.get("ServerName"), target.get("ToolName")
         if server and tool:
             title = f"{server} / {tool}"
     request = {
-        "title": title,
-        "action": summary(target) if target is not None else "",
-        "detail": summary(call),
+        "title": command_preview(title),
+        "action": preview,
+        "detail": summary(detail),
         "options": [acp_choice(o) for o in valid] + [{"id": "cancel", "label": "取消"}],
     }
     if any(o.get("kind") in {"allow_always", "reject_always"} for o in valid):
         request["scope_note"] = "始终允许或始终拒绝可能影响以后的任务，由客户端保存。"
     choice = policy.choose(
-        ask, request, read_once=once[0] if read else None, native_read=True
+        ask,
+        request,
+        read_once=once[0] if read else None,
+        native_read=True,
+        action=action,
+        once=once[0] if consistent else None,
+        context=(
+            "acp",
+            str(params.get("sessionId")),
+            name,
+            summary(target.get("Cwd")),
+            summary(target.get("workdir")),
+        )
+        if action and isinstance(target, dict)
+        else (),
     )
     return {
         "result": {

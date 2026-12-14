@@ -107,6 +107,21 @@ to Zotero. The plugin does not change the client's global approval policy.
   The grant expires with the task, even if the next prompt resumes the same chat.
   Browser control, shell commands, file edits and third-party tools never inherit it.
 
+In **Task permissions**, **Allow similar actions for this task** is a separate
+opt-in for a recognized operation. The card shows the scope before you agree.
+For example, a search page can accept new keywords on the same HTTPS host and
+path with the same filters. A link-header check has its own grant for a single
+host. Reading a supported article collection, visiting a browser origin and
+submitting queries to a built-in search tool each require a separate decision.
+The same rules apply to all sites and all four adapters. Availability depends on
+the structured information and one-time choices the client supplies.
+
+The adapter validates each new request and sends only its one-time response.
+It never groups commands by executable name or trusts a tool's display text.
+Arbitrary scripts, mixed destinations, file writes, unrecognized operations
+and sensitive approvals remain separate. Choosing **Allow once**, refusing
+or cancelling creates no grant. Resuming a chat starts with no task grants.
+
 Codex can offer **Allow for this session** on supported prompts. The client
 controls its lifetime and can reuse it with different arguments or sites.
 Check the displayed action and details before granting it. If a client requires
@@ -117,7 +132,11 @@ can affect later tasks and is never used as a temporary approval.
 “跟随客户端”保留现有行为，包括 Antigravity 对已识别的只读文献工具的单次放行。
 “谨慎模式”逐次确认客户端交给插件的请求。“便捷模式”可在确认时选择本轮允许
 六个只读文献工具。每次读取仍校验服务、工具、参数和已授权文献范围，任务结束即失效。
-浏览器、命令和文件操作不会继承文献权限。客户端提供“允许本会话”时，
+文献权限不会扩展到浏览器和系统命令。另选“本轮允许同类操作”时，插件会根据
+弹窗列出的范围逐次核对操作。例如，同一网站的同一检索入口可更换检索词，
+查询链接响应头则需单独授权。混合多个网站、执行任意脚本、写入文件以及无法
+确认范围的操作仍需单独确认。下次提问时本轮授权自动失效。
+客户端提供“允许本会话”时，
 请留意同一工具的后续调用可能更换参数或网站。插件不改变客户端的全局授权策略。
 
 Client questions and remaining permission requests appear inside the Zotero composer.

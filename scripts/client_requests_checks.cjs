@@ -131,6 +131,38 @@ function question(id) {
   await tick();
   assert.equal(calls[1].payload.option, 'session');
   assert.ok(calls[1].url.endsWith('/tasks/task-2/client-requests/permission'));
+  app.clientRequests.set(app.active, {
+    id: 'scope-1',
+    client: 'Antigravity',
+    title: '打开检索页',
+    action: 'https://search.example.org/find · water',
+    scope_note: 'Only this search endpoint for this task.',
+    detail: 'osascript ' + 'x'.repeat(2000),
+    options: [
+      { id: 'yes', label: '允许本次' },
+      { id: 'task_similar', label: '本轮允许同类操作' },
+      { id: 'no', label: '拒绝' },
+      { id: 'cancel', label: '取消' }
+    ]
+  });
+  app.render();
+  assert.equal(view.clientRequest.querySelector('details').open, false);
+  assert.equal(view.clientRequest.querySelectorAll('pre').length, 1);
+  assert.ok(
+    !view.clientRequest
+      .querySelector('strong')
+      .textContent.includes('osascript')
+  );
+  assert.ok(
+    view.clientRequest
+      .querySelector('.zra-client-action')
+      .textContent.includes('water')
+  );
+  assert.equal(calls.length, 2);
+  view.clientRequest.querySelector('[data-client-answer=task_similar]').click();
+  await tick();
+  assert.equal(calls[2].payload.option, 'task_similar');
+  assert.ok(calls[2].url.endsWith('/tasks/task-2/client-requests/scope-1'));
   app.active = null;
   app.render();
   assert.equal(view.clientRequest.hidden, true);

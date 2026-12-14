@@ -111,6 +111,7 @@ assert.ok(card.textContent.includes('逐次确认'));
 permission.value = 'task';
 permission.dispatchEvent(new window.Event('change'));
 assert.ok(card.textContent.includes('本轮重复读取'));
+assert.ok(card.textContent.includes('同类检索和链接查询'));
 assert.equal(calls.length, 0);
 card.querySelector('[data-field="client-executable"]').value =
   '/Applications/Codex.app/Contents/Resources/codex';

@@ -362,6 +362,7 @@ raise SystemExit(pytest.main(sys.argv[5:]))
         "tests/test_client_adapters.py",
         "tests/test_client_interaction.py",
         "tests/test_client_permissions.py",
+        "tests/test_client_actions.py",
         "tests/test_client_workspace.py",
         "tests/test_client_install.py",
     ]

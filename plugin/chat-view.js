@@ -1885,7 +1885,7 @@ var ZRAChatView = (() => {
         );
         if (request.action)
           this.clientRequest.append(
-            this.el('pre', request.action, 'zra-client-action')
+            this.el('p', request.action, 'zra-client-action')
           );
         if (request.scope_note)
           this.clientRequest.append(
@@ -1895,7 +1895,14 @@ var ZRAChatView = (() => {
           const details = this.el('details');
           details.open = !approval;
           details.append(
-            this.el('summary', zraT('查看操作内容')),
+            this.el(
+              'summary',
+              zraT(
+                String(request.action || '').endsWith('…')
+                  ? '查看完整操作内容'
+                  : '查看操作内容'
+              )
+            ),
             this.el('pre', request.detail)
           );
           this.clientRequest.append(details);
