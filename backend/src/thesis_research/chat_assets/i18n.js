@@ -814,7 +814,13 @@ var ZRAI18n = (() => {
   "正在取得在线论文的题录和摘要…": "Retrieving online bibliographic records and abstracts…",
   "在线摘要获取未完成，正在继续研究…": "Abstract retrieval incomplete; continuing research…",
   "已取得 {0} 篇在线论文摘要": "Retrieved {0} online paper abstracts",
+  "已读取 〔网{0}〕 的正文片段": "Read a passage from online source {0}",
+  "已读取 〔网{0}〕 的结论片段": "Read a conclusion excerpt from online source {0}",
+  "已读取 〔网{0}〕 的网页正文片段": "Read a passage from web page {0}",
+  "已读取 〔网{0}〕 的摘要片段": "Read an abstract excerpt from online source {0}",
   "已读取 {0} 的正文片段": "Read a text excerpt from {0}",
+  "已读取 {0} 的结论片段": "Read a conclusion excerpt from {0}",
+  "已读取 {0} 的网页正文片段": "Read a web page excerpt from {0}",
   "已读取 {0} 的摘要片段": "Read an abstract excerpt from {0}",
   "在线检索返回 {0} 条新候选": "Online search returned {0} new candidates",
   "正在检索相关文献…": "Searching for relevant literature…",
@@ -920,12 +926,12 @@ var ZRAI18n = (() => {
   "{0} / {1} 个 token 已使用": "{0} / {1} tokens used",
   "模型限流，等待重试后仍未恢复": "Model rate limit persists after retries",
   "模型账户额度不足": "Model account quota exhausted",
-  "模型服务商限制了每分钟 Token 用量": "The model provider limited tokens per minute",
-  "模型服务商限制了请求频率": "The model provider limited request frequency",
-  "模型服务商限制了并发请求": "The model provider limited concurrent requests",
-  "模型服务商返回限流或配额限制": "The model provider returned a rate or quota limit",
-  "服务商未提供更具体的原因": "The provider did not provide a more specific reason",
-  "。{0} 秒后进行第 {1}/{2} 次重试，可随时中止。": ". Retry {1}/{2} in {0} seconds. You can stop at any time.",
+  "模型服务商限制了每分钟 Token 用量": "Token limit per minute reached",
+  "模型服务商限制了请求频率": "Request rate limit reached",
+  "模型服务商限制了并发请求": "Concurrent request limit reached",
+  "模型服务商返回限流或配额限制": "Rate limit or quota reached",
+  "服务商未提供更具体的原因": "The provider gave no further details",
+  "{0} 秒后进行第 {1}/{2} 次重试，可随时中止。": "Retry {1}/{2} in {0}s. You can stop at any time.",
   "限流等待结束，正在重试模型请求（第 {0}/{1} 次）…": "Rate-limit wait finished; retrying the model request ({0}/{1})…",
   "请检查服务商账户余额或额度。": "Check your provider account balance or quota.",
   "已保留输出内容，没有重复生成。": "Output was preserved without regenerating it.",
@@ -1023,6 +1029,8 @@ var ZRAI18n = (() => {
   "此客户端版本不支持会话续接，请升级客户端。": "This client version does not support resuming sessions. Update the client.",
   "此客户端版本未提供模型选择接口，请留空以使用客户端默认模型。": "This client version does not expose model selection. Leave the model blank to use its default.",
   "客户端正在调用工具…": "The client is using tools…",
+  "客户端正在检索和读取文献…": "The client is searching for and reading papers…",
+  "正在连接客户端…": "Connecting to the client…",
   "未能确认桌面控制已结束。请检查系统的屏幕共享指示器，若仍在采集，请从系统菜单停止共享。": "Could not confirm that desktop control ended. Check the screen sharing indicator and stop sharing from the system menu if capture is still active.",
   "客户端本轮未完成，请检查用量和连接状态。": "The client did not finish this turn. Check usage limits and connection.",
   "无法读取 Claude Code 登录状态，请升级客户端后重试。": "Cannot read Claude Code sign-in status. Update the client and try again.",
@@ -1037,6 +1045,7 @@ var ZRAI18n = (() => {
   "客户端输出过长，已保留收到的内容并结束本轮。": "The client output exceeded the limit. Received content was preserved and the turn ended.",
   "客户端没有返回回答，请检查客户端状态后重试。": "The client returned no answer. Check its status and try again.",
   "客户端任务未完成，请检查客户端连接和登录状态。": "The client task did not finish. Check connection and sign-in status.",
+  "客户端任务未完成，请检查连接": "The client task did not finish. Check the connection.",
   "正在连接 {0}，继续当前会话…": "Connecting to {0} and resuming the current session…",
   "正在连接 {0}，创建客户端会话…": "Connecting to {0} and creating a client session…",
   "客户端": "Client",
@@ -1237,12 +1246,36 @@ var ZRAI18n = (() => {
     locale = resolve(preference, hostLocale);
     return locale;
   }
+  // The server joins a known label and action around a provider diagnostic.
+  // Only translate the app's own text, even if the diagnostic looks like a key.
+  function rateLimitProgress(text) {
+    const parts =
+      /^(模型[^（]+)（HTTP 429）(?:；(服务商未提供更具体的原因)|：(.+?))(?:。([^。]+。))?$/.exec(
+        text
+      );
+    if (!parts || !Object.hasOwn(strings, parts[1])) return text;
+    const [, label, fallback, detail, step] = parts;
+    const reason = detail || t(fallback);
+    const status = `${t(label)} (HTTP 429). ${reason}`;
+    // Completed tasks have a diagnostic but no retry or stop action.
+    if (!step) return status;
+    const action = t(step);
+    if (action === step) return `${status}。${step}`;
+    const end = /[.!?。！？]$/.test(reason) ? '' : '.';
+    return `${status}${end} ${action}`;
+  }
   function t(key, ...values) {
     if (typeof key !== 'string') return key;
     if (locale === 'zh-CN') return format(key, values);
     values = values.map((v, n) => (messageSlots[key]?.includes(n) ? t(v) : v));
     if (Object.prototype.hasOwnProperty.call(strings, key))
       return format(strings[key], values);
+    if (
+      !values.length &&
+      key.startsWith('模型') &&
+      key.includes('（HTTP 429）')
+    )
+      return rateLimitProgress(key);
     // Legacy status/progress responses contain rendered sentences, not keys.
     // Match the entire known sentence; never replace words inside arbitrary text.
     if (!values.length)

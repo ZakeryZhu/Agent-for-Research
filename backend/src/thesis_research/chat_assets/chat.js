@@ -373,13 +373,14 @@ export function mount(element) {
       if (data.type === 'progress') {
         if (data.sequence <= view.progressSequence) return;
         view.progressSequence = data.sequence;
-        view.progress.textContent = data.text;
+        const notice = zraT(data.text);
+        view.progress.textContent = notice;
         view.timeline.push(data);
         view.timelineNode.append(
           node(
             'div',
             '',
-            `${data.at ? timeFormat.format(new Date(data.at)) + ' · ' : ''}${zraT(data.text)}`
+            `${data.at ? timeFormat.format(new Date(data.at)) + ' · ' : ''}${notice}`
           )
         );
         root.dispatchEvent(
@@ -406,7 +407,7 @@ export function mount(element) {
       view.pending = data.message;
       view.progress.textContent = zraT(
         '{0} · 查看过程',
-        data.message.state_text
+        zraT(data.message.state_text)
       );
       view.detail = null;
       notice('');

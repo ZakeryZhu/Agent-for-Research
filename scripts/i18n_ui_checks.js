@@ -139,28 +139,47 @@ async function runChecks() {
       !v.send.disabled &&
         v.send.getAttribute('aria-label') === (en ? 'Stop task' : '停止任务')
     );
-    const networkNotices = [
+    const clientNotices = [
+      '客户端正在调用工具…',
+      '客户端正在检索和读取文献…',
+      '客户端正在执行命令…',
+      '客户端正在联网检索…'
+    ];
+    for (const text of clientNotices) a.addProgress(a.active, text);
+    v.progressToggle.click();
+    await wait(() => !v.progressList.hidden, 'open research progress');
+    check(
+      'Expanding research progress shows each client action in the chosen language',
+      v.progressList.childElementCount === clientNotices.length &&
+        (en
+          ? !/[\u3400-\u9fff]/.test(v.progress.textContent)
+          : v.progressList.textContent === clientNotices.join(''))
+    );
+    await shot(win, v.progress, 'progress-localized.png');
+    const progressNotices = [
+      '已读取 〔网12〕 的结论片段',
+      '已读取 〔网13〕 的网页正文片段',
+      '模型服务商限制了请求频率（HTTP 429）；服务商未提供更具体的原因。5 秒后进行第 1/5 次重试，可随时中止。',
       'TinyFish 检索网络连接或响应超时（已自动尝试 3 次）',
       '公网检索暂不可用，正在通过已连接的浏览器继续检索…',
       '原文读取服务暂不可用，正在通过已连接的浏览器打开来源…',
       '浏览器连接已断开，请重新连接原浏览器',
       '请在原浏览器完成网页验证，完成后会继续。'
     ];
-    a.timelines.set(a.active, networkNotices);
-    for (const notice of networkNotices) {
-      a.progressNotice = notice;
-      a.render();
-      v.fillProgress();
+    for (const notice of progressNotices) {
+      a.addProgress(a.active, notice);
       check(
-        'Live network notice localized: ' + notice,
-        en
-          ? !/[\u3400-\u9fff]/.test(
-              v.progressLine.textContent + v.progressList.textContent
-            )
-          : v.progressLine.textContent === notice
+        'Progress line and history localized: ' + notice,
+        v.progressLine.textContent ===
+          v.progressList.lastElementChild.textContent &&
+          (en
+            ? !/[\u3400-\u9fff]/.test(v.progressList.textContent)
+            : v.progressLine.textContent === notice)
       );
     }
-    a.progressNotice = networkNotices[0];
+    v.progressToggle.click();
+    await wait(() => v.progressList.hidden, 'close research progress');
+    a.progressNotice = progressNotices[0];
     a.render();
     v.fillProgress();
     a.resizePanel(win, 600, true);
