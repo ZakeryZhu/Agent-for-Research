@@ -134,6 +134,11 @@ var ZRAI18n = (() => {
   }
   return {
     t,
+    conversationTitle(title) {
+      // The store uses this exact value until the first question names the chat.
+      // Never pass custom titles or text taken from questions through t().
+      return !title || title === '新聊天' ? t('新聊天') : title;
+    },
     isLabel(key, value) {
       return (
         key === value || (Object.hasOwn(strings, key) && strings[key] === value)

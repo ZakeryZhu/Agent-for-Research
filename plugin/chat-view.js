@@ -424,25 +424,23 @@ var ZRAChatView = (() => {
       for (const c of this.app.conversations) {
         const item = this.el('div', undefined, 'zra-history-row');
         item.dataset.conversationId = c.id;
+        const title = ZRAI18n.conversationTitle(c.title);
         const row = this.button(
-          c.title || zraT('新聊天'),
+          title,
           async () => {
             this.closeHistory();
             await this.app.load(c.id);
           },
           'zra-history-entry'
         );
-        row.replaceChildren(
-          this.el('span', c.title || zraT('新聊天'), 'zra-history-title')
-        );
-        row.title = c.title;
+        row.replaceChildren(this.el('span', title, 'zra-history-title'));
         row.setAttribute(
           'aria-current',
           String(c.id === this.app.conversation)
         );
         if (c.id === this.app.conversation) row.append(icon(this.doc, 'check'));
         const more = this.button(
-          zraT('会话选项 · ') + (c.title || zraT('新聊天')),
+          zraT('会话选项 · ') + title,
           () => this.openHistoryActions(c, more),
           'zra-history-more'
         );
@@ -524,7 +522,8 @@ var ZRAChatView = (() => {
       const cid = conversation.id;
       const form = this.el('form', undefined, 'zra-rename'),
         input = this.el('input');
-      input.value = conversation.title || zraT('新聊天');
+      const initial = ZRAI18n.conversationTitle(conversation.title);
+      input.value = initial;
       input.maxLength = 150;
       input.setAttribute('aria-label', zraT('会话新标题'));
       const save = this.el('button', zraT('保存'));
@@ -540,7 +539,7 @@ var ZRAChatView = (() => {
         if (!value) return;
         save.disabled = true;
         try {
-          await this.app.renameConversation(cid, value);
+          if (value !== initial) await this.app.renameConversation(cid, value);
           this.closeHistory();
           this.titleButton.focus();
         } catch (err) {
@@ -556,7 +555,7 @@ var ZRAChatView = (() => {
       const form = this.el('div', undefined, 'zra-delete-confirm'),
         question = this.el(
           'p',
-          zraT('删除“') + (conversation.title || zraT('新聊天')) + '”？'
+          zraT('删除“{0}”？', ZRAI18n.conversationTitle(conversation.title))
         );
       const issue = this.el('p', '', 'zra-menu-error');
       issue.setAttribute('role', 'alert');
@@ -2900,9 +2899,9 @@ var ZRAChatView = (() => {
         this.activeNav = null;
         this.hideMessagePreview();
       }
-      const title =
-        this.app.conversations.find((c) => c.id === this.cid)?.title ||
-        zraT('新聊天');
+      const title = ZRAI18n.conversationTitle(
+        this.app.conversations.find((c) => c.id === this.cid)?.title
+      );
       this.titleText.textContent = title;
       this.titleButton.title = title;
       this.titleButton.setAttribute(

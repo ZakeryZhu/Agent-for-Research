@@ -552,7 +552,7 @@ var ZRAI18n = (() => {
   "删除对话": "Delete chat",
   "会话新标题": "New chat title",
   "保存": "Save",
-  "删除“": "Delete “",
+  "删除“{0}”？": "Delete “{0}”?",
   "对话消息": "Chat messages",
   "问题与回答定位": "Question and answer navigation",
   "回到最新": "Jump to latest",
@@ -1328,6 +1328,11 @@ var ZRAI18n = (() => {
   }
   return {
     t,
+    conversationTitle(title) {
+      // The store uses this exact value until the first question names the chat.
+      // Never pass custom titles or text taken from questions through t().
+      return !title || title === '新聊天' ? t('新聊天') : title;
+    },
     isLabel(key, value) {
       return (
         key === value || (Object.hasOwn(strings, key) && strings[key] === value)

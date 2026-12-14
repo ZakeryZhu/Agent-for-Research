@@ -82,6 +82,63 @@ async function runChecks() {
       'Composer placeholder translated',
       v.input.placeholder === (en ? 'Ask a question…' : '输入问题…')
     );
+    const defaultTitle = en ? 'New chat' : '新聊天';
+    await a.newConversation();
+    const fresh = a.conversation;
+    await a.load('history-1');
+    await a.load(fresh);
+    a.resizePanel(win, 600, true);
+    v.titleButton.click();
+    await sleep(100);
+    await shot(win, v.box, 'new-chat-localized.png');
+    const current = v.history.querySelector(
+      '.zra-history-entry[aria-current=true]'
+    );
+    check(
+      'Reloaded default chat uses the interface language in the header and tooltip',
+      v.titleText.textContent === defaultTitle &&
+        v.titleButton.title === defaultTitle &&
+        v.titleButton.getAttribute('aria-label') ===
+          (en ? 'Switch chat · New chat' : '切换历史会话 · 新聊天')
+    );
+    check(
+      'History row, tooltip and accessible actions use the same localized title',
+      current.textContent === defaultTitle &&
+        current.title === defaultTitle &&
+        current.getAttribute('aria-label') === defaultTitle &&
+        current.nextElementSibling.getAttribute('aria-label') ===
+          (en ? 'Chat options · New chat' : '会话选项 · 新聊天')
+    );
+    const record = a.conversations.find((c) => c.id === fresh);
+    v.confirmDelete(record);
+    check(
+      'Delete prompt uses localized title and punctuation',
+      v.history.querySelector('.zra-delete-confirm p').textContent ===
+        (en ? 'Delete “New chat”?' : '删除“新聊天”？')
+    );
+    v.openHistory();
+    v.rename(record);
+    check(
+      'Rename field shows localized default',
+      v.history.querySelector('input').value === defaultTitle
+    );
+    v.history.querySelector('form').requestSubmit();
+    await wait(() => v.history.hidden, 'close unchanged title');
+    await a.load(fresh);
+    check(
+      'Saving without editing leaves the stored default available for automatic naming',
+      a.conversations.find((c) => c.id === fresh).title === '新聊天'
+    );
+    await a.renameConversation(fresh, '界面语言');
+    v.openHistory();
+    check(
+      'User titles matching translation keys stay verbatim in both places',
+      v.titleText.textContent === '界面语言' &&
+        v.history.querySelector('.zra-history-entry[aria-current=true]')
+          .textContent === '界面语言'
+    );
+    v.closeHistory();
+    await a.load('history-1');
     await a.refreshBrowsers();
     const globe = v.onlineSearch;
     check(
