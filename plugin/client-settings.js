@@ -223,10 +223,6 @@ var ZRAClientSettings = {
       heading.append(icon, title);
       const body = el('div', undefined, 'zra-card-body');
       card.append(heading, body);
-      const paint = (saved) => {
-        badge.hidden = !saved.enabled;
-      };
-      paint(cfg);
       const enabled = el('input');
       enabled.type = 'checkbox';
       enabled.checked = cfg.enabled;
@@ -236,7 +232,6 @@ var ZRAClientSettings = {
         executable = el('input');
       executable.type = 'text';
       executable.value = cfg.executable;
-      executable.placeholder = cfg.detected || t('客户端可执行文件的完整路径');
       executable.dataset.field = 'client-executable';
       pathLabel.append(executable);
       const advanced = el('details');
@@ -256,7 +251,6 @@ var ZRAClientSettings = {
       const manual = el('label', t('模型（留空使用客户端默认）'));
       manual.append(model);
       advanced.append(manual);
-      fields.set(kind, { enabled, executable, model, effort, paint });
       const updateOptions = (catalog, level) => {
         const value = model.value.trim();
         this.fill(modelList, this.options(catalog, value), value);
@@ -306,12 +300,37 @@ var ZRAClientSettings = {
         return status;
       };
       const loginLabel = t('登录') + ' ' + cfg.name;
+      const installLabel = t('一键安装 CLI');
       let pending = '';
-      const run = async (signIn) => {
-        check.disabled = login.disabled = executable.disabled = true;
+      const setBusy = (busy) => {
+        for (const control of [check, login, install, executable])
+          control.disabled = busy;
+      };
+      const run = async (action) => {
+        if (check.disabled || (action === 'install' && install.hidden)) return;
+        setBusy(true);
         delete notice.dataset.ready;
         try {
-          if (!signIn) await save();
+          if (action === 'install') {
+            const namespace = app.namespace;
+            if (executable.value.trim()) return;
+            install.textContent = t('正在安装…');
+            notice.textContent = t(
+              '正在下载并校验官方 CLI，完成后会自动检查连接。'
+            );
+            const saved = await app.api(base + '/install', 'POST');
+            const clients = app.settings?.external_clients?.clients;
+            if (
+              app.namespace !== namespace ||
+              !clients?.[kind] ||
+              clients[kind].executable
+            )
+              return;
+            clients[kind] = saved;
+            delete app.clientCatalogs?.[kind];
+            if (!card.isConnected) return;
+            paint(saved);
+          } else if (action === 'check') await save();
           else if (
             executable.value.trim() !==
             app.settings.external_clients.clients[kind].executable
@@ -320,7 +339,14 @@ var ZRAClientSettings = {
             return;
           }
           const status = await probe();
-          if (!signIn || status.ready || !status.installed || !card.isConnected)
+          if (action === 'install' && status.installed)
+            notice.textContent = t('CLI 已安装。') + ' ' + t(status.message);
+          if (
+            action !== 'login' ||
+            status.ready ||
+            !status.installed ||
+            !card.isConnected
+          )
             return;
           let job = await app.api(base + '/login', 'POST');
           if (job.state === 'opened') {
@@ -353,11 +379,12 @@ var ZRAClientSettings = {
         } finally {
           pending = '';
           login.textContent = loginLabel;
-          check.disabled = login.disabled = executable.disabled = false;
+          install.textContent = installLabel;
+          setBusy(false);
         }
       };
       const login = app.button(doc, loginLabel, async () => {
-        if (!pending) return run(true);
+        if (!pending) return run('login');
         login.disabled = true;
         try {
           await app.api(pending, 'DELETE');
@@ -367,19 +394,50 @@ var ZRAClientSettings = {
         }
       });
       login.dataset.action = 'login-client';
-      const check = app.button(doc, t('保存并连接'), () => run(false));
+      const check = app.button(doc, t('保存并连接'), () => run('check'));
       check.dataset.action = 'check-client';
-      check.classList.add('zra-primary');
+      const install = app.button(doc, installLabel, () => run('install'));
+      install.dataset.action = 'install-client';
+      install.classList.add('zra-primary');
+      const info = el('p', undefined, 'zra-note');
+      const paint = (saved) => {
+        badge.hidden = !saved.enabled;
+        executable.placeholder =
+          saved.detected || t('客户端可执行文件的完整路径');
+        const pkg = saved.install;
+        const offer =
+          pkg &&
+          !saved.installed &&
+          !saved.executable &&
+          !executable.value.trim();
+        install.hidden = info.hidden = !offer;
+        login.hidden = Boolean(offer) || !saved.login_supported;
+        check.classList.toggle('zra-primary', !offer);
+        if (offer) {
+          info.textContent = [
+            cfg.name + ' ' + pkg.version,
+            Math.ceil(pkg.size / 1000000) + ' MB',
+            t('从官方源下载到插件专用目录，安装后自动检查连接。'),
+            ...(kind === 'deepseek'
+              ? [t('此 CLI 为预发布版。使用账号登录请安装官方桌面版。')]
+              : [])
+          ].join(' · ');
+        }
+      };
+      fields.set(kind, { enabled, executable, model, effort, paint });
+      executable.addEventListener('input', () =>
+        paint(app.settings.external_clients.clients[kind])
+      );
+      paint(cfg);
       const help = app.button(doc, t('安装与登录说明'), () =>
         Zotero.launchURL(links[kind])
       );
       const actions = el('div', undefined, 'zra-client-actions');
-      if (cfg.login_supported) actions.append(login);
-      actions.append(check, help);
+      actions.append(install, login, check, help);
       const selectors = el('div', undefined, 'zra-client-selectors');
       selectors.append(modelLabel);
       if (cfg.model_options_supported) selectors.append(effortLabel);
-      body.append(enabledLabel, selectors, advanced, actions, notice);
+      body.append(enabledLabel, selectors, advanced, info, actions, notice);
       cards.append(card);
       if (cfg.model_options_supported && cfg.installed && cfg.enabled) {
         const load = () => {

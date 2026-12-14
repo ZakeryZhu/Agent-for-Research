@@ -260,8 +260,85 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   );
   assert.equal(app.settings.external_clients.clients.codex.enabled, false);
   assert.equal(app.settings.external_clients.default, 'api');
+  // Installation is opt-in and separate from the settings save and sign-in flows.
+  const agy = app.settings.external_clients.clients.antigravity;
+  agy.install = { version: '1.2.3', size: 98000000 };
+  agy.login_supported = true;
+  agy.installed = false;
+  agy.missing_hint = 'Install agy';
+  const installs = [];
+  let finishInstall;
+  app.api = async (url, method, body) => {
+    installs.push([url.split('/clients/')[1], method, body]);
+    if (url.endsWith('/check'))
+      return { installed: true, ready: false, message: 'Please sign in' };
+    if (installs.length === 1) throw new Error('Retry download');
+    return new Promise((resolve) => {
+      finishInstall = resolve;
+    });
+  };
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  const agyCard = root.querySelector('[data-client="antigravity"]');
+  const install = agyCard.querySelector('[data-action="install-client"]');
+  const pathField = agyCard.querySelector('[data-field="client-executable"]');
+  const status = agyCard.querySelector('[data-status]');
+  const modelField = agyCard.querySelector('[data-field="client-model"]');
+  modelField.value = 'unsaved-model';
+  assert.equal(install.hidden, false);
+  assert.ok(agyCard.textContent.includes('1.2.3 · 98 MB'));
+  assert.equal(
+    agyCard.querySelector('[data-action="login-client"]').hidden,
+    true
+  );
+  assert.equal(
+    root.querySelector('[data-client="codex"] [data-action="install-client"]')
+      .hidden,
+    true
+  );
+  pathField.value = '/custom/path';
+  pathField.dispatchEvent(new window.Event('input'));
+  assert.ok(install.hidden);
+  install.click();
+  await tick();
+  assert.deepEqual(installs, []);
+  pathField.value = '';
+  pathField.dispatchEvent(new window.Event('input'));
+  install.click();
+  await tick();
+  assert.equal(status.textContent, 'Retry download');
+  assert.equal(install.disabled, false);
+  install.click();
+  install.click();
+  await tick();
+  assert.ok(install.disabled && pathField.disabled);
+  assert.equal(installs.length, 2);
+  finishInstall({
+    ...agy,
+    install: undefined,
+    detected: '/managed/agy',
+    installed: true
+  });
+  await tick();
+  assert.deepEqual(installs, [
+    ['antigravity/install', 'POST', undefined],
+    ['antigravity/install', 'POST', undefined],
+    ['antigravity/check', 'POST', undefined]
+  ]);
+  assert.equal(status.textContent, 'CLI 已安装。 Please sign in');
+  assert.equal(status.dataset.ready, 'false');
+  assert.ok(install.hidden);
+  assert.equal(
+    agyCard.querySelector('[data-action="login-client"]').hidden,
+    false
+  );
+  assert.equal(pathField.placeholder, '/managed/agy');
+  assert.equal(pathField.value, '');
+  assert.equal(modelField.value, 'unsaved-model');
+  assert.equal(app.settings.external_clients.default, 'api');
+  assert.ok(app.settings.external_clients.clients.antigravity.installed);
   console.log(
-    'PASS: client settings save/probe, native paths, model choices and default selection'
+    'PASS: client settings, native paths, model choices, install/retry/check and sign-in'
   );
 })().catch((error) => {
   console.error(error);

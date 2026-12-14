@@ -9,7 +9,8 @@ import re
 import shutil
 import sys
 
-from .paths import atomic_json
+from .paths import atomic_json, home_path
+from .client_packages import package_for
 from .client_process import ClientError
 
 CLIENTS = {
@@ -71,6 +72,21 @@ def missing_hint(kind: str, override: str) -> str | None:
             if (root / "Antigravity.app/Contents/MacOS/Antigravity").is_file():
                 return "已找到 Antigravity 桌面版，但未找到 agy。请安装 Antigravity CLI 或在高级设置中指定 agy 的完整路径。"
     return None
+
+
+def managed_directory(kind: str) -> Path:
+    return home_path().resolve() / "client-tools" / kind
+
+
+def _managed_candidates(kind: str) -> Iterator[Path]:
+    if package := package_for(kind):
+        try:
+            directory = managed_directory(kind)
+            path = directory / package.files[0]
+            if path.is_file() and path.resolve() == path:
+                yield path
+        except OSError:
+            return
 
 
 def executable(kind: str, override: str = "") -> str | None:
@@ -135,7 +151,8 @@ def executable(kind: str, override: str = "") -> str | None:
                     ]
                 )
     extra = _mac_fallbacks(kind) if sys.platform == "darwin" and not override else ()
-    for path in chain(candidates, extra):
+    managed = _managed_candidates(kind) if not override else ()
+    for path in chain(candidates, extra, managed):
         if path.is_file() and (
             (kind == "deepseek" and path.suffix == ".js" and shutil.which("node"))
             or (
@@ -172,14 +189,22 @@ def public(directory: Path) -> dict:
         found = executable(kind, cfg["executable"])
         if not found and (hint := missing_hint(kind, cfg["executable"])):
             cfg["missing_hint"] = hint
+        if not found and not cfg["executable"] and (package := package_for(kind)):
+            cfg["install"] = {"version": package.version, "size": package.size}
         cfg.update(
             name=CLIENTS[kind],
             detected=found,
             installed=bool(found),
-            login_supported=True,
+            login_supported=not is_harness_runtime(kind, found),
             model_options_supported=True,
         )
     return data
+
+
+def is_harness_runtime(kind: str, command: str | None) -> bool:
+    return kind == "deepseek" and Path(command or "").stem.startswith(
+        "deepseek-harness-sdk-runtime-"
+    )
 
 
 def save(directory: Path, payload: dict) -> dict:

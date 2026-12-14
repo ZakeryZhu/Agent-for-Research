@@ -14,13 +14,19 @@ Both directions are available:
 
 ## Ask a client from Zotero
 
-1. Install the official [Codex CLI](https://developers.openai.com/codex/cli/),
-   [Claude Code](https://code.claude.com/docs/en/setup), or
-   [Antigravity CLI](https://antigravity.google/docs/cli/). The CLI must be available
-   on the same computer as the Zotero backend. A desktop app without its callable
-   CLI is insufficient.
-2. Open plugin **Settings → Model services → Direct client connection** and click **Sign in** on the
-   client card. An existing CLI session is checked first. If needed, finish
+1. Open **Settings → Model services → Direct client connection** and expand a client.
+   If the plugin cannot find the CLI on Apple Silicon macOS or x64 Windows, click
+   **Install CLI**. Check the version and download size on the card first.
+   The plugin downloads only the selected package, verifies its pinned digest,
+   installs it under `client-tools/<client>` in the runtime data directory and
+   checks the connection. The installation is shared by local profiles. It leaves
+   PATH, existing installations, model choices and login settings unchanged.
+   You can also install [Codex CLI](https://developers.openai.com/codex/cli/),
+   [Claude Code](https://code.claude.com/docs/en/setup),
+   [Antigravity CLI](https://antigravity.google/docs/cli/) or
+   [DeepSeek Harness](https://www.deepseek.com/en/download/) yourself.
+2. Click **Sign in** on the client card if needed. An existing CLI session is
+   checked first. If needed, finish
    authorization in your browser. The plugin rechecks the connection automatically.
    You can cancel a pending sign-in. It expires after five minutes.
 3. If detection fails, open **Advanced settings**, enter the absolute path and
@@ -53,6 +59,15 @@ detected on Windows and macOS. Its login button opens the desktop app, where you
 sign in using the client's own account flow, then return to **Save and connect**.
 Its model menu can include both account and API routes. Billing follows the
 selected Harness provider. The integration does not copy credentials between apps.
+The optional [standalone DeepSeek CLI](https://pypi.org/project/deepseek-harness-runtime-bin/)
+is a prerelease that works without a system Node.js installation. It can report
+models before you configure a provider. Use the desktop app for account sign-in.
+An ACP connection alone does not confirm model access or billing eligibility.
+
+Managed CLIs have the lowest discovery priority. To remove one, quit Zotero and
+delete just its subdirectory under `client-tools`. If a download fails, retry
+or use **Installation and sign-in instructions** on the same card.
+
 The API platform and key editor, model discovery, and selected-model cards share
 the **Model services → API connection** section.
 

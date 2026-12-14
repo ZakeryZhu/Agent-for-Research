@@ -13,7 +13,14 @@ from thesis_research.workspace import ChatTurn
 
 from .client_adapters import ClientTurn, RUNNERS, probe
 from .client_process import ClientCancelled, ClientError
-from .client_settings import CLIENTS, executable, missing_hint, read, validate_selection
+from .client_settings import (
+    CLIENTS,
+    executable,
+    is_harness_runtime,
+    missing_hint,
+    read,
+    validate_selection,
+)
 from .client_history import bind
 from .scopes import ScopedRAG
 
@@ -36,7 +43,11 @@ def check_client(directory: Path, kind: str) -> dict:
         return {
             "installed": True,
             "executable": command,
-            "message": "客户端已连接。",
+            "message": (
+                "DeepSeek CLI 已连接。请在 Harness 中配置账号或 API，实际费用取决于所选渠道。"
+                if is_harness_runtime(kind, command)
+                else "客户端已连接。"
+            ),
             **probe(kind, command, cwd),
         }
     except ClientError as exc:

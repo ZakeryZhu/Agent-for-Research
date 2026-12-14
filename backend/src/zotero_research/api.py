@@ -174,6 +174,12 @@ def create_app(token, runtime_factory=None, shutdown=None):
         with rt.settings.lock:
             return save(rt.directory, payload)
 
+    @app.post("/v1/{ns}/clients/{kind}/install")
+    def client_install(ns: str, kind: str):
+        from .client_install import install
+
+        return install(runtime(ns).directory, kind)
+
     @app.post("/v1/{ns}/clients/{kind}/check")
     def client_check(ns: str, kind: str):
         from .client_workspace import check_client

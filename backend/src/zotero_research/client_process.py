@@ -146,6 +146,14 @@ class JsonProcess:
         result = self.pending.pop(request_id)
         if "error" in result:
             # Upstream errors can contain tokens, private paths, or server bodies.
+            error = result["error"]
+            if (
+                method in {"session/new", "session/load"}
+                and isinstance(error, dict)
+                and error.get("code") == -32000
+                and error.get("message") == "Authentication required"
+            ):
+                raise ClientError("客户端需要授权，请先登录后再检查连接。")
             raise ClientError(
                 "客户端拒绝了请求，请检查登录、用量、模型及会话是否仍然可用。"
             )
