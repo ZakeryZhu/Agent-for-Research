@@ -28,6 +28,12 @@ Both directions are available:
    native `.exe`, without command-line arguments. On macOS GUI apps may not inherit
    your shell PATH; common user/Homebrew locations are also checked.
    Checking the connection does not send a model prompt.
+   On macOS, after the existing locations, the plugin checks the Codex CLI
+   bundled with ChatGPT or Codex, Claude Code in common npm and nvm locations,
+   `~/bin/agy` and bundled `agy` or `dsh` launchers. An Antigravity desktop
+   installation by itself may lack the `agy` command required for ACP.
+   A manually specified path always takes precedence. Clear it to resume
+   automatic detection.
 4. Under **Model services → Direct client connection**, choose **Client default**
    or pick a model and reasoning effort in settings.
    Save the settings to change your defaults. In the chat model menu you can

@@ -1,8 +1,11 @@
 """Client discovery and per-profile preferences; never reads login secrets."""
 
+from collections.abc import Iterator
+from itertools import chain
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import sys
 
@@ -21,6 +24,53 @@ COMMANDS = {
     "antigravity": "agy",
     "deepseek": "dsh",
 }
+
+
+def _mac_fallbacks(kind: str) -> Iterator[Path]:
+    """Only consulted after the original search, without running a login shell."""
+    home = Path.home()
+    apps = (Path("/Applications"), home / "Applications")
+    if kind == "codex":
+        for root in apps:
+            for name in ("ChatGPT.app", "Codex.app"):
+                resources = root / name / "Contents/Resources"
+                if root == home / "Applications":
+                    yield resources / "codex"
+                yield resources / "codex-cli/bin/codex"
+                yield resources / "codex-cli/CodexCLI.app/Contents/MacOS/codex"
+    elif kind == "claude":
+        yield home / ".claude/local/claude"
+        yield home / ".npm-global/bin/claude"
+        # Newer Node versions may lack the package. Try each installed version.
+        versions = home / ".nvm/versions/node"
+        try:
+            releases = [
+                p
+                for p in versions.iterdir()
+                if re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", p.name)
+            ]
+        except OSError:
+            return
+        for release in sorted(
+            releases, key=lambda p: tuple(map(int, p.name[1:].split("."))), reverse=True
+        ):
+            yield release / "bin/claude"
+    elif kind == "antigravity":
+        yield home / "bin/agy"
+        for root in apps:
+            yield root / "Antigravity.app/Contents/Resources/bin/agy"
+    elif kind == "deepseek":
+        for root in apps:
+            yield root / "DeepSeek Harness.app/Contents/Resources/runtime/cli/bin/dsh"
+
+
+def missing_hint(kind: str, override: str) -> str | None:
+    if sys.platform == "darwin" and kind == "antigravity" and not override:
+        # The desktop application and its helpers cannot serve `agy acp`.
+        for root in (Path("/Applications"), Path.home() / "Applications"):
+            if (root / "Antigravity.app/Contents/MacOS/Antigravity").is_file():
+                return "已找到 Antigravity 桌面版，但未找到 agy。请安装 Antigravity CLI 或在高级设置中指定 agy 的完整路径。"
+    return None
 
 
 def executable(kind: str, override: str = "") -> str | None:
@@ -84,7 +134,8 @@ def executable(kind: str, override: str = "") -> str | None:
                         Path("/Applications/ChatGPT.app/Contents/Resources/codex"),
                     ]
                 )
-    for path in candidates:
+    extra = _mac_fallbacks(kind) if sys.platform == "darwin" and not override else ()
+    for path in chain(candidates, extra):
         if path.is_file() and (
             (kind == "deepseek" and path.suffix == ".js" and shutil.which("node"))
             or (
@@ -119,6 +170,8 @@ def public(directory: Path) -> dict:
     data = read(directory)
     for kind, cfg in data["clients"].items():
         found = executable(kind, cfg["executable"])
+        if not found and (hint := missing_hint(kind, cfg["executable"])):
+            cfg["missing_hint"] = hint
         cfg.update(
             name=CLIENTS[kind],
             detected=found,

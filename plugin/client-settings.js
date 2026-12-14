@@ -290,7 +290,7 @@ var ZRAClientSettings = {
             ? cfg.login_supported
               ? '点击登录会先检查连接，需要授权时将打开浏览器。'
               : '已找到程序，请检查连接。'
-            : '尚未找到客户端，请先安装。'
+            : cfg.missing_hint || '尚未找到客户端，请先安装。'
         ),
         'zra-note'
       );

@@ -953,6 +953,7 @@ var ZRAI18n = (() => {
   "模型（留空使用客户端默认）": "Model (leave blank for the client default)",
   "已找到程序，请检查连接。": "Executable found. Check the connection.",
   "尚未找到客户端，请先安装。": "Client not found. Install it first.",
+  "已找到 Antigravity 桌面版，但未找到 agy。请安装 Antigravity CLI 或在高级设置中指定 agy 的完整路径。": "Found the Antigravity desktop app, but could not find agy. Install Antigravity CLI or specify the full path to agy in Advanced settings.",
   "登录": "Sign in to",
   "取消登录": "Cancel sign-in",
   "点击登录会先检查连接，需要授权时将打开浏览器。": "Sign-in checks the connection first and opens your browser if authorization is needed.",

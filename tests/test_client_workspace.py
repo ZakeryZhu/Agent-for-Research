@@ -254,6 +254,8 @@ def test_discovery_works_without_gui_shell_path(
     monkeypatch.setattr(client_settings.sys, "platform", platform)
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(client_settings.shutil, "which", lambda command: None)
+    # A real desktop installation has priority over ~/.local/bin/dsh.
+    monkeypatch.setattr("zotero_research.client_harness.candidates", lambda: [])
     monkeypatch.setenv("LOCALAPPDATA", str(tmp_path / "local"))
     assert client_settings.executable(kind) == str(binary.resolve())
 

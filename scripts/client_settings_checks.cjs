@@ -74,7 +74,16 @@ app.api = async (url, method, body) => {
 };
 const root = window.document.querySelector('main');
 const saveApi = app.api;
+app.settings.external_clients.clients.antigravity.missing_hint = 'Install agy';
 context.ZRAClientSettings.render(app, window, root);
+assert.equal(
+  root.querySelector('[data-client="antigravity"] [data-status]').textContent,
+  'Install agy'
+);
+assert.equal(
+  root.querySelector('[data-client="codex"] [data-status]').textContent,
+  '尚未找到客户端，请先安装。'
+);
 assert.equal(root.querySelectorAll('[data-client]').length, 4);
 assert.equal(app.chatModelChoices().length, 4);
 assert.equal(app.chatModelChoices()[0].backend, 'codex');
@@ -103,6 +112,7 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(calls[0].method, 'PUT');
   assert.equal(calls[0].body.default, 'codex');
   assert.equal(calls[0].body.clients.codex.model, 'native-model');
+  assert.ok(!('missing_hint' in calls[0].body.clients.antigravity));
   assert.equal(calls[1].method, 'POST');
   assert.ok(calls[1].url.endsWith('/clients/codex/check'));
   assert.equal(card.querySelector('[data-status]').textContent, 'Connected');

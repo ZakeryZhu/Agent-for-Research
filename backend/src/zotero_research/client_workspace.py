@@ -13,7 +13,7 @@ from thesis_research.workspace import ChatTurn
 
 from .client_adapters import ClientTurn, RUNNERS, probe
 from .client_process import ClientCancelled, ClientError
-from .client_settings import CLIENTS, executable, read, validate_selection
+from .client_settings import CLIENTS, executable, missing_hint, read, validate_selection
 from .client_history import bind
 from .scopes import ScopedRAG
 
@@ -27,7 +27,8 @@ def check_client(directory: Path, kind: str) -> dict:
         return {
             "ready": False,
             "installed": False,
-            "message": "未找到客户端，请先安装或在高级设置中指定程序路径。",
+            "message": missing_hint(kind, cfg["executable"])
+            or "未找到客户端，请先安装或在高级设置中指定程序路径。",
         }
     cwd = directory / "client-workspaces/check"
     cwd.mkdir(parents=True, exist_ok=True)
