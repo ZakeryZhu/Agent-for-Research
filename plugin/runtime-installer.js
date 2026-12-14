@@ -9,33 +9,33 @@ var zraT =
 /* Install only the platform archives pinned in this XPI. User data lives outside
  * the versioned runtime directory and is never unpacked into or replaced. */
 var ZRARuntime = {
-  version: '0.3.67',
+  version: '0.3.68',
   packages: {
     mac: {
-      asset: 'Agent-for-Research-0.3.67-macOS-arm64.zip',
-      size: 235242670,
+      asset: 'Agent-for-Research-0.3.68-macOS-arm64.zip',
+      size: 235320230,
       sha256:
-        'd739444e5c60beea2d6166169826dfed979c94aa224ac37a7182f5f3fc48b445',
+        '5841d74dffeba2294dbe36a6c528107d73b88d37abb8e85af0e0ebff0e98d569',
       payload: 'Agent for Research.app',
       launcher: ['Contents', 'MacOS', 'zra-launcher'],
       launcherHash:
         '047a8b41a796b359d8d0437b3ef52cc2e6d71c8814e3702baf0215dda2c89c91',
       manifest: ['Contents', 'Resources', 'runtime-manifest.json'],
       manifestHash:
-        '9d5b081cc95657c092d19233f032df484b78471a49221ed182dd011d1376e88c'
+        'd52bddaeff49ede0cc7c8fb116b9201648ba29f5ceb00a3ebd783788c11d4b92'
     },
     win: {
-      asset: 'Agent-for-Research-0.3.67-Windows-x64.zip',
-      size: 222834832,
+      asset: 'Agent-for-Research-0.3.68-Windows-x64.zip',
+      size: 222866564,
       sha256:
-        '1fc47cd6bf12c0b435211c9b045c45afe469adf1ea3b7cf86437210e40bfd9ec',
-      payload: 'Agent-for-Research-0.3.67-Windows-x64',
+        'e5c6dd7a0520c861bbfd59e54e31685914182b945c44ae56f283aa734dd3cd99',
+      payload: 'Agent-for-Research-0.3.68-Windows-x64',
       launcher: ['启动科研助手.exe'],
       launcherHash:
         '4fe2dbcee593ab1530345fa9a7fb2a101476bb8c950736bc891a85654bdcd0f3',
       manifest: ['runtime-manifest.json'],
       manifestHash:
-        '9594e508531571026ec3f9e9952ed96397ba558dfc2fc30bf6f77d539489ebee'
+        '05d067c815c110059290646385ab2ac529c96781dbe04ca2aba127753c9c00a1'
     }
   },
 
