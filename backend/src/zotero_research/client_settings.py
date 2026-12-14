@@ -11,6 +11,7 @@ import sys
 
 from .paths import atomic_json, home_path
 from .client_packages import package_for
+from .client_permissions import MODES
 from .client_process import ClientError
 
 CLIENTS = {
@@ -176,6 +177,7 @@ def read(directory: Path) -> dict:
                 "executable": "",
                 "model": "",
                 "effort": "",
+                "permission_mode": "native",
                 **data.get("clients", {}).get(kind, {}),
             }
             for kind in CLIENTS
@@ -212,11 +214,17 @@ def save(directory: Path, payload: dict) -> dict:
     if default not in {"api", *CLIENTS} or not isinstance(payload.get("clients"), dict):
         raise ClientError("客户端设置无效。")
     result: dict = {"default": default, "clients": {}}
+    previous = read(directory)["clients"]
     for kind in CLIENTS:
         item = payload["clients"].get(kind, {})
         if not isinstance(item, dict) or type(item.get("enabled", True)) is not bool:
             raise ClientError("客户端启用选项无效。")
         cfg: dict = {"enabled": item.get("enabled", True)}
+        # An older XPI may update model settings without sending this field.
+        mode = item.get("permission_mode", previous[kind]["permission_mode"])
+        if mode not in MODES:
+            raise ClientError("客户端授权偏好无效。")
+        cfg["permission_mode"] = mode
         for field, limit in (("executable", 2048), ("model", 180), ("effort", 64)):
             value = item.get(field, "")
             if (

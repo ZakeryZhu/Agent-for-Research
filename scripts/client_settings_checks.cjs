@@ -31,6 +31,7 @@ app.settings = {
           enabled: true,
           executable: '',
           model: '',
+          permission_mode: 'native',
           detected: null,
           login_supported: true,
           model_options_supported: true,
@@ -96,6 +97,21 @@ assert.equal(root.querySelector('[data-field="default-client"]'), null);
 assert.ok(root.textContent.includes('登陆Agent客户端，保存并连接'));
 app.modelChoice = 'client:codex';
 const card = root.querySelector('[data-client="codex"]');
+const permissionSelector = '[data-field="client-permission"]';
+assert.equal(root.querySelectorAll(permissionSelector).length, 4);
+const permission = card.querySelector(permissionSelector);
+assert.equal(permission.value, 'native');
+assert.deepEqual(
+  [...permission.children].map((o) => o.value),
+  ['native', 'ask', 'task']
+);
+Object.defineProperty(permission, 'value', { value: 'ask', writable: true });
+permission.dispatchEvent(new window.Event('change'));
+assert.ok(card.textContent.includes('逐次确认'));
+permission.value = 'task';
+permission.dispatchEvent(new window.Event('change'));
+assert.ok(card.textContent.includes('本轮重复读取'));
+assert.equal(calls.length, 0);
 card.querySelector('[data-field="client-executable"]').value =
   '/Applications/Codex.app/Contents/Resources/codex';
 card.querySelector('[data-field="client-model"]').value = 'native-model';
@@ -112,6 +128,8 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(calls[0].method, 'PUT');
   assert.equal(calls[0].body.default, 'codex');
   assert.equal(calls[0].body.clients.codex.model, 'native-model');
+  assert.equal(calls[0].body.clients.codex.permission_mode, 'task');
+  assert.equal(calls[0].body.clients.antigravity.permission_mode, 'native');
   assert.ok(!('missing_hint' in calls[0].body.clients.antigravity));
   assert.equal(calls[1].method, 'POST');
   assert.ok(calls[1].url.endsWith('/clients/codex/check'));
@@ -284,6 +302,8 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   const pathField = agyCard.querySelector('[data-field="client-executable"]');
   const status = agyCard.querySelector('[data-status]');
   const modelField = agyCard.querySelector('[data-field="client-model"]');
+  const unsavedMode = agyCard.querySelector(permissionSelector);
+  Object.defineProperty(unsavedMode, 'value', { value: 'ask', writable: true });
   modelField.value = 'unsaved-model';
   assert.equal(install.hidden, false);
   assert.ok(agyCard.textContent.includes('1.2.3 · 98 MB'));
@@ -335,6 +355,15 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(pathField.placeholder, '/managed/agy');
   assert.equal(pathField.value, '');
   assert.equal(modelField.value, 'unsaved-model');
+  assert.equal(unsavedMode.value, 'ask');
+  assert.equal(
+    app.settings.external_clients.clients.antigravity.permission_mode,
+    'native'
+  );
+  delete app.settings.external_clients.clients.claude.permission_mode;
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  assert.equal(root.querySelectorAll(permissionSelector).length, 3);
   assert.equal(app.settings.external_clients.default, 'api');
   assert.ok(app.settings.external_clients.clients.antigravity.installed);
   console.log(

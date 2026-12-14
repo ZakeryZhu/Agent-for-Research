@@ -1871,10 +1871,11 @@ var ZRAChatView = (() => {
       if (this.clientRequestId !== request.id) {
         this.clientRequestId = request.id;
         const cid = this.app.conversation;
-        const approval = request.detail && !request.questions?.length;
+        const approval =
+          (request.detail || request.action) && !request.questions?.length;
         const title =
           approval && request.title !== '客户端请求操作确认'
-            ? zraT('请确认操作：{0}', request.title)
+            ? zraT('请确认操作：{0}', zraT(request.title))
             : zraT(request.title);
         this.clientRequest.replaceChildren(
           this.el(
@@ -1882,6 +1883,14 @@ var ZRAChatView = (() => {
             (request.client ? request.client + ' · ' : '') + title
           )
         );
+        if (request.action)
+          this.clientRequest.append(
+            this.el('pre', request.action, 'zra-client-action')
+          );
+        if (request.scope_note)
+          this.clientRequest.append(
+            this.el('p', zraT(request.scope_note), 'zra-client-scope')
+          );
         if (request.detail) {
           const details = this.el('details');
           details.open = !approval;
@@ -1957,7 +1966,9 @@ var ZRAChatView = (() => {
         result.setAttribute('role', 'status');
         const actions = this.el('div', undefined, 'zra-client-actions');
         for (const option of request.options || []) {
-          const button = this.button(zraT(option.label), async () => {
+          const label =
+            zraT(option.label) + (option.target ? ' · ' + option.target : '');
+          const button = this.button(label, async () => {
             result.textContent = '';
             try {
               await this.app.replyToClient(cid, tid, request.id, {

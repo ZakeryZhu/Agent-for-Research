@@ -12,6 +12,7 @@ from fastapi import HTTPException
 from thesis_research.workspace import ChatTurn
 
 from .client_adapters import ClientTurn, RUNNERS, probe
+from .client_permissions import TurnPermissions
 from .client_process import ClientCancelled, ClientError
 from .client_settings import (
     CLIENTS,
@@ -323,6 +324,7 @@ def start(workspace, conversation, request) -> dict:
                     connected,
                     status,
                     effort=effort,
+                    permissions=TurnPermissions(cfg["permission_mode"]),
                     on_usage=report,
                     on_tokens=tokens,
                     on_request=lambda value: workspace.client_requests.ask(

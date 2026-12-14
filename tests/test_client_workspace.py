@@ -190,12 +190,16 @@ def test_sessions_are_persistent_and_scope_specific(tmp_path):
 def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
     rt, _ = client_runtime
     settings = client_settings.read(rt.directory)
-    settings["clients"]["codex"].update(model="configured", effort="medium")
+    settings["clients"]["codex"].update(
+        model="configured", effort="medium", permission_mode="ask"
+    )
     client_settings.save(rt.directory, settings)
     selections = []
+    policies = []
 
     def runner(turn):
         selections.append((turn.model, turn.effort))
+        policies.append(turn.permissions)
         turn.on_session("official-session")
         return "ok"
 
@@ -209,6 +213,8 @@ def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
         task = ask(rt, cid, **options)
         assert finish(rt, task)["status"] == "completed"
     assert selections == [("configured", "medium"), ("override", "low"), ("", "")]
+    assert all(p.mode == "ask" for p in policies)
+    assert len({id(p) for p in policies}) == 3
     assert client_settings.read(rt.directory)["clients"]["codex"]["effort"] == "medium"
     with pytest.raises(ClientError):
         ask(rt, cid, model="--unsafe")

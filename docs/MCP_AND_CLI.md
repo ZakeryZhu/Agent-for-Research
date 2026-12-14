@@ -91,16 +91,34 @@ its six tools remain read-only and scoped to the selected literature. Native web
 search needs no plugin online-search toggle. The plugin's separate browser/search
 workflow and its toggle remain available for API-mode conversations.
 
-Antigravity can request permission separately for each literature tool call.
-For the six read-only tools, the adapter checks the `agent_for_research` server,
-tool identity and arguments before selecting the client's one-time permission.
-This does not grant a permanent permission. A generic MCP title alone never
-qualifies. Other servers, commands and file operations still follow the client's
-permission policy.
+Each client card has its own **Tool permissions** setting. Choose **Save and
+connect** to apply it to new tasks. It controls only requests the client forwards
+to Zotero. The plugin does not change the client's global approval policy.
 
-Antigravity 调用插件的六个只读文献工具时，插件会核对服务名、工具名和参数，
-仅允许当次调用。每次读取仍受当前文献授权范围限制。其他服务、命令执行和
-文件操作继续遵循客户端的权限设置。
+- **Follow client** keeps existing behavior. Claude Code and ACP clients
+  (Antigravity and DeepSeek Harness) keep their one-time handling of recognized
+  read-only literature tools. Other requests are presented for review.
+- **Ask each time** prompts for every forwarded action, including literature reads.
+  Only the shortest available grant is offered. Permissions already granted in
+  the client or operating system are outside this setting.
+- **Task permissions** lets the user authorize all six read-only literature tools
+  for one task after reviewing a qualified request. Each use must match the
+  research server, tool and argument contract and the original literature scope.
+  The grant expires with the task, even if the next prompt resumes the same chat.
+  Browser control, shell commands, file edits and third-party tools never inherit it.
+
+Codex can offer **Allow for this session** on supported prompts. The client
+controls its lifetime and can reuse it with different arguments or sites.
+Check the displayed action and details before granting it. If a client requires
+separate approvals, the plugin cannot combine them. A native always-allow rule
+can affect later tasks and is never used as a temporary approval.
+
+在每个客户端的“工具授权”中选择偏好，点击“保存并连接”后对新任务生效。
+“跟随客户端”保留现有行为，包括 Antigravity 对已识别的只读文献工具的单次放行。
+“谨慎模式”逐次确认客户端交给插件的请求。“便捷模式”可在确认时选择本轮允许
+六个只读文献工具。每次读取仍校验服务、工具、参数和已授权文献范围，任务结束即失效。
+浏览器、命令和文件操作不会继承文献权限。客户端提供“允许本会话”时，
+请留意同一工具的后续调用可能更换参数或网站。插件不改变客户端的全局授权策略。
 
 Client questions and remaining permission requests appear inside the Zotero composer.
 Expand **View action details** to inspect an action before deciding.

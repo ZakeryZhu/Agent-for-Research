@@ -747,6 +747,16 @@
   overflow: auto;
   font-size: 12px;
 }
+.zra-client-request .zra-client-action {
+  margin-block: 6px;
+  max-height: 6em;
+  font: inherit;
+}
+.zra-client-scope {
+  margin-block: 6px;
+  line-height: 1.45;
+  font-size: 0.95em;
+}
 .zra .zra-client-request button {
   padding: 6px 12px;
   border: 1px solid color-mix(in srgb, var(--ink, #222) 31%, var(--paper, #fff));

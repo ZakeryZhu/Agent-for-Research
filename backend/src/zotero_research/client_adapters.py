@@ -1,6 +1,6 @@
 """Official client interfaces: Codex app-server, Claude CLI and Antigravity ACP."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from contextlib import suppress
 import json
 from pathlib import Path
@@ -18,6 +18,7 @@ from .client_process import (
     client_environment,
 )
 from .tool_contracts import TOOLS
+from .client_permissions import TurnPermissions
 from .client_interaction import (
     acp_permission,
     claude_request,
@@ -51,6 +52,7 @@ class ClientTurn:
     on_usage: Callable[[str, str], None] | None = None
     on_request: Callable[[dict], dict] | None = None
     on_tokens: Callable[[dict], None] | None = None
+    permissions: TurnPermissions = field(default_factory=TurnPermissions)
 
     def ask(self, request: dict) -> dict:
         if not self.on_request:
@@ -114,7 +116,9 @@ def run_codex(turn: ClientTurn) -> str:
     ) as process:
         initialize_codex(process)
         items: dict = {}
-        process.server_request = lambda message: codex_request(message, turn.ask, items)
+        process.server_request = lambda message: codex_request(
+            message, turn.ask, items, turn.permissions
+        )
         configured = process.request(
             "config/read", {"cwd": str(turn.cwd), "includeLayers": False}
         ).get("config", {})
@@ -312,7 +316,7 @@ def run_claude(turn: ClientTurn) -> str:
             message = process.receive(deadline)
             kind = message.get("type")
             if kind == "control_request":
-                process.send(claude_request(message, turn.ask))
+                process.send(claude_request(message, turn.ask, turn.permissions))
             elif kind == "control_response":
                 envelope = message.get("response", {})
                 if envelope.get("request_id") == "zra-get_settings":
@@ -481,7 +485,7 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
             if params.get("sessionId") not in (None, session):
                 return {"error": {"code": -32602, "message": "Unknown session"}}
             if message.get("method") == "session/request_permission":
-                return acp_permission(params, turn.ask, tool_calls)
+                return acp_permission(params, turn.ask, tool_calls, turn.permissions)
             if (
                 message.get("method") == "elicitation/create"
                 and params.get("mode") == "form"

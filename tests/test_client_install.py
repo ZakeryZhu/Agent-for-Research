@@ -81,6 +81,35 @@ def mock_source(monkeypatch, package, contents, status=200):
     return calls
 
 
+@pytest.mark.parametrize("platform,machine", [("darwin", "arm64"), ("win32", "AMD64")])
+def test_install_offers_match_every_combination_of_existing_clients(
+    isolated, monkeypatch, platform, machine
+):
+    monkeypatch.setattr(client_settings.sys, "platform", platform)
+    monkeypatch.setattr(client_packages.platform, "machine", lambda: machine)
+    monkeypatch.setenv("LOCALAPPDATA", str(isolated / "Local"))
+    kinds = ("codex", "claude", "antigravity", "deepseek")
+    directory = isolated / ".local/bin"
+    directory.mkdir(parents=True)
+    suffix = ".exe" if platform == "win32" else ""
+    for mask in range(1 << len(kinds)):
+        present = {kind for i, kind in enumerate(kinds) if mask & (1 << i)}
+        for kind in kinds:
+            path = directory / (client_settings.COMMANDS[kind] + suffix)
+            if kind in present:
+                path.touch()
+                path.chmod(0o700)
+            else:
+                path.unlink(missing_ok=True)
+        rows = client_settings.public(isolated)["clients"]
+        assert {k for k, row in rows.items() if "install" in row} == set(
+            kinds
+        ) - present
+        assert {k for k, row in rows.items() if row["installed"]} == present
+        assert all(row["permission_mode"] == "native" for row in rows.values())
+    assert not (isolated / "clients.json").exists()
+
+
 @pytest.mark.parametrize("platform,kind", client_packages.PACKAGES)
 def test_all_pinned_packages_install_once_and_detect_last(
     isolated, monkeypatch, platform, kind

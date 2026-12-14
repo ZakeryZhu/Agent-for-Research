@@ -99,17 +99,38 @@ function question(id) {
   app.clientRequests.set(app.active, {
     id: 'permission',
     title: 'Native command',
+    action: 'exampleqa / show_card <img src=x>',
+    scope_note: 'Session access affects later calls.',
     detail: '<img src=x onerror=alert(1)>',
     options: [
       { id: 'allow', label: 'Allow once' },
+      { id: 'session', label: 'Allow for this session' },
       { id: 'reject', label: 'Reject' }
     ]
   });
   app.render();
   assert.equal(view.clientRequest.querySelector('img'), null);
   assert.ok(
-    view.clientRequest.querySelector('pre').textContent.includes('<img')
+    view.clientRequest.querySelector('details pre').textContent.includes('<img')
   );
+  assert.ok(
+    view.clientRequest
+      .querySelector('.zra-client-action')
+      .textContent.includes('exampleqa')
+  );
+  assert.ok(
+    view.clientRequest
+      .querySelector('.zra-client-scope')
+      .textContent.includes('later calls')
+  );
+  assert.equal(view.clientRequest.querySelector('details').open, false);
+  assert.equal(calls.length, 1);
+  app.api = async (url, method, payload) =>
+    calls.push({ url, method, payload });
+  view.clientRequest.querySelector('[data-client-answer=session]').click();
+  await tick();
+  assert.equal(calls[1].payload.option, 'session');
+  assert.ok(calls[1].url.endsWith('/tasks/task-2/client-requests/permission'));
   app.active = null;
   app.render();
   assert.equal(view.clientRequest.hidden, true);

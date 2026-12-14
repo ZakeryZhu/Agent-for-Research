@@ -1,34 +1,28 @@
 """Translate official clients' approval and question protocols for Zotero."""
 
 import json
-from typing import Callable
-
 from .client_process import ClientError
-from .tool_contracts import TOOLS, validate_arguments
-
-Ask = Callable[[dict], dict]
-CHOICES = [{"id": "allow", "label": "允许本次"}, {"id": "reject", "label": "拒绝"}]
-
-
-def summary(value) -> str:
-    return (
-        value
-        if isinstance(value, str)
-        else json.dumps(value, ensure_ascii=False, indent=2)
-    )
+from .client_permissions import (
+    Ask,
+    CHOICES,
+    READ_TOOLS,
+    TurnPermissions,
+    summary,
+    verified_read,
+)
+from .codex_approval import action_approval, tool_approval, question_approval
 
 
-def literature_tool(name: str) -> bool:
-    return name.strip() in {
-        prefix + tool
-        for tool in TOOLS
-        for prefix in (
-            "agent_for_research: ",
-            "agent_for_research:",
-            "agent_for_research/",
-            "mcp__agent_for_research__",
-        )
-    }
+def literature_tool(name: str) -> str | None:
+    for prefix in (
+        "agent_for_research: ",
+        "agent_for_research:",
+        "agent_for_research/",
+        "mcp__agent_for_research__",
+    ):
+        if name.startswith(prefix) and name[len(prefix) :] in READ_TOOLS:
+            return name[len(prefix) :]
+    return None
 
 
 def question_form(questions: list[dict], *, claude=False) -> list[dict]:
@@ -114,9 +108,15 @@ def elicitation(ask: Ask, params: dict) -> dict:
     return {"action": "accept", "content": content}
 
 
-def codex_request(message: dict, ask: Ask, items: dict) -> dict:
+def codex_request(
+    message: dict, ask: Ask, items: dict, permissions: TurnPermissions | None = None
+) -> dict:
+    policy = permissions or TurnPermissions()
     method, params = message.get("method", ""), message.get("params", {})
     if method == "item/tool/requestUserInput":
+        approval = question_approval(params, policy, ask)
+        if approval is not None:
+            return {"result": approval}
         questions = question_form(params.get("questions", []))
         reply = ask_questions(ask, questions)
         return {
@@ -130,7 +130,10 @@ def codex_request(message: dict, ask: Ask, items: dict) -> dict:
             }
         }
     if method == "mcpServer/elicitation/request":
-        return {"result": elicitation(ask, params)}
+        approval = tool_approval(params, policy, ask)
+        return {
+            "result": approval if approval is not None else elicitation(ask, params)
+        }
     if method in {
         "item/commandExecution/requestApproval",
         "item/fileChange/requestApproval",
@@ -139,52 +142,14 @@ def codex_request(message: dict, ask: Ask, items: dict) -> dict:
         "applyPatchApproval",
     }:
         detail = {**items.get(params.get("itemId"), {}), **params}
-        available = params.get("availableDecisions")
-        legacy = method in {"execCommandApproval", "applyPatchApproval"}
-        decisions = {"allow": "accept", "reject": "decline"}
-        options = CHOICES
-        if available and not legacy:
-            labels = {
-                "accept": ("allow", "允许本次"),
-                "acceptForSession": ("session", "允许本会话"),
-                "decline": ("reject", "拒绝"),
-                "cancel": ("cancel", "取消"),
-            }
-            decisions, options = {}, []
-            for i, decision in enumerate(available):
-                key, label = (
-                    labels.get(decision, (str(i), str(decision)))
-                    if isinstance(decision, str)
-                    else (str(i), summary(decision))
-                )
-                decisions[key] = decision
-                options.append({"id": key, "label": label})
-        reply = ask(
-            {
-                "title": "客户端请求操作确认",
-                "detail": summary(detail),
-                "options": options,
-            }
-        )
-        accepted = reply["option"] == "allow"
-        if method == "item/permissions/requestApproval":
-            return {
-                "result": {
-                    "permissions": params.get("permissions", {}) if accepted else {},
-                    "scope": "turn",
-                }
-            }
-        return {
-            "result": {
-                "decision": ("approved" if accepted else "denied")
-                if legacy
-                else decisions[reply["option"]]
-            }
-        }
+        return {"result": action_approval(method, params, detail, policy, ask)}
     return {"error": {"code": -32601, "message": "Unsupported client request"}}
 
 
-def claude_request(message: dict, ask: Ask) -> dict:
+def claude_request(
+    message: dict, ask: Ask, permissions: TurnPermissions | None = None
+) -> dict:
+    policy = permissions or TurnPermissions()
     request = message.get("request", {})
     subtype = request.get("subtype")
     result = None
@@ -206,25 +171,24 @@ def claude_request(message: dict, ask: Ask) -> dict:
                 }
             )
         else:
-            allowed = literature_tool(name)
-            if not allowed:
-                allowed = (
-                    ask(
-                        {
-                            "title": request.get("title")
-                            or name
-                            or "客户端请求操作确认",
-                            "detail": summary(
-                                {
-                                    "description": request.get("description"),
-                                    "input": arguments,
-                                }
-                            ),
-                            "options": CHOICES,
-                        }
-                    )["option"]
-                    == "allow"
+            tool = literature_tool(name)
+            read = verified_read(tool, arguments)
+            allowed = (
+                policy.choose(
+                    ask,
+                    {
+                        "title": name or "客户端请求操作确认",
+                        "action": request.get("description")
+                        or request.get("title")
+                        or "",
+                        "detail": summary(arguments),
+                        "options": CHOICES,
+                    },
+                    read_once="allow" if read else None,
+                    native_read=True,
                 )
+                == "allow"
+            )
             result = (
                 {"behavior": "allow", "updatedInput": arguments}
                 if allowed
@@ -240,22 +204,20 @@ def claude_request(message: dict, ask: Ask) -> dict:
     return {"type": "control_response", "response": envelope}
 
 
-def acp_literature_call(call: dict) -> bool:
+def acp_literature_call(call: dict, *, legacy_title: bool) -> bool:
     """Recognize only the scoped research server, never a generic MCP title."""
     title = call.get("title")
     if not isinstance(title, str):
         return False
     if call.get("name") != "call_mcp_tool":
         # Older ACP clients provide a fully qualified title without a wrapper.
-        return (
-            call.get("name") in (None, title)
-            and literature_tool(title)
-            and not any(
-                isinstance(value, dict)
-                and ("ServerName" in value or "ToolName" in value)
-                for value in (call.get("args"), call.get("rawInput"))
-            )
-        )
+        tool = literature_tool(title)
+        if not tool or call.get("name") not in (None, title):
+            return False
+        if "args" not in call and "rawInput" not in call:
+            return legacy_title
+        args = call.get("args", call.get("rawInput"))
+        return args == call.get("rawInput", args) and verified_read(tool, args)
 
     # Antigravity uses "MCP Tool <tool>" for every server. Check the actual
     # target and reject conflicting representations of the same invocation.
@@ -263,19 +225,11 @@ def acp_literature_call(call: dict) -> bool:
     if not isinstance(args, dict) or args != call.get("rawInput", args):
         return False
     tool = args.get("ToolName")
-    if (
-        args.get("ServerName") != "agent_for_research"
-        or not isinstance(tool, str)
-        or tool not in TOOLS
-        or title != f"MCP Tool {tool}"
-        or not isinstance(args.get("Arguments"), dict)
-    ):
-        return False
-    try:
-        validate_arguments(tool, args["Arguments"])
-    except ValueError:
-        return False
-    return True
+    return (
+        args.get("ServerName") == "agent_for_research"
+        and title == f"MCP Tool {tool}"
+        and verified_read(tool, args.get("Arguments"))
+    )
 
 
 def acp_choice(option: dict) -> dict:
@@ -284,50 +238,66 @@ def acp_choice(option: dict) -> dict:
         label = "允许本次"
     elif option.get("kind") == "reject_once" and label == "Deny":
         label = "拒绝"
+    elif option.get("kind") in ("allow_always", "reject_always"):
+        return {
+            "id": option["optionId"],
+            "label": "始终允许" if option["kind"] == "allow_always" else "始终拒绝",
+            "target": label,
+        }
     return {"id": option["optionId"], "label": label}
 
 
-def acp_permission(params: dict, ask: Ask, tool_calls: dict) -> dict:
+def acp_permission(
+    params: dict, ask: Ask, tool_calls: dict, permissions: TurnPermissions | None = None
+) -> dict:
+    policy = permissions or TurnPermissions()
     call = params.get("toolCall", {})
     previous = tool_calls.get(call["toolCallId"], {}) if call.get("toolCallId") else {}
     call = {**previous, **call}
     options = params.get("options") or []
-    if acp_literature_call(call) and all(
-        previous[key] == call[key]
-        for key in ("name", "args", "rawInput", "title")
-        if key in previous
-    ):
-        selected = next(
-            (o.get("optionId") for o in options if o.get("kind") == "allow_once"), None
+    ids = [o.get("optionId") for o in options]
+    valid = [
+        o
+        for o in options
+        if isinstance(o.get("optionId"), str)
+        and o["optionId"]
+        and o["optionId"] != "cancel"
+        and ids.count(o["optionId"]) == 1
+        and (policy.mode == "native" or o.get("kind") in {"allow_once", "reject_once"})
+    ]
+    once = [o["optionId"] for o in valid if o.get("kind") == "allow_once"]
+    read = (
+        len(once) == 1
+        and acp_literature_call(call, legacy_title=policy.mode == "native")
+        and all(
+            previous[key] == call[key]
+            for key in ("name", "args", "rawInput", "title")
+            if key in previous
         )
-        if (
-            isinstance(selected, str)
-            and selected
-            and sum(o.get("optionId") == selected for o in options) == 1
-        ):
-            return {
-                "result": {"outcome": {"outcome": "selected", "optionId": selected}}
-            }
+    )
     title = str(call.get("title") or "客户端请求操作确认")
     target = call.get("args", call.get("rawInput"))
     if call.get("name") == "call_mcp_tool" and isinstance(target, dict):
         server, tool = target.get("ServerName"), target.get("ToolName")
         if server and tool:
             title = f"{server} / {tool}"
-    reply = ask(
-        {
-            "title": title,
-            "detail": summary(call),
-            "options": [acp_choice(o) for o in options]
-            + [{"id": "cancel", "label": "取消"}],
-        }
+    request = {
+        "title": title,
+        "action": summary(target) if target is not None else "",
+        "detail": summary(call),
+        "options": [acp_choice(o) for o in valid] + [{"id": "cancel", "label": "取消"}],
+    }
+    if any(o.get("kind") in {"allow_always", "reject_always"} for o in valid):
+        request["scope_note"] = "始终允许或始终拒绝可能影响以后的任务，由客户端保存。"
+    choice = policy.choose(
+        ask, request, read_once=once[0] if read else None, native_read=True
     )
     return {
         "result": {
             "outcome": (
                 {"outcome": "cancelled"}
-                if reply["option"] == "cancel"
-                else {"outcome": "selected", "optionId": reply["option"]}
+                if choice == "cancel"
+                else {"outcome": "selected", "optionId": choice}
             )
         }
     }

@@ -182,7 +182,10 @@ var ZRAClientSettings = {
             enabled: row.enabled.checked,
             executable: row.executable.value.trim(),
             model: row.model.value.trim(),
-            effort: row.effort.value || ''
+            effort: row.effort.value || '',
+            ...(row.permission && {
+              permission_mode: row.permission.value
+            })
           }
         ])
       )
@@ -236,6 +239,33 @@ var ZRAClientSettings = {
       pathLabel.append(executable);
       const advanced = el('details');
       advanced.append(el('summary', t('高级设置')), pathLabel);
+      const permission = cfg.permission_mode ? el('select') : null;
+      const permissionLabel = el('label', t('工具授权'));
+      const permissionNote = el('p', undefined, 'zra-note');
+      if (permission) {
+        permission.dataset.field = 'client-permission';
+        this.fill(
+          permission,
+          [
+            ['native', t('跟随客户端（默认）')],
+            ['ask', t('谨慎模式')],
+            ['task', t('便捷模式')]
+          ],
+          cfg.permission_mode
+        );
+        const describe = () => {
+          permissionNote.textContent = t(
+            permission.value === 'ask'
+              ? '逐次确认客户端转交的操作，包括只读文献请求。'
+              : permission.value === 'task'
+                ? '可在确认时允许本轮重复读取已授权文献。浏览器等其他工具仍按客户端提示授权。'
+                : '保留客户端权限设置。支持会话授权时，可在确认时自行选择。'
+          );
+        };
+        permission.addEventListener('change', describe);
+        describe();
+        permissionLabel.append(permission);
+      }
       const modelLabel = el('label', t('客户端模型')),
         model = el('input'),
         modelList = el('select'),
@@ -424,7 +454,14 @@ var ZRAClientSettings = {
           ].join(' · ');
         }
       };
-      fields.set(kind, { enabled, executable, model, effort, paint });
+      fields.set(kind, {
+        enabled,
+        executable,
+        model,
+        effort,
+        permission,
+        paint
+      });
       executable.addEventListener('input', () =>
         paint(app.settings.external_clients.clients[kind])
       );
@@ -437,7 +474,9 @@ var ZRAClientSettings = {
       const selectors = el('div', undefined, 'zra-client-selectors');
       selectors.append(modelLabel);
       if (cfg.model_options_supported) selectors.append(effortLabel);
-      body.append(enabledLabel, selectors, advanced, info, actions, notice);
+      body.append(enabledLabel, selectors);
+      if (permission) body.append(permissionLabel, permissionNote);
+      body.append(advanced, info, actions, notice);
       cards.append(card);
       if (cfg.model_options_supported && cfg.installed && cfg.enabled) {
         const load = () => {
