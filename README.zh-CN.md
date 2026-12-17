@@ -18,7 +18,7 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0969da?style=flat-square" width="82" height="20" alt="License: MIT" /></a>
 </p>
 
-[**下载 Zotero 插件 (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.68/zotero-research-agent-0.3.53.xpi) · [安装](#快速安装) · [文档](#文档导航) · [English](README.md)
+[**下载 Zotero 插件 (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.69/zotero-research-agent-0.3.54.xpi) · [安装](#快速安装) · [文档](#文档导航) · [English](README.md)
 
 </div>
 
@@ -77,7 +77,7 @@ PDF 文本提取和 RapidOCR 都在你的电脑上运行。手动启动云端 OC
 
 ## 快速安装
 
-1. **安装插件** — [**下载 Zotero 插件 (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.68/zotero-research-agent-0.3.53.xpi)。在 Zotero 中打开「工具 → 插件」，点击右上角的齿轮，选择「从文件安装插件…」，然后选中下载好的 `.xpi` 文件。
+1. **安装插件** — [**下载 Zotero 插件 (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.69/zotero-research-agent-0.3.54.xpi)。在 Zotero 中打开「工具 → 插件」，点击右上角的齿轮，选择「从文件安装插件…」，然后选中下载好的 `.xpi` 文件。
 2. **配置本地运行组件** — 保持 Zotero 开启，等待插件自动下载并校验配套组件。首次安装请预留约 2 GB 空间，OCR 资源和文献索引还需额外空间。运行组件连接后即可开始对话，选装的 OCR 组件会在后台继续安装。
 3. **连接模型或本地客户端** — 打开「设置 → Agent for Research → 模型服务」。使用 API 时，选择服务商，填写 API Key，勾选模型并点击「添加并测试所选模型」。使用本地客户端时，在「客户端直连」中登录并连接。回到聊天框选择模型或客户端，打开 PDF 即可提问。
 
@@ -91,7 +91,7 @@ PDF 文本提取和 RapidOCR 都在你的电脑上运行。手动启动云端 OC
 
 <br />
 
-- **版本对应关系** — 发布版 **v0.3.68** 配套 Zotero 插件 **0.3.53** 与本地运行组件 **0.3.68**，并支持可选浏览器扩展 **0.2.11**（[发行说明与校验值](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.68)）。
+- **版本对应关系** — 发布版 **v0.3.69** 配套 Zotero 插件 **0.3.54** 与本地运行组件 **0.3.69**，并支持可选浏览器扩展 **0.2.11**（[发行说明与校验值](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.69)）。
 - **常规覆盖升级** — 在「工具 → 插件」中从文件安装新版 `.xpi` 直接覆盖，即可保留原有配置、对话与索引。插件 `0.3.46` 及更早版本需手动覆盖安装一次，后续版本遵循 Zotero 的自动更新设置。
 - **从运行组件 0.3.60 或更早版本升级** — 等待新版下载完成，结束当前任务后重启一次电脑，再打开 Zotero。后续版本会等当前任务完成后自动切换。
 - **macOS 未公证提示** — macOS 原生运行组件未经 Apple 公证，首次受阻时请参考 [Apple 官方打开说明](https://support.apple.com/zh-cn/102445)。
