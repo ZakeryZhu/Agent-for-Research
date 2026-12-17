@@ -30,7 +30,7 @@
   <sub><i>对照论文中的<a href="https://arxiv.org/abs/1706.03762">图 1</a>，用一个翻译例子看懂 Transformer 的三种注意力。</i></sub>
 </p>
 
-https://github.com/user-attachments/assets/053e079b-9245-4b85-a301-32dfd4928acd
+https://github.com/user-attachments/assets/88937a99-ac07-4037-97bc-cace66f2aad1
 
 ---
 

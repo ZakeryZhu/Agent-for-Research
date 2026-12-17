@@ -30,7 +30,7 @@ Read papers, search your library and the web, and follow citations back to their
   <sub><i>Ask about <a href="https://arxiv.org/abs/1706.03762">Figure 1</a> and follow the agent’s research steps as it explains the Transformer in Zotero.</i></sub>
 </p>
 
-https://github.com/user-attachments/assets/04a612a5-34b5-4255-9aa9-6147da7c67c5
+https://github.com/user-attachments/assets/580008d9-0f00-43be-ad22-d19db3bd317b
 
 ---
 
