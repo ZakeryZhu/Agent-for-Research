@@ -28,6 +28,11 @@ class DocumentArguments(Arguments):
     document_id: Identifier
 
 
+class CitationArguments(Arguments):
+    document_id: Identifier | None = None
+    chunk_id: Identifier | None = None
+
+
 class ReadArguments(DocumentArguments):
     offset: int = Field(default=0, ge=0, le=100000)
     limit: int = Field(default=5, ge=1, le=10)
@@ -89,8 +94,8 @@ TOOLS = {
         ),
         Tool(
             "citation_get",
-            "Get the original Zotero citation metadata and source locators for an authorized document. Metadata is not independently verified; no citation facts are invented.",
-            DocumentArguments,
+            "Get original Zotero metadata for one authorized document. Supply exactly one document_id or chunk_id from a reading result. Metadata is not independently verified.",
+            CitationArguments,
         ),
     )
 }
@@ -108,4 +113,12 @@ def validate_arguments(name: str, value: dict) -> dict:
         raise ValueError("invalid_tool_arguments: " + ", ".join(fields)) from None
     if "query" in result and not result["query"].strip():
         raise ValueError("query_must_not_be_blank")
+    if name == "citation_get":
+        result = {
+            key: identifier
+            for key, identifier in result.items()
+            if identifier is not None
+        }
+        if len(result) != 1:
+            raise ValueError("citation_get_requires_one_document_id_or_chunk_id")
     return result

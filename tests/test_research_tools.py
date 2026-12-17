@@ -108,6 +108,9 @@ def test_search_read_and_cite_preserve_evidence_without_model_calls(literature):
     assert cite["provenance"] == "zotero_metadata"
     assert cite["independently_verified"] is False
     assert cite["records"][0]["source"]["attachment_key"] == "PDF00001"
+    assert tools.call("citation_get", {"chunk_id": "mcp_chunk_0"}) == cite
+    with pytest.raises(ValueError, match="not_authorized"):
+        tools.call("citation_get", {"chunk_id": "doc_mcp_fixture_chunk_nonexistent"})
 
 
 def test_revoked_sources_and_other_profiles_cannot_be_read(literature):
@@ -122,6 +125,8 @@ def test_revoked_sources_and_other_profiles_cannot_be_read(literature):
         tools.call("chunk_read", {"chunk_id": "mcp_chunk_1"})
     with pytest.raises(ValueError, match="not_authorized"):
         tools.call("citation_get", {"document_id": "doc_other_profile"})
+    with pytest.raises(ValueError, match="not_authorized"):
+        tools.call("citation_get", {"chunk_id": "mcp_chunk_1"})
 
 
 def test_replaced_file_does_not_expose_previous_text(literature):
@@ -142,6 +147,9 @@ def test_replaced_file_does_not_expose_previous_text(literature):
         ("library_search", {"query": "  "}),
         ("library_search", {"query": "x", "namespace": "other-profile"}),
         ("chunk_read", {"chunk_id": "x", "offset": -1}),
+        ("citation_get", {}),
+        ("citation_get", {"document_id": "doc_mcp_fixture", "chunk_id": "mcp_chunk_1"}),
+        ("citation_get", {"chunk_id": "mcp_chunk_1", "namespace": "other-profile"}),
     ],
 )
 def test_invalid_or_unbounded_tool_requests_are_rejected(literature, name, arguments):

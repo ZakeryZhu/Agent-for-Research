@@ -174,7 +174,11 @@ var ZRAClientSettings = {
         el(
           'p',
           t(
-            '工具授权仅处理客户端转交的请求。客户端已放行或禁止的操作，以及系统权限，仍按原设置执行。保存后对该客户端的后续提问生效。'
+            Object.values(data.clients).every(
+              (client) => client.permission_policy_version === 2
+            )
+              ? '工具授权仅适用于客户端交给插件审批的请求。客户端和系统要求本人确认的操作仍需你处理。更改授权后，请重新发起该客户端正在运行的任务。'
+              : '工具授权仅处理客户端转交的请求。客户端已放行或禁止的操作，以及系统权限，仍按原设置执行。保存后对该客户端的后续提问生效。'
           ),
           'zra-note'
         )
@@ -195,6 +199,9 @@ var ZRAClientSettings = {
             effort: row.effort.value || '',
             ...(row.permission && {
               permission_mode: row.permission.value
+            }),
+            ...(Number.isInteger(row.saved.permission_revision) && {
+              expected_permission_revision: row.saved.permission_revision
             })
           }
         ])
@@ -204,19 +211,25 @@ var ZRAClientSettings = {
       const previous = app.settings.external_clients.default;
       const next = payload();
       for (const [kind, client] of Object.entries(next.clients)) {
-        const saved = app.settings.external_clients.clients[kind];
+        const row = fields.get(kind);
+        const saved = row.saved;
         if (
           client.permission_mode === 'full' &&
           (saved.permission_mode !== 'full' ||
+            (!saved.enabled && client.enabled) ||
             client.executable !== saved.executable)
         ) {
+          const scoped = saved.permission_policy_version === 2;
           if (
             !app.confirmProcessing(
               saved.name + ' · ' + t('启用完全访问'),
-              '此客户端以后可通过插件执行命令、修改或删除文件、向外部服务发送数据，无需逐次确认。设置会跨对话保留，直到你更改。确定启用吗？'
+              scoped
+                ? '自动批准只读检索、可核实的检索命令和单个网站的访问请求。检索词会发给目标网站。修改或删除文件、其他命令及敏感操作仍需确认。此设置跨对话保留，直到你更改。确定启用吗？'
+                : '此客户端以后可通过插件执行命令、修改或删除文件、向外部服务发送数据，无需逐次确认。设置会跨对话保留，直到你更改。确定启用吗？'
             )
           ) {
-            const permission = fields.get(kind).permission;
+            if (!saved.enabled) row.enabled.checked = false;
+            const permission = row.permission;
             permission.value = saved.permission_mode;
             permission.dispatchEvent(new win.Event('change'));
             return false;
@@ -231,7 +244,10 @@ var ZRAClientSettings = {
         if (choice) app.setChatModel(choice.id);
       }
       app.render();
-      for (const [kind, row] of fields) row.paint(value.clients[kind]);
+      for (const [kind, row] of fields) {
+        row.saved = { ...value.clients[kind] };
+        row.paint(row.saved);
+      }
       return true;
     };
     const links = {
@@ -275,6 +291,8 @@ var ZRAClientSettings = {
         permission.dataset.field = 'client-permission';
         const modes = cfg.permission_modes || ['native', 'ask', 'task'];
         const legacy = !modes.includes(cfg.permission_mode);
+        // Older runtimes use the same wire values with much broader permissions.
+        const scoped = cfg.permission_policy_version === 2;
         const labels = {
           native: t('跟随客户端（默认）'),
           task: t('便捷模式'),
@@ -285,9 +303,13 @@ var ZRAClientSettings = {
         const notes = {
           native: '保留客户端权限设置。支持会话授权时，可在确认时自行选择。',
           task: '可在本轮重复读取已授权文献，或允许同类检索和链接查询。换网站、改操作或无法核实范围时会再次确认。',
-          ask: '逐次确认客户端转交的操作，包括只读文献请求。',
-          auto: '自动批准范围内的文献读取、常规网页检索和链接查询。检索词会发给目标网站。文件写入、其他脚本及无法核实的操作仍需确认。',
-          full: '自动批准客户端转交的常规工具请求，包括执行命令、修改文件和向外发送数据。登录、额外权限和必须由你决定的操作仍需确认。'
+          ask: '逐次确认工具请求。若客户端提供“允许本会话”，你可以选择在本会话内复用该授权。',
+          auto: scoped
+            ? '自动批准已授权文献的只读操作、可核实的网页检索和阅读，以及浏览器和 Zotero 的运行状态查询。检索词会发给目标网站。'
+            : '自动批准范围内的文献读取、常规网页检索和链接查询。检索词会发给目标网站。文件写入、其他脚本及无法核实的操作仍需确认。',
+          full: scoped
+            ? '在只读检索基础上，自动批准可核实的检索命令和单个网站的访问请求。写入、其他命令及敏感操作仍需确认。'
+            : '旧版组件可能自动批准执行命令、修改或删除文件及向外发送数据。建议更新本地运行组件。'
         };
         const items = modes.map((id) => [id, labels[id]]);
         if (legacy)
@@ -474,7 +496,43 @@ var ZRAClientSettings = {
       install.dataset.action = 'install-client';
       install.classList.add('zra-primary');
       const info = el('p', undefined, 'zra-note');
+      const browserGrants = el('div', undefined, 'zra-client-actions');
+      const revokeBrowser = async (browser, revision) => {
+        if (check.disabled) return;
+        setBusy(true);
+        try {
+          // Revoke immediately, without committing unrelated edits on this form.
+          const saved = await app.api(app.path('/settings/clients'), 'PUT', {
+            clients: {
+              [kind]: {
+                revoke_browser: browser,
+                expected_permission_revision: revision
+              }
+            }
+          });
+          const next = saved.clients[kind];
+          app.settings.external_clients.clients[kind] = next;
+          fields.get(kind).saved = { ...next };
+          paint(next);
+          notice.textContent = t('已撤销浏览器控制权限。');
+        } catch (error) {
+          notice.textContent = t(error.message);
+        } finally {
+          setBusy(false);
+        }
+      };
       const paint = (saved) => {
+        browserGrants.replaceChildren();
+        for (const [browser, name] of Object.entries(
+          saved.allowed_browsers || {}
+        )) {
+          const revoke = app.button(doc, t('撤销控制权限') + ' · ' + name, () =>
+            revokeBrowser(browser, saved.permission_revision)
+          );
+          revoke.dataset.action = 'revoke-browser';
+          browserGrants.append(revoke);
+        }
+        browserGrants.hidden = !browserGrants.childElementCount;
         badge.hidden = !saved.enabled;
         executable.placeholder =
           saved.detected || t('客户端可执行文件的完整路径');
@@ -499,6 +557,9 @@ var ZRAClientSettings = {
         }
       };
       fields.set(kind, {
+        // Keep the revision this window actually displayed. Another settings
+        // window can replace the shared app.settings before this form is saved.
+        saved: { ...cfg },
         enabled,
         executable,
         model,
@@ -520,8 +581,25 @@ var ZRAClientSettings = {
       if (cfg.model_options_supported) selectors.append(effortLabel);
       body.append(enabledLabel, selectors);
       if (permission) body.append(permissionLabel, permissionNote);
-      body.append(advanced, info, actions, notice);
+      body.append(browserGrants, advanced, info, actions, notice);
       cards.append(card);
+      if (cfg.allowed_browsers) {
+        // A grant may have been made in chat after Preferences was first loaded.
+        card.addEventListener('toggle', async () => {
+          if (!card.open) return;
+          try {
+            const current = await app.api(app.path('/settings/clients'));
+            const fresh = current.clients[kind];
+            const row = fields.get(kind);
+            if (row.saved.permission_revision !== fresh.permission_revision)
+              return;
+            row.saved.allowed_browsers = fresh.allowed_browsers;
+            paint(row.saved);
+          } catch (error) {
+            notice.textContent = t(error.message);
+          }
+        });
+      }
       if (cfg.model_options_supported && cfg.installed && cfg.enabled) {
         const load = () => {
           if (!card.open) return;

@@ -113,31 +113,30 @@ def command(client, policy, cmd, ask):
 @pytest.mark.parametrize(
     "template", [CHROME, 'open "<url>"', "Start-Process '<url>'", BATCH]
 )
-def test_approved_search_needs_no_first_or_later_prompt_across_turns(client, template):
+def test_only_verified_search_commands_are_automatic_in_full_mode(client, template):
     seen = []
     reject = "no" if client in ("antigravity", "deepseek") else "reject"
     for url in (URL, "https://pubmed.ncbi.nlm.nih.gov/?term=translation", URL):
         # New policy object for each prompt, including a resumed conversation.
-        policy = TurnPermissions("auto")
         cmd = template.replace("<url>", url)
-        assert command(client, policy, cmd, unexpected) == "accept"
-        assert (
-            command(client, policy, cmd + "; echo extra", choose(reject, seen))
-            == "decline"
-        )
-        assert (
-            command(client, TurnPermissions("ask"), cmd, choose(reject, seen))
-            == "decline"
-        )
-        assert (
-            command(client, TurnPermissions("full"), cmd + "; echo extra", unexpected)
-            == "accept"
-        )
-    assert len(seen) == 6
-    assert all(
-        not any(o["id"] in ("always", "task_similar", "session") for o in r["options"])
-        for r in seen
-    )
+        assert command(client, TurnPermissions("full"), cmd, unexpected) == "accept"
+        for mode in ("ask", "auto", "full"):
+            for suffix in ("", "; echo extra"):
+                if mode == "full" and not suffix:
+                    continue
+                assert (
+                    command(
+                        client,
+                        TurnPermissions(mode),
+                        cmd + suffix,
+                        choose(reject, seen),
+                    )
+                    == "decline"
+                )
+                options = {o["id"] for o in seen[-1]["options"]}
+                assert not {"always", "task_similar"} & options
+                assert ("session" in options) == (client == "codex" and not suffix)
+    assert len(seen) == 15
 
 
 @pytest.mark.parametrize("mode", ["auto", "full"])

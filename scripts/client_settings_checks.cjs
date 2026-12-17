@@ -5,12 +5,8 @@ const assert = require('node:assert/strict');
 const { parseHTML } = require('linkedom');
 
 const { window } = parseHTML('<html><body><main></main></body></html>');
-const context = vm.createContext({
-  ZRAI18n: { t: (text) => text },
-  zraT: (text) => text,
-  Zotero: { launchURL() {} }
-});
-for (const file of ['client-settings.js', 'controller.js']) {
+const context = vm.createContext({ Zotero: { launchURL() {} } });
+for (const file of ['i18n.js', 'client-settings.js', 'controller.js']) {
   vm.runInContext(
     fs.readFileSync(path.join(__dirname, '../plugin', file), 'utf8'),
     context
@@ -107,7 +103,7 @@ assert.deepEqual(
 );
 Object.defineProperty(permission, 'value', { value: 'ask', writable: true });
 permission.dispatchEvent(new window.Event('change'));
-assert.ok(card.textContent.includes('逐次确认'));
+assert.ok(card.textContent.includes('请求批准'));
 permission.value = 'task';
 permission.dispatchEvent(new window.Event('change'));
 assert.ok(card.textContent.includes('本轮重复读取'));
@@ -131,6 +127,7 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(calls[0].body.clients.codex.model, 'native-model');
   assert.equal(calls[0].body.clients.codex.permission_mode, 'task');
   assert.equal(calls[0].body.clients.antigravity.permission_mode, 'native');
+  assert.ok(!('expected_permission_revision' in calls[0].body.clients.codex));
   assert.ok(!('missing_hint' in calls[0].body.clients.antigravity));
   assert.equal(calls[1].method, 'POST');
   assert.ok(calls[1].url.endsWith('/clients/codex/check'));
@@ -369,7 +366,21 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.ok(app.settings.external_clients.clients.antigravity.installed);
   // A modern service exposes exactly three choices. A legacy value remains
   // selected until its owner deliberately switches to a different policy.
-  app.api = saveApi;
+  const conflict = '客户端授权设置已在其他窗口更改，请重新打开设置。';
+  app.api = async (url, method, body) => {
+    const response = await saveApi(url, method, body);
+    if (method === 'PUT') {
+      for (const [kind, row] of Object.entries(response.clients)) {
+        const before = app.settings.external_clients.clients[kind];
+        if (before.permission_revision !== row.expected_permission_revision)
+          throw Error(conflict);
+        row.permission_revision = before.permission_revision + 1;
+        row.permission_policy_version = 2;
+        row.permission_modes = before.permission_modes;
+      }
+    }
+    return response;
+  };
   const requested = {
     codex: 'task',
     claude: 'ask',
@@ -380,12 +391,16 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
     app.settings.external_clients.clients
   )) {
     row.permission_modes = ['ask', 'auto', 'full'];
+    row.permission_policy_version = 2;
+    row.permission_revision = 0;
     row.permission_mode = requested[kind];
     row.name = kind;
   }
   root.replaceChildren();
   context.ZRAClientSettings.render(app, window, root);
-  assert.ok(root.textContent.includes('客户端已放行或禁止的操作'));
+  assert.ok(root.textContent.includes('客户端交给插件审批的请求'));
+  assert.ok(root.textContent.includes('客户端和系统要求本人确认'));
+  assert.ok(root.textContent.includes('重新发起该客户端正在运行的任务'));
   const controls = {};
   for (const [kind, mode] of Object.entries(requested)) {
     const panel = root.querySelector('[data-client="' + kind + '"]');
@@ -407,21 +422,23 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   const checkButton = root.querySelector(
     '[data-client="codex"] [data-action="check-client"]'
   );
-  const saveModes = async () => {
-    checkButton.click();
-    for (let i = 0; i < 20 && checkButton.disabled; i++) await tick();
-    assert.equal(checkButton.disabled, false);
+  const saveModes = async (button = checkButton) => {
+    button.click();
+    await tick();
+    for (let i = 0; i < 20 && button.disabled; i++) await tick();
+    assert.equal(button.disabled, false);
   };
   const confirmations = [];
   app.confirmProcessing = (title, message) => {
     confirmations.push(title);
-    assert.ok(message.includes('删除文件'));
+    assert.ok(message.includes('修改或删除文件、其他命令及敏感操作仍需确认'));
     return confirmations.length !== 1;
   };
   calls.length = 0;
   choose('codex', 'auto');
-  assert.ok(root.textContent.includes('自动批准范围内的文献读取'));
+  assert.ok(root.textContent.includes('自动批准已授权文献的只读操作'));
   choose('deepseek', 'full');
+  assert.ok(root.textContent.includes('写入、其他命令及敏感操作仍需确认'));
   await saveModes();
   assert.equal(controls.deepseek.value, 'auto');
   assert.equal(calls.length, 0);
@@ -433,14 +450,128 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.equal(saved.claude.permission_mode, 'ask');
   assert.equal(saved.deepseek.permission_mode, 'full');
   assert.equal(saved.deepseek.confirm_full_access, true);
+  for (const row of Object.values(saved))
+    assert.equal(row.expected_permission_revision, 0);
   assert.ok(!saved.codex.confirm_full_access);
   calls.length = 0;
   await saveModes();
+  for (const row of Object.values(calls[0].body.clients))
+    assert.equal(row.expected_permission_revision, 1);
   assert.equal(calls[0].body.clients.deepseek.confirm_full_access, undefined);
   assert.deepEqual(confirmations, [
     'deepseek · 启用完全访问',
     'deepseek · 启用完全访问'
   ]);
+  // A stale window must keep the revision it displayed, even when both windows
+  // share the controller and the active one successfully saved newer settings.
+  const other = parseHTML('<html><body></body></html>').window;
+  context.ZRAClientSettings.render(app, other, other.document.body);
+  const on = root.querySelector('[data-client="deepseek"] [type=checkbox]');
+  on.checked = false;
+  await saveModes();
+  calls.length = 0;
+  const stale = other.document.querySelector('[data-client="codex"]');
+  await saveModes(stale.querySelector('[data-action="check-client"]'));
+  assert.equal(calls[0].body.clients.deepseek.expected_permission_revision, 2);
+  assert.ok(stale.textContent.includes(conflict));
+  assert.equal(app.settings.external_clients.clients.deepseek.enabled, false);
+  calls.length = 0;
+  app.confirmProcessing = () => false;
+  on.checked = true;
+  await saveModes();
+  assert.equal(on.checked, false);
+  assert.equal(calls.length, 0);
+  app.confirmProcessing = () => true;
+  on.checked = true;
+  await saveModes();
+  assert.equal(calls[0].body.clients.deepseek.confirm_full_access, true);
+  assert.equal(calls[0].body.clients.deepseek.expected_permission_revision, 3);
+  // A legacy runtime accepts the same "full" value but can grant arbitrary
+  // writes. Never present the narrower policy or its confirmation in that case.
+  app.api = saveApi;
+  for (const row of Object.values(app.settings.external_clients.clients)) {
+    row.permission_modes = ['ask', 'auto', 'full'];
+    delete row.permission_policy_version;
+    delete row.permission_revision;
+  }
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  assert.ok(root.textContent.includes('完全访问'));
+  assert.ok(root.textContent.includes('旧版组件可能自动批准执行命令'));
+  const legacy = root.querySelector('[data-client="codex"]');
+  const legacyMode = legacy.querySelector(permissionSelector);
+  Object.defineProperty(legacyMode, 'value', { value: 'full', writable: true });
+  let warning;
+  app.confirmProcessing = (title, message) => {
+    warning = { title, message };
+    return false;
+  };
+  calls.length = 0;
+  legacy.querySelector('[data-action="check-client"]').click();
+  await tick();
+  assert.equal(warning.title, 'codex · 启用完全访问');
+  assert.ok(warning.message.includes('向外部服务发送数据，无需逐次确认'));
+  assert.equal(legacyMode.value, 'auto');
+  assert.equal(calls.length, 0);
+  context.ZRAI18n.init('en-US');
+  assert.equal(
+    context.ZRAI18n.t(conflict),
+    'Client permissions changed in another window. Reopen Settings.'
+  );
+  for (const row of Object.values(app.settings.external_clients.clients))
+    row.permission_policy_version = 2;
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  assert.ok(root.textContent.includes('Ask for approval'));
+  assert.ok(root.textContent.includes('Approve for me'));
+  assert.ok(root.textContent.includes('Full access'));
+  assert.ok(root.textContent.includes('Writes, other commands'));
+  assert.doesNotMatch(root.textContent, /[\u4e00-\u9fff]/u);
+  const codex = app.settings.external_clients.clients.codex;
+  codex.permission_revision = 7;
+  codex.allowed_browsers = {};
+  const browserWrites = [];
+  app.api = async (url, method, body) => {
+    if (!url.endsWith('/settings/clients')) return {};
+    if (method === 'PUT') browserWrites.push(JSON.parse(JSON.stringify(body)));
+    return {
+      clients: {
+        codex: {
+          ...codex,
+          permission_revision: method === 'PUT' ? 8 : 7,
+          allowed_browsers:
+            method === 'PUT' ? {} : { 'chrome.exe': 'Google Chrome' }
+        }
+      }
+    };
+  };
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  const clientCard = root.querySelector('[data-client="codex"]');
+  clientCard.open = true;
+  clientCard.dispatchEvent(new window.Event('toggle'));
+  await tick();
+  const revoke = clientCard.querySelector('[data-action="revoke-browser"]');
+  assert.equal(revoke.textContent, 'Revoke control · Google Chrome');
+  const unsaved = clientCard.querySelector('[data-field="client-model"]');
+  unsaved.value = 'local-change';
+  revoke.click();
+  await tick();
+  assert.deepEqual(browserWrites, [
+    {
+      clients: {
+        codex: { revoke_browser: 'chrome.exe', expected_permission_revision: 7 }
+      }
+    }
+  ]);
+  assert.equal(unsaved.value, 'local-change');
+  assert.equal(
+    clientCard.querySelector('[data-action="revoke-browser"]'),
+    null
+  );
+  assert.ok(
+    clientCard.textContent.includes('Browser control permission revoked.')
+  );
   console.log(
     'PASS: client settings, native paths, model choices, install/retry/check and sign-in'
   );

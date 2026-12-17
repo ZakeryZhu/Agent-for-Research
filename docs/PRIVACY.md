@@ -22,12 +22,18 @@ The plugin does not edit Zotero's database, change the contents of a paper, or s
 | Connected agent client | Your question, selected context and requested research excerpts, subject to the client’s own data policy | When you use a local agent or its configured MCP integration |
 | Public web search provider | Web queries and target pages needed for the requested search | When public online search runs |
 
-Tool permissions are saved per client in the local profile. **Approve for me**
-can send search terms and link requests to external sites without a prompt.
-**Full access** can also approve commands, changes to local files and data
-transfers across chats. The client and operating system still enforce their own
-restrictions. To change this behavior for future tasks, choose **Ask for
-approval** and save. See [client permissions](MCP_AND_CLI.md).
+Tool permissions are saved per client in the local profile. **Auto-approve
+read-only searches** can send search terms and page requests to external sites
+without a prompt. **Advanced auto-approval** can also approve recognized
+lookup commands and access to a specific site. The plugin asks before approving
+file changes, granting application control or broader permissions. If you
+choose **Always allow** for a verified Codex Computer Use browser request, the
+local profile stores that browser's application ID and the client executable
+path. This permission covers the whole browser, including signed-in pages.
+You can revoke it under **Model services → Direct client connection → Codex**.
+These controls apply
+only when a client forwards a request to Zotero. Changing permissions stops
+that client's active turns. See [client permissions](MCP_AND_CLI.md#tool-permissions).
 
 Runtime and parser downloads do not include PDF contents. Opening a source card does not call a model. Saving model roles does not send a test request by itself. Selecting the connection test sends a request to the corresponding service.
 

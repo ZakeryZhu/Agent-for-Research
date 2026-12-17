@@ -1859,6 +1859,7 @@ var ZRAChatView = (() => {
     }
     renderClientRequest() {
       if (!this.clientRequest) return;
+      const cid = this.app.conversation;
       const tid = this.app.active;
       const request = this.app.clientRequests?.get(tid);
       this.clientRequest.hidden = !request;
@@ -1867,9 +1868,9 @@ var ZRAChatView = (() => {
         this.clientRequest.replaceChildren();
         return;
       }
-      if (this.clientRequestId !== request.id) {
-        this.clientRequestId = request.id;
-        const cid = this.app.conversation;
+      const key = JSON.stringify([cid, tid, request.id]);
+      if (this.clientRequestId !== key) {
+        this.clientRequestId = key;
         const approval =
           (request.detail || request.action) && !request.questions?.length;
         const title =
@@ -1889,6 +1890,14 @@ var ZRAChatView = (() => {
         if (request.scope_note)
           this.clientRequest.append(
             this.el('p', zraT(request.scope_note), 'zra-client-scope')
+          );
+        if (request.repeat === true)
+          this.clientRequest.append(
+            this.el(
+              'p',
+              zraT('客户端再次请求确认，无法沿用上次的决定。'),
+              'zra-client-scope'
+            )
           );
         if (request.detail) {
           const details = this.el('details');
@@ -1979,9 +1988,11 @@ var ZRAChatView = (() => {
             try {
               await this.app.replyToClient(cid, tid, request.id, {
                 option: option.id,
-                answers: Object.fromEntries(
-                  fields.map(([id, value]) => [id, value()])
-                )
+                answers: ['cancel', 'reject'].includes(option.id)
+                  ? {}
+                  : Object.fromEntries(
+                      fields.map(([id, value]) => [id, value()])
+                    )
               });
             } catch (error) {
               result.textContent = zraT(error.message);
@@ -1990,9 +2001,22 @@ var ZRAChatView = (() => {
           button.dataset.clientAnswer = option.id;
           actions.append(button);
         }
+        if (request.repeat === true) {
+          const stop = this.button(zraT('停止本轮'), async () => {
+            if (!this.app.canReplyToClient(cid, tid, request.id)) return;
+            result.textContent = '';
+            try {
+              await this.app.stopTask(cid, tid);
+            } catch (error) {
+              result.textContent = zraT(error.message);
+            }
+          });
+          stop.dataset.action = 'stop-client-task';
+          actions.append(stop);
+        }
         this.clientRequest.append(actions, result);
       }
-      const busy = !!this.app.clientReplies?.has(request.id);
+      const busy = !this.app.canReplyToClient(cid, tid, request.id);
       for (const control of this.clientRequest.querySelectorAll(
         'button,input,textarea'
       ))

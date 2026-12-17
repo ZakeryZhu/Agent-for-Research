@@ -8,6 +8,7 @@ from .client_permissions import (
     CHOICES,
     READ_TOOLS,
     TurnPermissions,
+    refusal_arguments,
     requires_review,
     summary,
     verified_read,
@@ -85,7 +86,7 @@ def elicitation(ask: Ask, params: dict) -> dict:
             ],
         }
     )
-    if reply["option"] == "cancel":
+    if reply["option"] != "submit":
         return {"action": "cancel"}
     content = {}
     for field in fields:
@@ -115,6 +116,10 @@ def codex_request(
 ) -> dict:
     policy = permissions or TurnPermissions()
     method, params = message.get("method", ""), message.get("params", {})
+    if not isinstance(params, dict):
+        return {"error": {"code": -32602, "message": "Invalid client request"}}
+    if requires_review(message):
+        params = {**params, "requiresHumanApproval": True}
     if method == "item/tool/requestUserInput":
         approval = question_approval(params, policy, ask)
         if approval is not None:
@@ -143,9 +148,93 @@ def codex_request(
         "execCommandApproval",
         "applyPatchApproval",
     }:
-        detail = {**items.get(params.get("itemId"), {}), **params}
+        item_id = params.get("itemId")
+        if item_id is not None and not isinstance(item_id, str):
+            return {"error": {"code": -32602, "message": "Invalid item ID"}}
+        previous = items.get(item_id, {})
+        detail = {**previous, **params}
+        if requires_review(previous) or any(
+            k in previous and k in params and previous[k] != params[k]
+            for k in ("command", "cwd", "environmentId", "threadId", "turnId")
+        ):
+            detail["requiresHumanApproval"] = True
         return {"result": action_approval(method, params, detail, policy, ask)}
     return {"error": {"code": -32601, "message": "Unsupported client request"}}
+
+
+def _text(value) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def _extra_server(record: dict) -> bool:
+    # The supported protocols identify the server inside the MCP wrapper
+    # (ACP) or a qualified tool name (Claude). A second target is ambiguous.
+    return any(
+        key in record
+        for key in (
+            "ServerName",
+            "serverName",
+            "server_name",
+            "mcpServerName",
+            "mcp_server_name",
+        )
+    )
+
+
+def _operation(client: str, name: str, arguments) -> list:
+    """Identity for a refusal only. Display text can change on a retry."""
+    arguments = refusal_arguments(arguments)
+    if client == "acp" and isinstance(name, str) and isinstance(arguments, dict):
+        # The same ACP research call may arrive as an MCP wrapper or a
+        # qualified title. Keep the actual server, tool and payload in both.
+        if name == "call_mcp_tool" and set(arguments) == {
+            "ServerName",
+            "ToolName",
+            "Arguments",
+        }:
+            return [
+                client,
+                "mcp",
+                arguments["ServerName"],
+                arguments["ToolName"],
+                refusal_arguments(arguments["Arguments"]),
+            ]
+        if tool := literature_tool(name):
+            return [client, "mcp", "agent_for_research", tool, arguments]
+    if isinstance(arguments, dict) and name in (
+        "bash",
+        "Bash",
+        "powershell",
+        "PowerShell",
+        "run_command",
+    ):
+        ignored = {
+            "description",
+            "toolSummary",
+            "timeout",
+            "timeoutMs",
+            "WaitMsBeforeAsync",
+        }
+        arguments = {k: v for k, v in arguments.items() if k not in ignored}
+    return [client, name, arguments]
+
+
+def _claude_session_rule(request: dict, name: str) -> list[dict] | None:
+    # Copy only an exact native suggestion for this read-only research tool.
+    # A wildcard, a settings update or another rule could outlive this task.
+    rule = {
+        "type": "addRules",
+        "destination": "session",
+        "behavior": "allow",
+        "rules": [{"toolName": name}],
+    }
+    if (
+        name.startswith("mcp__agent_for_research__")
+        and request.get("permission_suggestions") == [rule]
+        and "permissionSuggestions" not in request
+    ):
+        return [rule]
+    return None
 
 
 def claude_request(
@@ -153,73 +242,115 @@ def claude_request(
 ) -> dict:
     policy = permissions or TurnPermissions()
     request = message.get("request", {})
+    if not isinstance(request, dict):
+        raise ClientError("客户端请求无效。")
     subtype = request.get("subtype")
     result = None
     if subtype == "can_use_tool":
         name, arguments = request.get("tool_name", ""), request.get("input", {})
-        if not isinstance(name, str):
+        if not _text(name) or not isinstance(request.get("input"), dict):
             raise ClientError("客户端请求无效。")
         if name == "AskUserQuestion":
-            reply = ask_questions(
-                ask, question_form(arguments.get("questions", []), claude=True)
-            )
+            questions = arguments.get("questions")
+            if (
+                not isinstance(questions, list)
+                or not questions
+                or not all(
+                    isinstance(q, dict)
+                    and _text(q.get("question"))
+                    and isinstance(q.get("options", []), list)
+                    and all(
+                        isinstance(o, dict) and _text(o.get("label"))
+                        for o in q.get("options", [])
+                    )
+                    for q in questions
+                )
+                or len({q["question"] for q in questions}) != len(questions)
+            ):
+                raise ClientError("客户端请求无效。")
+            reply = ask_questions(ask, question_form(questions, claude=True))
             result = (
                 {
                     "behavior": "allow",
                     "updatedInput": {**arguments, "answers": reply["answers"]},
                 }
-                if reply["option"] != "cancel"
+                if reply["option"] == "submit"
                 else {
                     "behavior": "deny",
                     "message": "The user cancelled this question.",
                 }
             )
         else:
-            tool = literature_tool(name)
-            read = verified_read(tool, arguments)
-            command = arguments.get("command") if isinstance(arguments, dict) else None
-            action = tool_action(name, arguments)
+            tool = (
+                literature_tool(name)
+                if name.startswith("mcp__agent_for_research__")
+                else None
+            )
+            command = arguments.get("command")
             restricted = (
-                not name
-                or name in ("ExitPlanMode", "EnterPlanMode")
-                or not isinstance(request.get("input"), dict)
-                or requires_review(message, request)
+                requires_review(message, request, arguments)
+                or _extra_server(request)
                 or any(
                     request.get(k)
                     for k in (
                         "blocked_path",
                         "agent_id",
                         "permission_mode_override",
+                        "blockedPath",
+                        "agentId",
+                        "permissionModeOverride",
                     )
                 )
+                or request.get("name", name) != name
+                or request.get("toolName", name) != name
+                or any(key in request for key in ("args", "rawInput", "arguments"))
             )
-            allowed = (
-                policy.choose(
-                    ask,
-                    {
-                        "title": name or "客户端请求操作确认",
-                        "action": command_preview(command)
-                        or request.get("description")
-                        or request.get("title")
-                        or "",
-                        "detail": summary(arguments),
-                        "options": CHOICES,
-                    },
-                    read_once="allow" if read and not restricted else None,
-                    native_read=True,
-                    action=action,
-                    once="allow" if not restricted else None,
-                    context=("claude", name, summary(arguments.get("workdir")))
-                    if action
-                    else (),
-                )
-                == "allow"
+            read = not restricted and verified_read(tool, arguments)
+            action = None if restricted else tool_action(name, arguments)
+            prompt = {
+                "title": name,
+                "_operation": _operation("claude", name, arguments),
+                "action": command_preview(command)
+                or request.get("description")
+                or request.get("title")
+                or "",
+                "detail": summary(arguments),
+                "options": CHOICES,
+            }
+            session = _claude_session_rule(request, name) if read else None
+            if session:
+                prompt["options"] = [
+                    CHOICES[0],
+                    {"id": "session", "label": "允许本会话"},
+                    CHOICES[1],
+                ]
+                prompt["scope_note"] = "本会话内，客户端可重复使用所示权限。"
+            elif restricted or not (action or read):
+                prompt["scope_note"] = "此操作需要单独确认，不能授予会话权限。"
+            choice = policy.choose(
+                ask,
+                prompt,
+                read_once="allow" if read else None,
+                native_read=True,
+                action=action,
+                once="allow" if action else None,
+                context=("claude", name, summary(arguments.get("workdir")))
+                if action
+                else (),
             )
-            result = (
-                {"behavior": "allow", "updatedInput": arguments}
-                if allowed
-                else {"behavior": "deny", "message": "The user declined this action."}
-            )
+            if choice == "session" and session:
+                result = {
+                    "behavior": "allow",
+                    "updatedInput": arguments,
+                    "updatedPermissions": session,
+                }
+            elif choice == "allow":
+                result = {"behavior": "allow", "updatedInput": arguments}
+            else:
+                result = {
+                    "behavior": "deny",
+                    "message": "The user declined this action.",
+                }
     elif subtype == "elicitation":
         result = elicitation(ask, request)
     envelope = {"request_id": message.get("request_id")}
@@ -230,25 +361,58 @@ def claude_request(
     return {"type": "control_response", "response": envelope}
 
 
-def acp_literature_call(call: dict, *, legacy_title: bool) -> bool:
+def _same_value(first, second) -> bool:
+    # The wire types must match as well. Python otherwise treats True as 1.
+    return json.dumps(first, sort_keys=True) == json.dumps(second, sort_keys=True)
+
+
+def merge_acp_call(previous: dict, update: dict) -> dict:
+    """A later tool_call_update may add details, never relax a pending review."""
+    call = {**previous, **update}
+    if (
+        requires_review(previous, update)
+        or _extra_server(previous)
+        or _extra_server(update)
+        or any(
+            not _same_value(previous[key], update[key])
+            for key in (
+                "toolCallId",
+                "sessionId",
+                "name",
+                "args",
+                "rawInput",
+                "title",
+                "kind",
+            )
+            if key in previous and key in update
+        )
+        or (
+            "args" in call
+            and "rawInput" in call
+            and not _same_value(call["args"], call["rawInput"])
+        )
+        or previous.get("status") in ("completed", "failed")
+    ):
+        call["requiresHumanApproval"] = True
+    return call
+
+
+def acp_literature_call(call: dict) -> bool:
     """Recognize only the scoped research server, never a generic MCP title."""
     title = call.get("title")
-    if not isinstance(title, str):
+    args = call.get("args", call.get("rawInput"))
+    if not isinstance(title, str) or not isinstance(args, dict):
         return False
     if call.get("name") != "call_mcp_tool":
         # Older ACP clients provide a fully qualified title without a wrapper.
         tool = literature_tool(title)
         if not tool or call.get("name") not in (None, title):
             return False
-        if "args" not in call and "rawInput" not in call:
-            return legacy_title
-        args = call.get("args", call.get("rawInput"))
-        return args == call.get("rawInput", args) and verified_read(tool, args)
+        return verified_read(tool, args)
 
     # Antigravity uses "MCP Tool <tool>" for every server. Check the actual
     # target and reject conflicting representations of the same invocation.
-    args = call.get("args", call.get("rawInput"))
-    if not isinstance(args, dict) or args != call.get("rawInput", args):
+    if set(args) != {"ServerName", "ToolName", "Arguments"}:
         return False
     tool = args.get("ToolName")
     return (
@@ -260,48 +424,74 @@ def acp_literature_call(call: dict, *, legacy_title: bool) -> bool:
 
 def acp_choice(option: dict) -> dict:
     label = option.get("name") or option["optionId"]
-    if option.get("kind") == "allow_once" and label in ("Allow", "Allow once"):
-        label = "允许本次"
-    elif option.get("kind") == "reject_once" and label in ("Deny", "Reject"):
-        label = "拒绝"
-    elif option.get("kind") in ("allow_always", "reject_always"):
-        return {
-            "id": option["optionId"],
-            "label": "始终允许" if option["kind"] == "allow_always" else "始终拒绝",
-            "target": label,
-        }
-    return {"id": option["optionId"], "label": label}
+    kind = option["kind"]
+    labels = {
+        "allow_once": "允许本次",
+        "reject_once": "拒绝",
+        "allow_always": "始终允许",
+        "reject_always": "始终拒绝",
+    }
+    choice = {"id": option["optionId"], "label": labels[kind]}
+    if kind.endswith("_always") or (
+        option.get("name") and label not in ("Allow", "Allow once", "Deny", "Reject")
+    ):
+        choice["target"] = label
+    return choice
+
+
+def _acp_options(options) -> tuple[list[dict], bool]:
+    """Validate the entire offer before considering any automatic choice."""
+    if not isinstance(options, list):
+        return [], False
+    ids = [option.get("optionId") for option in options if isinstance(option, dict)]
+    valid = [
+        option
+        for option in options
+        if isinstance(option, dict)
+        and _text(option.get("optionId"))
+        and option["optionId"]
+        not in ("cancel", "task_similar", "task_reads", "session")
+        and ids.count(option["optionId"]) == 1
+        and option.get("kind")
+        in ("allow_once", "allow_always", "reject_once", "reject_always")
+        and isinstance(option.get("name", ""), str)
+        and not (
+            option["kind"].startswith("allow")
+            and option["optionId"] in ("deny", "reject")
+        )
+        and not (option["kind"].startswith("reject") and option["optionId"] == "allow")
+    ]
+    return valid, len(valid) == len(options) and not requires_review(*valid)
 
 
 def acp_permission(
     params: dict, ask: Ask, tool_calls: dict, permissions: TurnPermissions | None = None
 ) -> dict:
     policy = permissions or TurnPermissions()
-    call = params.get("toolCall", {})
-    previous = tool_calls.get(call["toolCallId"], {}) if call.get("toolCallId") else {}
-    call = {**previous, **call}
-    options = params.get("options") or []
-    ids = [o.get("optionId") for o in options]
-    valid = [
-        o
-        for o in options
-        if isinstance(o.get("optionId"), str)
-        and o["optionId"]
-        and o["optionId"] not in ("cancel", "task_similar", "task_reads")
-        and ids.count(o["optionId"]) == 1
-        and (policy.mode == "native" or o.get("kind") in {"allow_once", "reject_once"})
-    ]
+    call = params.get("toolCall")
+    if not isinstance(call, dict) or (
+        "toolCallId" in call and not _text(call["toolCallId"])
+    ):
+        return {"result": {"outcome": {"outcome": "cancelled"}}}
+    previous = tool_calls.get(call["toolCallId"], {}) if "toolCallId" in call else {}
+    call = merge_acp_call(previous, call)
+    target = call.get("args", call.get("rawInput"))
+    valid, safe_offer = _acp_options(params.get("options"))
     once = [o["optionId"] for o in valid if o.get("kind") == "allow_once"]
     consistent = (
-        len(once) == 1
-        and not requires_review(previous, call, params)
-        and all(
-            previous[key] == call[key]
-            for key in ("name", "args", "rawInput", "title", "kind")
-            if key in previous
+        safe_offer
+        and isinstance(target, dict)
+        and not requires_review(call, params, target)
+        and call.get("status") in (None, "pending", "in_progress")
+        and not _extra_server(params)
+        and not any(
+            key in call for key in ("input", "arguments", "toolName", "tool_name")
         )
-        and call.get("args", call.get("rawInput"))
-        == call.get("rawInput", call.get("args"))
+        and not any(key in params for key in ("input", "arguments", "args", "rawInput"))
+        and params.get("toolCallId", call.get("toolCallId")) == call.get("toolCallId")
+        and ("sessionId" not in call or call["sessionId"] == params.get("sessionId"))
+        and ("name" not in call or _text(call["name"]))
+        and ("title" not in call or _text(call["title"]))
     )
     # Antigravity also classifies read-only MCP calls as "execute".
     inspectable = consistent and call.get("kind") in (
@@ -312,28 +502,46 @@ def acp_permission(
         "search",
         "fetch",
     )
-    read = inspectable and acp_literature_call(
-        call, legacy_title=policy.mode == "native"
-    )
+    verified = inspectable and acp_literature_call(call)
+    read = verified and len(once) == 1
     title = str(call.get("title") or "客户端请求操作确认")
-    target = call.get("args", call.get("rawInput"))
     # DSH sends title + rawInput on the preceding tool_call, then just the ID.
     # Antigravity sends a tool name and often uses the whole command as title.
     name = call.get("name") or (
-        title if call.get("kind") == "other" and "rawInput" in call else ""
+        title
+        if call.get("kind") == "other"
+        and "rawInput" in call
+        and title in ("bash", "powershell", "pwsh", "web_search", "web_fetch")
+        else ""
     )
-    delegated = (
-        consistent
-        and isinstance(target, dict)
-        and isinstance(name, str)
-        and (bool(name) or bool(call.get("title")))
-        and (inspectable or call.get("kind") in ("edit", "delete", "move"))
-    )
+    # Generic ACP titles cannot turn MCP calls into built-in web tools.
     action = (
         tool_action(name, target)
-        if inspectable and not read and isinstance(target, dict)
+        if inspectable
+        and len(once) == 1
+        and isinstance(target, dict)
+        and not title.startswith("MCP Tool ")
+        and not literature_tool(title)
+        and (
+            call.get("kind") in (None, "other", "execute")
+            or call.get("kind") == "search"
+            and name in ("WebSearch", "web_search", "search_web")
+            or call.get("kind") in ("read", "fetch")
+            and name in ("WebFetch", "web_fetch", "read_url_content")
+        )
         else None
     )
+    # ACP defines once and always. Never infer a session grant from an ID or
+    # display name, or turn an always option into an automatic decision.
+    valid = [
+        o
+        for o in valid
+        if o["kind"] in ("allow_once", "reject_once")
+        or policy.mode == "native"
+        and (verified or action)
+    ]
+    if not valid:
+        return {"result": {"outcome": {"outcome": "cancelled"}}}
     preview = ""
     detail = dict(call)
     if isinstance(target, dict):
@@ -357,19 +565,23 @@ def acp_permission(
             title = f"{server} / {tool}"
     request = {
         "title": command_preview(title),
+        "_operation": _operation("acp", name or str(call.get("title") or ""), target),
         "action": preview,
         "detail": summary(detail),
+        "denial_ids": [o["optionId"] for o in valid if o["kind"].startswith("reject")],
         "options": [acp_choice(o) for o in valid] + [{"id": "cancel", "label": "取消"}],
     }
     if any(o.get("kind") in {"allow_always", "reject_always"} for o in valid):
         request["scope_note"] = "始终允许或始终拒绝可能影响以后的任务，由客户端保存。"
+    elif not (read or action):
+        request["scope_note"] = "此操作需要单独确认，不能授予会话权限。"
     choice = policy.choose(
         ask,
         request,
         read_once=once[0] if read else None,
         native_read=True,
         action=action,
-        once=once[0] if delegated else None,
+        once=once[0] if action else None,
         context=(
             "acp",
             str(params.get("sessionId")),

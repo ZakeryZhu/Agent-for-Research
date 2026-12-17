@@ -166,6 +166,14 @@ def executable(kind: str, override: str = "") -> str | None:
     return None
 
 
+BROWSER_APPS = {
+    "chrome.exe": "Google Chrome",
+    "msedge.exe": "Microsoft Edge",
+    "com.google.Chrome": "Google Chrome",
+    "com.microsoft.edgemac": "Microsoft Edge",
+}
+
+
 def read(directory: Path) -> dict:
     path = directory / "clients.json"
     data = json.loads(path.read_text("utf-8")) if path.exists() else {}
@@ -177,6 +185,7 @@ def read(directory: Path) -> dict:
                 "executable": "",
                 "model": "",
                 "effort": "",
+                "permission_revision": 0,
                 "permission_mode": "native"
                 if kind in data.get("clients", {})
                 else "ask",
@@ -191,6 +200,12 @@ def public(directory: Path) -> dict:
     data = read(directory)
     for kind, cfg in data["clients"].items():
         found = executable(kind, cfg["executable"])
+        grants = cfg.pop("browser_grants", {})
+        cfg["allowed_browsers"] = {
+            app: name
+            for app, name in BROWSER_APPS.items()
+            if isinstance(grants, dict) and app in grants
+        }
         if not found and (hint := missing_hint(kind, cfg["executable"])):
             cfg["missing_hint"] = hint
         if not found and not cfg["executable"] and (package := package_for(kind)):
@@ -198,6 +213,7 @@ def public(directory: Path) -> dict:
         cfg.update(
             name=CLIENTS[kind],
             permission_modes=list(MODES),
+            permission_policy_version=2,
             detected=found,
             installed=bool(found),
             login_supported=not is_harness_runtime(kind, found),
@@ -212,24 +228,74 @@ def is_harness_runtime(kind: str, command: str | None) -> bool:
     )
 
 
+def permission_scope(cfg: dict) -> tuple:
+    return (
+        cfg["enabled"],
+        cfg["permission_mode"],
+        cfg["executable"],
+        cfg.get("permission_revision", 0),
+    )
+
+
+def check_scope(directory: Path, kind: str, expected: tuple):
+    try:
+        if permission_scope(read(directory)["clients"][kind]) == expected:
+            return
+    except (OSError, KeyError, TypeError, ValueError):
+        pass
+    raise ClientError("客户端授权设置已更改，请重新发起任务。")
+
+
+def browser_access(
+    directory: Path, kind: str, command: str, expected: tuple, app: str, remember: bool
+) -> bool:
+    """Called under the same settings lock as save(). Grants are local to this profile."""
+    check_scope(directory, kind, expected)
+    data = read(directory)
+    cfg = data["clients"][kind]
+    if not cfg["enabled"] or app not in BROWSER_APPS:
+        raise ClientError("客户端授权设置已更改，请重新发起任务。")
+    grants = cfg.setdefault("browser_grants", {})
+    if not isinstance(grants, dict):
+        raise ClientError("客户端设置无效。")
+    identity = str(Path(command).resolve())
+    if remember:
+        grants[app] = identity
+        atomic_json(directory / "clients.json", data)
+    return grants.get(app) == identity
+
+
 def save(directory: Path, payload: dict) -> dict:
-    default = payload.get("default", "api")
-    if default not in {"api", *CLIENTS} or not isinstance(payload.get("clients"), dict):
+    prior = read(directory)
+    default = payload.get("default", prior["default"])
+    if (
+        not isinstance(default, str)
+        or default not in {"api", *CLIENTS}
+        or not isinstance(payload.get("clients"), dict)
+    ):
         raise ClientError("客户端设置无效。")
     result: dict = {"default": default, "clients": {}}
-    previous = read(directory)["clients"]
+    previous = prior["clients"]
     for kind in CLIENTS:
+        old = previous[kind]
         item = payload["clients"].get(kind, {})
         if not isinstance(item, dict) or type(item.get("enabled", True)) is not bool:
             raise ClientError("客户端启用选项无效。")
-        cfg: dict = {"enabled": item.get("enabled", True)}
+        revision = old["permission_revision"]
+        expected = item.get("expected_permission_revision", revision)
+        if type(expected) is not int or revision != expected:
+            raise ClientError("客户端授权设置已在其他窗口更改，请重新打开设置。")
+        cfg: dict = {
+            "enabled": item.get("enabled", old["enabled"]),
+            "permission_revision": revision,
+        }
         # An older XPI may update model settings without sending this field.
         mode = item.get("permission_mode", previous[kind]["permission_mode"])
         if mode not in MODES + LEGACY_MODES:
             raise ClientError("客户端授权偏好无效。")
         cfg["permission_mode"] = mode
         for field, limit in (("executable", 2048), ("model", 180), ("effort", 64)):
-            value = item.get(field, "")
+            value = item.get(field, old[field])
             if (
                 not isinstance(value, str)
                 or len(value) > limit
@@ -247,10 +313,28 @@ def save(directory: Path, payload: dict) -> dict:
             and (
                 previous[kind]["permission_mode"] != "full"
                 or previous[kind]["executable"] != cfg["executable"]
+                or (cfg["enabled"] and not old["enabled"])
             )
             and item.get("confirm_full_access") is not True
         ):
             raise ClientError("请在该客户端的工具授权设置中确认完全访问。")
+        # Never accept grants from a settings payload, including stale forms.
+        # Removing one grant also retires active tasks and resumable sessions.
+        grants = dict(old.get("browser_grants", {}))
+        revoke = item.get("revoke_browser")
+        if revoke is not None:
+            if (
+                not isinstance(revoke, str)
+                or revoke not in grants
+                or "expected_permission_revision" not in item
+            ):
+                raise ClientError("客户端授权设置已在其他窗口更改，请重新打开设置。")
+            del grants[revoke]
+        changed = permission_scope(cfg) != permission_scope(old)
+        if grants and not changed:
+            cfg["browser_grants"] = grants
+        if changed or revoke is not None:
+            cfg["permission_revision"] += 1
         result["clients"][kind] = cfg
     if default != "api" and not result["clients"][default]["enabled"]:
         raise ClientError("默认客户端必须处于启用状态。")

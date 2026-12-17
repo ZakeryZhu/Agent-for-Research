@@ -1,6 +1,7 @@
 """Bounded UTF-8 subprocess transport for local agent clients."""
 
 from contextlib import suppress
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -25,6 +26,81 @@ def cancelled_request(message: dict) -> dict:
     if message.get("method") == "session/request_permission":
         return {"result": {"outcome": {"outcome": "cancelled"}}}
     return {"error": {"code": -32800, "message": "Turn ended"}}
+
+
+class RequestIds:
+    """Track pending inbound requests, not completed decisions, on one pipe."""
+
+    def __init__(self):
+        self._seen: dict[str | int, bytes] = {}
+        self._withdrawn: set[str | int] = set()
+        self._lock = threading.Lock()
+        self.active: int | str | None = None
+        self.deadline: float | None = None
+
+    @staticmethod
+    def key(message: dict):
+        if message.get("type") == "control_request":
+            rid = message.get("request_id")
+        elif "method" in message and "id" in message:
+            rid = message["id"]
+        else:
+            return None
+        if type(rid) not in (str, int) or rid == "":
+            raise ClientError("客户端请求无效。")
+        return rid
+
+    def collect(self, message: dict) -> bool:
+        # Called by the reader even while the producer waits for Zotero.
+        rid = self.key(message)
+        if rid is None:
+            params = message.get("params")
+            if message.get("type") == "control_cancel_request":
+                withdrawn = message.get("request_id")
+            elif isinstance(params, dict) and message.get("method") in (
+                "$/cancelRequest",
+                "notifications/cancelled",
+                "serverRequest/resolved",
+            ):
+                withdrawn = params.get("requestId", params.get("id"))
+            else:
+                return True
+            with self._lock:
+                if type(withdrawn) in (str, int) and withdrawn in self._seen:
+                    self._withdrawn.add(withdrawn)
+            return True
+        digest = hashlib.sha256(json.dumps(message, sort_keys=True).encode()).digest()
+        with self._lock:
+            previous = self._seen.get(rid)
+            if previous is None:
+                self._seen[rid] = digest
+                return True
+            if previous != digest:
+                self._withdrawn.add(rid)
+                raise ClientError("客户端请求无效。")
+            return False
+
+    def check(self):
+        with self._lock:
+            self._check_locked()
+
+    def _check_locked(self):
+        if self.active in self._withdrawn:
+            raise ClientCancelled()
+        if self.deadline is not None and time.monotonic() >= self.deadline:
+            raise ClientError("客户端问题等待超时，请重试。")
+
+    def finish(self, *, cancelling=False):
+        # JSON-RPC permits reuse after completion. A reused ID must go
+        # through policy again, even when the body is identical.
+        with self._lock:
+            if self.active is not None:
+                if not cancelling:
+                    self._check_locked()
+                self._seen.pop(self.active, None)
+                self._withdrawn.discard(self.active)
+                self.active = None
+                self.deadline = None
 
 
 def client_environment(executable: str = "") -> dict[str, str]:
@@ -63,6 +139,9 @@ class JsonProcess:
         self.counter = 0
         self.pending: dict[int, dict] = {}
         self.on_tick: Callable[[], None] | None = None
+        self.before_reply: Callable[[], None] | None = None
+        self.disconnected = threading.Event()
+        self.incoming = RequestIds()
         self.notification: Callable[[dict], None] = lambda value: None
         self.server_request: Callable[[dict], dict] = lambda value: {
             "error": {"code": -32601, "message": "Unsupported client request"}
@@ -92,10 +171,12 @@ class JsonProcess:
                     break
                 if not isinstance(value, dict):
                     break
-                self.messages.put(value, timeout=2)
-        except (OSError, queue.Full):
+                if self.incoming.collect(value):
+                    self.messages.put(value, timeout=2)
+        except (OSError, queue.Full, ClientError):
             pass
         finally:
+            self.disconnected.set()
             try:
                 self.messages.put(None, timeout=1)
             except queue.Full:
@@ -103,6 +184,8 @@ class JsonProcess:
 
     def send(self, value: dict):
         assert self.process.stdin is not None
+        if value.get("type") == "control_response":
+            self.incoming.finish()
         try:
             self.process.stdin.write(
                 (json.dumps(value, ensure_ascii=False) + "\n").encode()
@@ -127,6 +210,10 @@ class JsonProcess:
                 continue
             if message is None:
                 raise ClientError("客户端进程已退出，请检查登录、用量和客户端版本。")
+            self.incoming.active = self.incoming.key(message)
+            self.incoming.deadline = (
+                deadline if self.incoming.active is not None else None
+            )
             return message
 
     def dispatch(self, message: dict):
@@ -134,9 +221,17 @@ class JsonProcess:
             if "id" in message:
                 reply = {"jsonrpc": "2.0", "id": message["id"]}
                 try:
+                    if self.server_request != cancelled_request:
+                        self.incoming.check()
                     response = self.server_request(message)
+                    if self.before_reply and self.server_request != cancelled_request:
+                        self.before_reply()
+                    self.incoming.finish(
+                        cancelling=self.server_request == cancelled_request
+                    )
                 except (ClientCancelled, ClientError):
                     # Release a blocked approval before sending the interrupt.
+                    self.incoming.finish(cancelling=True)
                     with suppress(ClientError):
                         self.send({**reply, **cancelled_request(message)})
                     raise
@@ -160,7 +255,17 @@ class JsonProcess:
             # Upstream errors can contain tokens, private paths, or server bodies.
             error = result["error"]
             if (
-                method in {"session/new", "session/load"}
+                method == "session/prompt"
+                and isinstance(error, dict)
+                and error.get("code") == -32603
+                and "api key" in json.dumps(error).casefold()
+            ):
+                raise ClientError(
+                    "客户端报告了 API Key 错误。请检查所选模型的密钥，或选择账号模型。"
+                )
+            if (
+                method
+                in {"session/new", "session/load", "session/resume", "session/prompt"}
                 and isinstance(error, dict)
                 and error.get("code") == -32000
                 and error.get("message") == "Authentication required"

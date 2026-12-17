@@ -106,58 +106,96 @@ its six tools remain read-only and scoped to the selected literature. Native web
 search needs no plugin online-search toggle. The plugin's separate browser/search
 workflow and its toggle remain available for API-mode conversations.
 
-Each client has its own **Tool permissions** setting. Select a mode and click
-**Save and connect** once. The saved mode applies from the next prompt, in both
-existing and new conversations, and survives a restart. An active turn retains
-the policy it started with.
+### Tool permissions
 
-The client applies its own rules first. If it runs a tool without asking the
-plugin, Zotero cannot intercept that operation. A denial by the client or the
-operating system still stands. For an ordinary approval forwarded to Zotero,
-the plugin applies the selected mode. It never changes the client's global
-configuration or disables its sandbox.
+Choose **Tool permissions** for each client, then **Save and connect**. The
+choice stays on this computer across conversations and restarts. It governs
+requests that Codex, Claude Code, Antigravity or DeepSeek Harness forward to
+Zotero. The plugin cannot intercept actions that a client executes on its own.
+The client's own restrictions and operating system prompts still apply.
 
-- **Ask for approval** is the default for new profiles. Review each forwarded
-  request, including literature reads.
-- **Approve for me** checks each request independently, starting with the first
-  one. Automatically approve verified reads through the six scoped literature
-  tools, recognized searches, supported article pages and HTTPS link checks.
-  Search terms and URLs go to the destination service. A different site must
-  pass the same checks. File changes, general scripts, browser access without
-  a verifiable operation and unknown requests still require review.
-- **Full access** can approve one-time requests for commands, file changes,
-  browser tools and data transfers, across conversations. Enable it only for
-  a client you trust. Saving this mode or changing its executable path requires
-  explicit confirmation for that client. To revoke it, switch modes and save.
+| Setting | What Zotero can approve automatically |
+| --- | --- |
+| Ask for approval (default) | Nothing. Review each new request. |
+| Approve for me | Validated reads of authorized literature, recognized native web search and page reading tools, and browser or Zotero process status checks. |
+| Full access | The preceding actions plus recognized, narrowly defined commands to open search or article pages, check HTTPS headers and access a specific website. |
 
-Automatic responses always use the client's single-use decision. They never
-save an always-allow rule or authorize a wider literature scope. Sign-in flows,
-questions, extra permission requests and explicit human review remain manual.
-If a client omits a usable single-use option or supplies conflicting details,
-review the request in Zotero. A request that the client handles elsewhere may
-still display its own prompt.
+Search terms and URLs go to the relevant service. Keep private material out of
+queries. Enabling Full access, re-enabling a client with that setting,
+or changing its executable in this mode requires confirmation.
 
-Profiles with **Follow client** or **Task permissions** keep the previous
-behavior until the user selects a new mode. Follow client retains the original
-handling of recognized literature reads and native decision options. In Task
-permissions, granting similar actions or the six literature tools requires a
-decision each turn. A grant for one search endpoint cannot be used on a different
-website or for a different action.
+**Personal approval** applies to granting control of an application or desktop,
+sign-in and verification, broader permissions, user questions, changes to
+files, uploads, purchases, publishing, general scripts, requests marked for
+human review, and operations with missing or conflicting details. For example,
+access to one website does not grant control of the whole Chrome window.
 
-在每个客户端的“工具授权”中选好一档，点击“保存并连接”。从下一次提问开始，
-该客户端在原对话、新对话和重启后都会沿用这项设置。正在执行的任务保持原规则。
+**Codex Computer Use** can request control of Chrome or Edge. This covers the
+entire browser, including signed-in tabs. If Codex identifies the application
+and offers these options, you can choose how long access lasts.
 
-- **请求批准**是新用户的默认选项。客户端转交的每项操作都需确认。
-- **帮我批准**从首次请求开始，自动批准已核实的范围内文献读取、常规检索、
-  文献页面访问和链接查询。检索词会发给目标网站。写入文件、通用脚本及
-  无法核实的操作仍需确认。
-- **完全访问**可自动批准客户端转交的命令、文件修改和对外发送数据等请求。
-  启用或更改对应的程序路径需单独确认。选择其他档位并保存即可关闭。
+- **Allow once** answers only this request. The next request may appear immediately.
+- **Allow for this session** uses the session offered by Codex.
+- **Always allow** remembers that browser for this client executable in the
+  current Zotero profile. Each matching app request is checked locally. This
+  leaves Codex's global settings alone. Under **Model services → Direct client
+  connection → Codex**, choose **Revoke control** beside that browser to
+  remove the grant. Disabling the client, changing its permission mode or
+  changing its executable setting also clears remembered browser access.
 
-客户端自行放行的操作可能不会经过插件。客户端或系统明确禁止的操作仍然受限。
-插件仅对当前请求回复单次决定，保留客户端配置和文献授权范围。登录、补充信息、
-额外权限及明确要求本人确认的请求仍由用户处理。升级后原“跟随客户端”或
-“便捷模式”继续生效，直到你手动选择其他档位并保存。
+The plugin still asks about requests marked for human review and requests
+with missing, conflicting, or broader scope. Browser access can include
+actions the client performs without sending a separate approval to Zotero.
+Once you decline an operation, the plugin blocks retries of that operation
+for the rest of the turn. Persistent retries after a denial can end the turn.
+Questions that need your input are separate.
+
+Changing a client's permissions, disabling it or switching its executable ends
+its active turns. Start a new turn to continue. Past messages stay in Zotero.
+A stopped task, expired request or disconnected client cannot use a late reply.
+Older profiles can keep **Follow client** or **Task permissions**. Their
+shortcuts are still subject to mandatory review and scope checks.
+
+### 哪些操作需要本人确认
+
+四个客户端分别设置「工具授权」，点「保存并连接」后生效。这里只管理客户端交给
+Zotero 审批的请求。客户端自行执行的操作受它自己的设置约束，系统授权仍由系统处理。
+
+| 设置 | 插件可自动批准的操作 |
+| --- | --- |
+| 请求批准（默认） | 每个新请求都由你决定。 |
+| 帮我批准 | 在已授权的文献范围内查库、读取正文和引文，使用可核实的原生网页检索和阅读工具，以及查询浏览器或 Zotero 的运行状态。 |
+| 完全访问 | 在上一档基础上，允许受限的检索命令、链接响应头查询和范围明确的单个网站访问。 |
+
+检索词和网址会发送给相应服务，请避免在检索词中包含私人资料。开启高级档、
+重新启用保留该档位的客户端，或在该档位更换程序路径，都要本人确认。
+
+**以下请求需要你决定**
+
+- 授予浏览器或桌面控制权、登录、验证、扩大权限、回答客户端问题。
+- 修改或删除文件、上传资料、购买、发布、执行通用脚本。
+- 客户端指定人工审批，或缺少操作对象、参数相互矛盾等无法核实范围的请求。
+
+例如，允许访问知网某个站点，和允许客户端控制整个 Chrome 窗口是两项不同的权限。
+Codex 的电脑操作工具申请控制 Chrome 或 Edge 时，权限覆盖整个浏览器，包括已登录的
+页面。客户端明确提供相应选项且插件能核实应用身份时，你可以选择授权期限。
+
+- **允许本次** 只回答这一次申请，下一步操作仍可能再次询问。
+- **允许本会话** 由 Codex 管理会话有效期。
+- **始终允许** 在当前 Zotero 配置里记住这个客户端程序对该浏览器的授权。
+  插件会逐次核对请求，不改变 Codex 的全局设置。进入 **模型服务 → 客户端直连 →
+  Codex**，点击对应浏览器的 **撤销控制权限** 即可取消。停用客户端、切换授权档位
+  或修改程序路径，也会清除已记住的浏览器权限。
+
+客户端标记为必须本人确认的请求、范围不明或扩大的请求仍需单独确认。
+客户端在浏览器内执行的操作并不一定会逐项交给 Zotero 审批。
+
+同一轮拒绝后，相同操作再次申请会被拦下，持续重试会结束本轮。选择「允许本次」
+没有次数限制。需要填写信息的问题单独处理。
+
+停用客户端、更改其授权档位或更换程序路径，会结束该客户端的在途任务。
+聊天记录保留，重新提问后使用新权限。任务停止、请求过期或客户端断线后，旧回答
+不能继续授权。旧配置的「跟随客户端」和「便捷模式」仍保留，须遵守人工审批和范围限制。
 
 Client questions and remaining permission requests appear inside the Zotero composer.
 Expand **View action details** to inspect an action before deciding.
@@ -253,7 +291,7 @@ They do not invoke a chat model, an embedding provider, a reranker or OCR.
 | `library_search` | Local keyword matches, separating metadata candidates from indexed full-text evidence. |
 | `document_read` | Paginated cached chunks, physical PDF page numbers and available coverage information. |
 | `chunk_read` | Character slices of a cached evidence chunk, so long chunks can be read completely. |
-| `citation_get` | Original Zotero citation metadata and source locators, explicitly marked as not independently verified. |
+| `citation_get` | Original Zotero metadata and source locators for one authorized `document_id` or `chunk_id`. Metadata has no independent verification. |
 
 Follow `next_offset` until it is `null`. A chunk's character continuation is
 read with `chunk_read`; a document's chunk continuation is read with

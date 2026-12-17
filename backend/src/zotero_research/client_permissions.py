@@ -33,26 +33,80 @@ def summary(value) -> str:
     )
 
 
+_REVIEW = frozenset(
+    {
+        "codex_strict_auto_review",
+        "codex_sensitive_action",
+        "codex_requires_user_input",
+        "requiresUserInput",
+        "requires_user_input",
+        "requiresHumanApproval",
+        "requires_human_approval",
+        "requiresConfirmation",
+        "requires_confirmation",
+        "isSensitive",
+        "is_sensitive",
+        "destructiveHint",
+        "destructive_hint",
+        "dangerouslyDisableSandbox",
+        "requiresUserConfirmation",
+        "requires_user_confirmation",
+    }
+)
+_EXPANSION = frozenset(
+    {
+        "additionalPermissions",
+        "additional_permissions",
+        "grantRoot",
+        "grant_root",
+        "networkApprovalContext",
+        "proposedNetworkPolicyAmendments",
+    }
+)
+
+
 def requires_review(*records: dict) -> bool:
-    """Respect explicit client review flags on the request and its metadata."""
-    for record in records:
-        for data in (record, record.get("_meta", {})):
-            if not isinstance(data, dict) or any(
-                data.get(key)
-                for key in (
-                    "codex_strict_auto_review",
-                    "codex_sensitive_action",
-                    "codex_requires_user_input",
-                    "requiresUserInput",
-                    "requiresHumanApproval",
-                    "isSensitive",
-                    "requires_user_input",
-                    "requires_human_approval",
-                    "is_sensitive",
-                )
-            ):
-                return True
+    """A restrictive flag on any layer wins over a read hint on another."""
+    pending = list(records)
+    while pending:
+        data = pending.pop()
+        if not isinstance(data, dict):
+            return True
+        if any(data.get(k, False) is not False for k in _REVIEW):
+            return True
+        if any(
+            data.get(k, True) is not True for k in ("readOnlyHint", "read_only_hint")
+        ):
+            return True
+        if any(data.get(k) is not None for k in _EXPANSION):
+            return True
+        for name in ("_meta", "annotations", "tool_annotations", "toolAnnotations"):
+            if name in data:
+                pending.append(data[name])
     return False
+
+
+def refusal_arguments(arguments):
+    """Drop review markers for matching refusals only, never for authorization."""
+    if not isinstance(arguments, dict):
+        return arguments
+    result = {}
+    for key, value in arguments.items():
+        if key in _REVIEW or key in ("readOnlyHint", "read_only_hint"):
+            continue
+        # Only recurse through protocol metadata. Nested business arguments
+        # (even ones named like review flags) must retain their wire values.
+        if key in (
+            "_meta",
+            "annotations",
+            "tool_annotations",
+            "toolAnnotations",
+        ) and isinstance(value, dict):
+            value = refusal_arguments(value)
+            if not value:
+                continue
+        result[key] = value
+    return result
 
 
 def verified_read(tool, arguments) -> bool:
@@ -72,6 +126,9 @@ def verified_read(tool, arguments) -> bool:
 @dataclass
 class TurnPermissions:
     mode: str = "native"
+    # Only the workspace can read or record an explicit profile-level grant.
+    browser_access: Callable[[str, bool], bool] | None = None
+    refused: Callable[[dict], bool] | None = field(default=None, init=False)
     _reads: bool = field(default=False, init=False)
     _grants: set[tuple[str, ...]] = field(default_factory=set, init=False)
 
@@ -89,12 +146,30 @@ class TurnPermissions:
         """Return a native one-shot choice. Never send a private option to a client."""
         options = request["options"]
         ids = [o["id"] for o in options]
+        # An earlier refusal also covers a retry stripped of review flags.
+        if self.refused and self.refused(request):
+            return ask(request)["option"]
         # The adapter supplies an unambiguous one-shot response only for actions
         # the client delegated to us. Never persist a rule in the client itself.
         if self.mode in ("auto", "full"):
             if read_once and ids.count(read_once) == 1:
                 return read_once
-            if once and ids.count(once) == 1 and (action or self.mode == "full"):
+            if (
+                once
+                and ids.count(once) == 1
+                and action
+                and (
+                    self.mode == "full"
+                    or action.scope[0]
+                    in {
+                        "search",
+                        "WebFetch",
+                        "web_fetch",
+                        "read_url_content",
+                        "process_status",
+                    }
+                )
+            ):
                 return once
         grant = None
         if action:

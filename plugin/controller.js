@@ -19,6 +19,9 @@ var ZRA = {
   streams: new Map(),
   clientRequests: new Map(),
   clientReplies: new Set(),
+  // The most recently answered request ID, or null once a stop was accepted.
+  // Never retain answers or grant a subsequent request on the user's behalf.
+  settledClientRequests: new Map(),
   sourceRows: [],
   settings: null,
   destroyed: false,
@@ -750,12 +753,15 @@ var ZRA = {
       signal
     });
     const value = await response.json();
-    if (!response.ok)
-      throw new Error(
+    if (!response.ok) {
+      const error = new Error(
         typeof value.detail === 'string'
           ? value.detail
           : zraT('请求失败（') + response.status + '）'
       );
+      error.status = response.status;
+      throw error;
+    }
     return value;
   },
   async newConversation() {
@@ -984,6 +990,8 @@ var ZRA = {
     this.render();
     try {
       const result = await pending;
+      if (this.clientRequests.delete(tid) || this.streams.has(tid))
+        this.settledClientRequests.set(tid, null);
       if (cid === this.conversation && this.active === tid)
         this.addProgress(tid, zraT('已请求停止，正在结束当前操作…'));
       return result;
@@ -2000,10 +2008,18 @@ var ZRA = {
             continue;
           }
           if (e.type === 'client_request') {
+            const settled = this.settledClientRequests.get(tid);
+            if (settled === null || (e.request && settled === e.request.id))
+              continue;
             if (e.request) this.clientRequests.set(tid, e.request);
             else this.clientRequests.delete(tid);
             if (cid === this.conversation) this.render();
             continue;
+          }
+          const finished = ['completed', 'stopped', 'error'].includes(e.type);
+          if (finished) {
+            this.clientRequests.delete(tid);
+            this.settledClientRequests.delete(tid);
           }
           if (cid !== this.conversation) continue;
           if (e.type === 'client_run') {
@@ -2025,8 +2041,7 @@ var ZRA = {
               this.queueStreamUpdate(cid, m);
             }
           }
-          if (['completed', 'stopped', 'error'].includes(e.type)) {
-            this.clientRequests.delete(tid);
+          if (finished) {
             if (e.browser_returned && this.active === tid)
               this.returnFromBrowser();
             const terminal = (this.terminalMessages ??= new Map());
@@ -2060,11 +2075,23 @@ var ZRA = {
       this.streams.delete(tid);
     }
   },
+  canReplyToClient(cid, tid, rid) {
+    return (
+      !this.destroyed &&
+      this.conversation === cid &&
+      this.active === tid &&
+      !!rid &&
+      this.clientRequests.get(tid)?.id === rid &&
+      !this.clientReplies.has(rid) &&
+      !this.stopRequests?.has(cid + '/' + tid)
+    );
+  },
   async replyToClient(cid, tid, rid, payload) {
-    if (this.clientReplies.has(rid)) return;
+    if (!this.canReplyToClient(cid, tid, rid)) return;
     this.clientReplies.add(rid);
-    this.render();
+    let settled = false;
     try {
+      this.render();
       await this.api(
         this.path(
           '/conversations/' + cid + '/tasks/' + tid + '/client-requests/' + rid
@@ -2072,10 +2099,20 @@ var ZRA = {
         'POST',
         payload
       );
+      settled = true;
+    } catch (error) {
+      // A different window or the client may already have ended this prompt.
+      // Preserve the form on transport and validation errors so it can be retried.
+      if (![404, 409, 410].includes(error.status)) throw error;
+      settled = true;
       if (this.clientRequests.get(tid)?.id === rid)
-        this.clientRequests.delete(tid);
+        this.addProgress(tid, zraT('客户端问题已结束。'));
     } finally {
       this.clientReplies.delete(rid);
+      if (settled && this.clientRequests.get(tid)?.id === rid) {
+        this.settledClientRequests.set(tid, rid);
+        this.clientRequests.delete(tid);
+      }
       this.render();
     }
   },
@@ -4692,6 +4729,9 @@ var ZRA = {
     for (const controller of this.streams.values())
       this.cleanupStep(() => controller.abort());
     this.streams.clear();
+    this.clientRequests.clear();
+    this.settledClientRequests.clear();
+    this.clientReplies.clear();
     for (const win of [...this.attached.keys()])
       this.cleanupStep(() => this.detach(win));
     for (const win of [...this.views.keys()])
