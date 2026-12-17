@@ -72,6 +72,19 @@ def test_cancel_kills_only_owned_process_tree(tmp_path):
     assert psutil.Process().is_running()
 
 
+def test_missing_provider_key_is_not_a_tool_denial(tmp_path):
+    script = """import json,sys
+r=json.loads(sys.stdin.buffer.readline())
+print(json.dumps({'id':r['id'],'error':{'code':-32603,'message':'No API key for provider secret'}}),flush=True)
+"""
+    with JsonProcess(
+        [sys.executable, "-u", "-c", script], tmp_path, threading.Event()
+    ) as process:
+        with pytest.raises(ClientError, match="API Key") as caught:
+            process.request("session/prompt", {})
+    assert "secret" not in str(caught.value)
+
+
 def test_request_timeout_and_upstream_errors_do_not_leak_secrets(tmp_path):
     with JsonProcess(
         [sys.executable, "-c", "import time;time.sleep(60)"],

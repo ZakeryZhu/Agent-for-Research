@@ -146,6 +146,11 @@ export function mount(element) {
     );
     send.firstElementChild.textContent = activeTask ? '■' : '↑';
   }
+  function setChatTitle(raw) {
+    const title = ZRAI18n.conversationTitle(raw);
+    $('title').textContent = title;
+    $('title').title = title;
+  }
   function paintHistory() {
     history.replaceChildren();
     let day;
@@ -161,13 +166,14 @@ export function mount(element) {
       );
       wrap.dataset.conversation = row.id;
       const title = action('open', '');
+      const labelText = ZRAI18n.conversationTitle(row.title);
       title.className = 'history-title';
-      title.title = row.title;
-      title.append(node('span', '', row.title));
+      title.title = labelText;
+      title.append(node('span', '', labelText));
       if (row.id === cid) title.setAttribute('aria-current', 'page');
       const more = node('details');
       const summary = node('summary', '', '⋯');
-      summary.setAttribute('aria-label', zraT('{0}的操作', row.title));
+      summary.setAttribute('aria-label', zraT('{0}的操作', labelText));
       summary.title = zraT('会话操作');
       const menu = node('div', 'history-menu');
       menu.append(
@@ -294,8 +300,7 @@ export function mount(element) {
     if (version !== epoch) return;
     cid = id;
     localStorage.setItem('thesis-active-chat', id);
-    $('title').textContent = data.title;
-    $('title').title = data.title;
+    setChatTitle(data.title);
     if (reset) {
       const draft = drafts.get(id);
       input.value = draft?.text || '';
@@ -373,13 +378,14 @@ export function mount(element) {
       if (data.type === 'progress') {
         if (data.sequence <= view.progressSequence) return;
         view.progressSequence = data.sequence;
-        view.progress.textContent = data.text;
+        const notice = zraT(data.text);
+        view.progress.textContent = notice;
         view.timeline.push(data);
         view.timelineNode.append(
           node(
             'div',
             '',
-            `${data.at ? timeFormat.format(new Date(data.at)) + ' · ' : ''}${zraT(data.text)}`
+            `${data.at ? timeFormat.format(new Date(data.at)) + ' · ' : ''}${notice}`
           )
         );
         root.dispatchEvent(
@@ -406,7 +412,7 @@ export function mount(element) {
       view.pending = data.message;
       view.progress.textContent = zraT(
         '{0} · 查看过程',
-        data.message.state_text
+        zraT(data.message.state_text)
       );
       view.detail = null;
       notice('');
@@ -718,13 +724,13 @@ export function mount(element) {
           root.classList.remove('mobile-sidebar');
           break;
         case 'rename': {
-          const title = prompt(
-            zraT('会话名称'),
-            browserList.find((x) => x.id === id)?.title || ''
+          const initial = ZRAI18n.conversationTitle(
+            browserList.find((x) => x.id === id)?.title
           );
-          if (title?.trim()) {
-            await request(path(id), 'PATCH', { title: title.trim() });
-            if (id === cid) $('title').textContent = title.trim();
+          const title = prompt(zraT('会话名称'), initial)?.trim();
+          if (title && title !== initial) {
+            await request(path(id), 'PATCH', { title });
+            if (id === cid) setChatTitle(title);
             await refreshHistory();
           }
           break;

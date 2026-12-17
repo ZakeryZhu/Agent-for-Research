@@ -160,6 +160,18 @@ class ResearchTools:
                 "coverage": coverage,
             }
         if name == "citation_get":
+            if "chunk_id" in args:
+                # Resolve only against this task's current readable sources.
+                # A chunk ID is opaque and must never be parsed as a document ID.
+                chunk = ScopedRAG(
+                    rt.base_rag(), snapshot, registry=rt.registry
+                ).get_chunk(args["chunk_id"])
+                if not chunk:
+                    raise ValueError("chunk_not_found_or_not_authorized")
+                document_id = chunk["document_id"]
+                rows = [r for r in rows if catalogue_id(r) == document_id]
+                if not rows:
+                    raise ValueError("chunk_not_found_or_not_authorized")
             fields = (
                 "title",
                 "authors",

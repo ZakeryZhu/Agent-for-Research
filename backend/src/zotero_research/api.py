@@ -166,6 +166,12 @@ def create_app(token, runtime_factory=None, shutdown=None):
             ResearchTools(runtime(ns), task_id).call, name, arguments
         )
 
+    @app.get("/v1/{ns}/settings/clients")
+    def client_preferences(ns: str):
+        from .client_settings import public
+
+        return public(runtime(ns).directory)
+
     @app.put("/v1/{ns}/settings/clients")
     def client_settings(ns: str, payload: dict):
         from .client_settings import save

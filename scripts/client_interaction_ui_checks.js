@@ -100,6 +100,10 @@ async function runChecks() {
         calls.push(args);
         return { ok: true };
       }
+      if (args[0].endsWith('/tasks/synthetic-client-task/stop')) {
+        calls.push(args);
+        return { ok: true };
+      }
       return realAPI(...args);
     };
     const tid = 'synthetic-client-task';
@@ -238,6 +242,102 @@ async function runChecks() {
     );
     await click(v.clientRequest.querySelector('[data-client-answer=reject]'));
     check('Rejection reaches client', calls.at(-1)[2].option === 'reject');
+    const approval = {
+      id: 'access',
+      client: 'Codex',
+      title: '客户端请求操作确认',
+      action: 'Allow Codex to use Google Chrome?',
+      scope_note:
+        '此授权由客户端管理，可能延续到其他网站。关闭客户端连接后可能需要重新授权。',
+      options: [
+        { id: 'allow', label: '允许本次' },
+        { id: 'session', label: '允许本会话' },
+        { id: 'reject', label: '拒绝' }
+      ]
+    };
+    a.clientRequests.set(tid, approval);
+    v.renderComposer();
+    const session = v.clientRequest.querySelector(
+      '[data-client-answer=session]'
+    );
+    check(
+      'Native session scope appears only when offered',
+      session.textContent === (en ? 'Allow for this session' : '允许本会话') &&
+        v.clientRequest.textContent.includes(en ? 'other sites' : '其他网站') &&
+        !v.clientRequest.querySelector('[data-action=stop-client-task]')
+    );
+    await click(session);
+    check(
+      'Native session reply is preserved',
+      calls.at(-1)[2].option === 'session'
+    );
+    a.clientRequests.set(tid, {
+      ...approval,
+      id: 'browser',
+      title: '控制浏览器',
+      action: 'Google Chrome',
+      scope_note:
+        '允许控制整个浏览器，包括已登录的页面。始终允许仅对本插件中的此客户端生效，可在「客户端直连」中撤销。',
+      options: [
+        ...approval.options.slice(0, 2),
+        { id: 'remember_browser', label: '始终允许', target: 'Google Chrome' },
+        approval.options[2],
+        { id: 'cancel', label: '取消' }
+      ]
+    });
+    a.resizePanel(win, 340, true);
+    v.renderComposer();
+    await frame();
+    const remember = v.clientRequest.querySelector(
+      '[data-client-answer=remember_browser]'
+    );
+    check(
+      'App grant is localized, clearly scoped and fits a narrow pane',
+      remember.textContent ===
+        (en ? 'Always allow · Google Chrome' : '始终允许 · Google Chrome') &&
+        v.clientRequest.textContent.includes(en ? 'signed-in' : '已登录') &&
+        v.clientRequest.textContent.includes(en ? 'Revoke' : '撤销') &&
+        v.clientRequest.scrollWidth <= v.clientRequest.clientWidth + 1
+    );
+    await click(remember);
+    check(
+      'Explicit browser grant is distinct from once and session',
+      calls.at(-1)[2].option === 'remember_browser'
+    );
+    a.clientRequests.set(tid, {
+      ...approval,
+      id: 'repeat',
+      scope_note: '客户端仅提供单次授权，后续访问可能需要再次确认。',
+      options: approval.options.filter((item) => item.id !== 'session'),
+      repeat: true,
+      repeat_count: 2
+    });
+    a.resizePanel(win, 340, true);
+    v.renderComposer();
+    await frame();
+    const stop = v.clientRequest.querySelector(
+      '[data-action=stop-client-task]'
+    );
+    check(
+      'Repeated request has a localized stop action and no invented session option',
+      !v.clientRequest.querySelector('[data-client-answer=session]') &&
+        v.clientRequest.textContent.includes(
+          en ? 'previous decision' : '无法沿用上次的决定'
+        ) &&
+        v.clientRequest.textContent.includes(
+          en ? 'one-time access' : '单次授权'
+        ) &&
+        stop.textContent === (en ? 'Stop this turn' : '停止本轮') &&
+        v.clientRequest.scrollWidth <= v.clientRequest.clientWidth + 1
+    );
+    const atStop = calls.length;
+    await click(stop);
+    check(
+      'Stop affects this task without granting access',
+      calls.length === atStop + 1 &&
+        calls.at(-1)[0].endsWith('/tasks/' + tid + '/stop') &&
+        v.clientRequest.hidden
+    );
     a.active = null;
     v.renderComposer();
     check('Ended task clears interaction', v.clientRequest.hidden);

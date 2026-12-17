@@ -14,6 +14,7 @@ from .client_process import (
     ClientCancelled,
     ClientError,
     JsonProcess,
+    RequestIds,
     client_environment,
 )
 from .client_cleanup import (
@@ -25,12 +26,14 @@ from .client_cleanup import (
 )
 from .client_codex_text import CodexText
 from .tool_contracts import TOOLS
-from .client_permissions import TurnPermissions
+from .client_permissions import TurnPermissions, requires_review
+from .client_requests import TurnDecisions
 from .client_interaction import (
     acp_permission,
     claude_request,
     codex_request,
     elicitation,
+    merge_acp_call,
 )
 from .client_models import (
     acp_models,
@@ -63,8 +66,25 @@ class ClientTurn:
     on_flush: Callable[[bool], None] = field(default=lambda force: None)
     on_replace: Callable[[str], None] | None = None
     on_cleanup_warning: Callable[[str], None] | None = None
+    check_policy: Callable[[], None] | None = None
 
     _using_tool: bool = field(default=False, init=False)
+    _decisions: TurnDecisions = field(default_factory=TurnDecisions, init=False)
+    _disconnected: threading.Event | None = field(default=None, init=False)
+    _incoming: RequestIds | None = field(default=None, init=False)
+
+    def __post_init__(self):
+        self.permissions.refused = self._decisions.refused
+
+    def ensure_active(self):
+        if self.cancelled.is_set():
+            raise ClientCancelled()
+        if self._disconnected is not None and self._disconnected.is_set():
+            raise ClientError("客户端连接已断开，请重试。")
+        if self._incoming:
+            self._incoming.check()
+        if self.check_policy:
+            self.check_policy()
 
     def tool_status(self, text: str):
         self.on_flush(True)
@@ -83,15 +103,28 @@ class ClientTurn:
     def attach(self, process: JsonProcess) -> None:
         # Also flush a short final burst if a client goes silent without a
         # block-end event. Run on the producer thread, never after completion.
-        process.on_tick = lambda: self.on_flush(False)
+        last_check = 0.0
+
+        def tick():
+            nonlocal last_check
+            self.on_flush(False)
+            if self.check_policy and time.monotonic() - last_check > 0.25:
+                self.check_policy()
+                last_check = time.monotonic()
+
+        self._disconnected = getattr(process, "disconnected", None)
+        self._incoming = getattr(process, "incoming", None)
+        process.before_reply = self.ensure_active
+        process.on_tick = tick
 
     def ask(self, request: dict) -> dict:
         self.on_flush(True)
-        if self.cancelled.is_set():
-            raise ClientCancelled()
+        self.ensure_active()
         if not self.on_request:
             raise ClientError("客户端需要确认，请在 Zotero 中继续。")
-        return self.on_request(request)
+        answer = self._decisions.ask(self.on_request, request)
+        self.ensure_active()
+        return answer
 
     def report(self, model, effort) -> None:
         if self.on_usage and (clean(model) or clean(effort)):
@@ -151,9 +184,6 @@ def run_codex(turn: ClientTurn) -> str:
         turn.attach(process)
         initialize_codex(process)
         items: dict = {}
-        process.server_request = lambda message: codex_request(
-            message, turn.ask, items, turn.permissions
-        )
         configured = process.request(
             "config/read", {"cwd": str(turn.cwd), "includeLayers": False}
         ).get("config", {})
@@ -289,7 +319,19 @@ def run_codex(turn: ClientTurn) -> str:
                 elif item.get("type") == "commandExecution":
                     turn.tool_status("客户端正在执行命令…")
 
+        def permission(message):
+            values = message.get("params", {})
+            if (
+                terminal is not None
+                or not isinstance(values, dict)
+                or values.get("threadId") not in (None, session)
+                or (turn_id and values.get("turnId") not in (None, turn_id))
+            ):
+                return {"error": {"code": -32602, "message": "Inactive turn"}}
+            return codex_request(message, turn.ask, items, turn.permissions)
+
         process.notification = notice
+        process.server_request = permission
         try:
             response = process.request(
                 "turn/start",
@@ -358,7 +400,10 @@ def run_claude(turn: ClientTurn) -> str:
                 message = process.receive(deadline)
                 kind = message.get("type")
                 if kind == "control_request":
-                    process.send(claude_request(message, turn.ask, turn.permissions))
+                    turn.ensure_active()
+                    response = claude_request(message, turn.ask, turn.permissions)
+                    turn.ensure_active()
+                    process.send(response)
                 elif kind == "control_response":
                     envelope = message.get("response", {})
                     if envelope.get("request_id") == "zra-get_settings":
@@ -399,6 +444,10 @@ def run_claude(turn: ClientTurn) -> str:
                 elif kind == "result":
                     finished = True
                     if message.get("is_error") or message.get("subtype") != "success":
+                        if "not logged in" in str(message.get("result", "")).casefold():
+                            raise ClientError(
+                                "Claude Code 尚未登录，请点击“登录 Claude Code”。"
+                            )
                         raise ClientError(
                             "Claude Code 本轮未完成，请检查客户端登录、用量或模型。"
                         )
@@ -529,7 +578,11 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
                         turn.text(text)
                 elif update.get("sessionUpdate") in {"tool_call", "tool_call_update"}:
                     key = update.get("toolCallId")
-                    tool_calls[key] = {**tool_calls.get(key, {}), **update}
+                    if not isinstance(key, str) or not key.strip():
+                        return
+                    if requires_review(message, values):
+                        update = {**update, "requiresHumanApproval": True}
+                    tool_calls[key] = merge_acp_call(tool_calls.get(key, {}), update)
                     turn.tool_status(
                         "客户端正在联网检索…"
                         if str(tool_calls[key].get("title", "")).lower()
@@ -539,9 +592,13 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
 
             def permission(message):
                 params = message.get("params", {})
+                if not isinstance(params, dict):
+                    return {"error": {"code": -32602, "message": "Invalid parameters"}}
                 if params.get("sessionId") not in (None, session):
                     return {"error": {"code": -32602, "message": "Unknown session"}}
                 if message.get("method") == "session/request_permission":
+                    if requires_review(message):
+                        params = {**params, "requiresHumanApproval": True}
                     return acp_permission(
                         params, turn.ask, tool_calls, turn.permissions
                     )

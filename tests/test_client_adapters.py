@@ -262,6 +262,16 @@ def test_claude_preserves_native_tools_settings_and_stream(transport, resumed):
     assert deltas == ["回答"] and sessions[-1] == "saved" and process.closed
 
 
+def test_claude_login_error_is_not_a_tool_denial(transport):
+    process, turn, _, _, _ = transport
+    process.messages = [
+        {"type": "result", "is_error": True, "result": "Not logged in. secret"}
+    ]
+    with pytest.raises(ClientError, match="尚未登录") as error:
+        adapters.run_claude(turn)
+    assert "secret" not in str(error.value)
+
+
 def test_claude_failure_is_not_success(transport):
     process, turn, _, _, _ = transport
     process.messages = [
@@ -399,7 +409,8 @@ def test_acp_session_stream_permissions_and_replay(
         "selected",
         "selected",
     ]
-    assert len(approvals) == 3
+    # Even a qualified read title has no verified arguments in this trace.
+    assert len(approvals) == 4
     assert not any(method == "session/set_mode" for method, _ in process.calls)
     assert process.closed
 

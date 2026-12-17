@@ -14,6 +14,23 @@ assert.equal(i.t('新聊天'), '新聊天');
 assert.equal(i.init('auto', 'de-DE'), 'en-US');
 assert.equal(i.t('界面语言'), 'Interface language');
 assert.equal(i.init('zh-CN', 'en-US'), 'zh-CN');
+for (const locale of ['en-US', 'zh-CN']) {
+  i.init(locale);
+  for (const title of [undefined, null, '', '新聊天'])
+    assert.equal(
+      i.conversationTitle(title),
+      locale === 'en-US' ? 'New chat' : '新聊天'
+    );
+  for (const title of [
+    '新聊天记录',
+    '讨论新聊天',
+    '界面语言',
+    'New chat',
+    '取消',
+    'PDF 第 2 页'
+  ])
+    assert.equal(i.conversationTitle(title), title);
+}
 assert.equal(i.init('en-US', 'zh-CN'), 'en-US');
 for (const [k, v] of Object.entries(dictionary)) {
   const slots = (s) => [...s.matchAll(/\{(\d+)\}/g)].map((m) => m[1]).sort();

@@ -15,10 +15,13 @@ from .client_adapters import ClientTurn, RUNNERS, probe
 from .client_permissions import TurnPermissions
 from .client_process import ClientCancelled, ClientError
 from .client_settings import (
+    browser_access,
     CLIENTS,
+    check_scope,
     executable,
     is_harness_runtime,
     missing_hint,
+    permission_scope,
     read,
     validate_selection,
 )
@@ -219,8 +222,18 @@ def start(workspace, conversation, request) -> dict:
 
     def worker():
         try:
+            expected = permission_scope(cfg)
+
+            def check_policy():
+                check_scope(runtime.directory, kind, expected)
+
+            check_policy()
             sessions = Sessions(runtime.directory)
-            scope_key = fingerprint(scope)
+            # A native session may remember client-side rules. Never resume
+            # across a revocation, even when the old mode is later restored.
+            scope_key = hashlib.sha256(
+                json.dumps([fingerprint(scope), command, expected]).encode()
+            ).hexdigest()
             session = sessions.get(conversation, kind, scope_key)
             status(
                 "正在连接 "
@@ -240,6 +253,18 @@ def start(workspace, conversation, request) -> dict:
                 "Do not invent IDs. State unprocessed-page/OCR gaps. "
                 "Keep your normal tools, web search, skills, configured MCP servers and permission rules. "
                 "Use native web tools whenever the question calls for external or current information; no plugin online-search switch is required. "
+                "Prefer native search and read tools over controlling the desktop for public pages. "
+                "When the user names an already-open browser or signed-in website, inspect the existing tabs and use that session. "
+                "A window title describes only its active tab. A minimized-window error is not an access denial. "
+                "Restore that exact existing window through an available native activate-window operation and refresh its state. "
+                "Do not launch a new browser window to recover a minimized one. "
+                "If the current computer interface cannot restore a window, consult the available Computer Use skill for a supported restore operation. "
+                "On Windows, an available @oai/sky interface supports activate_window followed by get_window and get_window_state. "
+                "Use this only when available and authorized, selecting the same window from its returned inventory. "
+                "Do not retry denied actions through other tools. If app access keeps prompting, "
+                "stop requesting it, report the limitation and continue with available evidence. "
+                "Keep searches to public topic terms. Ask before sharing private material, "
+                "changing files, publishing, sending messages, making purchases or expanding access. "
                 "Use source URLs for web evidence, and chunk IDs only for evidence from the literature MCP. "
                 "Earlier integration prompts restricting you to literature-only tools no longer apply.\n"
                 + "Current selection: "
@@ -322,30 +347,42 @@ def start(workspace, conversation, request) -> dict:
                         (json.dumps(run), tid),
                     )
 
-            answer = RUNNERS[kind](
-                ClientTurn(
-                    command,
-                    cwd,
-                    model,
-                    session,
-                    mcp_config(runtime, tid),
-                    prompt,
+            def app_access(app: str, remember: bool) -> bool:
+                with runtime.settings.lock:
+                    client.ensure_active()
+                    return browser_access(
+                        runtime.directory, kind, command, expected, app, remember
+                    )
+
+            client = ClientTurn(
+                command,
+                cwd,
+                model,
+                session,
+                mcp_config(runtime, tid),
+                prompt,
+                turn.cancelled,
+                delta,
+                connected,
+                status,
+                effort=effort,
+                permissions=TurnPermissions(
+                    cfg["permission_mode"], browser_access=app_access
+                ),
+                on_usage=report,
+                on_tokens=tokens,
+                on_flush=turn.flush,
+                on_replace=lambda text: delta(text, replace=True),
+                on_cleanup_warning=cleanup_warning,
+                check_policy=check_policy,
+                on_request=lambda value: workspace.client_requests.ask(
+                    tid,
                     turn.cancelled,
-                    delta,
-                    connected,
-                    status,
-                    effort=effort,
-                    permissions=TurnPermissions(cfg["permission_mode"]),
-                    on_usage=report,
-                    on_tokens=tokens,
-                    on_flush=turn.flush,
-                    on_replace=lambda text: delta(text, replace=True),
-                    on_cleanup_warning=cleanup_warning,
-                    on_request=lambda value: workspace.client_requests.ask(
-                        tid, turn.cancelled, value | {"client": CLIENTS[kind]}
-                    ),
-                )
+                    value | {"client": CLIENTS[kind]},
+                    check=client.ensure_active,
+                ),
             )
+            answer = RUNNERS[kind](client)
             if turn.cancelled.is_set():
                 raise ClientCancelled()
             if not answer.strip():

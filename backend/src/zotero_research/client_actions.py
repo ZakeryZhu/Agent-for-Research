@@ -70,6 +70,24 @@ _LOOP = re.compile(
     r"""for (u|url|link) in ([^\n]+);[ \t]*do[ \t\n]+"""
     r"""(?:/usr/bin/)?curl (?:-sI|-Is|-I|--head) "\$\1" *\| *grep -i '\^location:'[ \t]*[;\n][ \t]*done"""
 )
+_PROCESS_NAME = r"(?:chrome|msedge|firefox|zotero)(?:\.exe)?"
+_PROCESS_PROPERTY = r"(?:Id|ProcessName|Name|MainWindowTitle|MainWindowHandle|Responding|CPU|WorkingSet|StartTime)"
+_PROCESSES = re.compile(
+    r"Get-Process[ \t]+(?:-Name[ \t]+)?(?P<names>"
+    + _PROCESS_NAME
+    + r"(?:[ \t]*,[ \t]*"
+    + _PROCESS_NAME
+    + r")*)"
+    r"(?:[ \t]+-ErrorAction[ \t]+(?:SilentlyContinue|Stop))?"
+    r"(?:[ \t]*\|[ \t]*Where-Object[ \t]+\{[ \t]*\$_\.MainWindowTitle[ \t]*\})?"
+    r"(?:[ \t]*\|[ \t]*Select-Object[ \t]+(?:-Property[ \t]+)?"
+    + _PROCESS_PROPERTY
+    + r"(?:[ \t]*,[ \t]*"
+    + _PROCESS_PROPERTY
+    + r")*)?"
+    r"(?:[ \t]*\|[ \t]*(?:Format-Table(?:[ \t]+-AutoSize)?|ConvertTo-Json(?:[ \t]+-Compress)?))?",
+    re.I,
+)
 
 
 def _public_url(url: str) -> bool:
@@ -205,6 +223,13 @@ def command_action(command: str) -> Action | None:
     if not isinstance(command, str) or not 0 < len(command) <= 32768:
         return None
     command = command.strip(" \t\n")
+    if match := _PROCESSES.fullmatch(command):
+        return Action(
+            "查看应用运行状态",
+            match["names"],
+            "仅查询指定应用的进程状态，不启动、停止应用或读取网页。",
+            ("process_status", match["names"].lower().replace(" ", "")),
+        )
     if match := _CHROME.fullmatch(command):
         return _page(match[1], "chrome-tab")
     if match := _OPEN.fullmatch(command):
@@ -226,7 +251,7 @@ def tool_action(name: str, args: dict) -> Action | None:
     """Only the client's built-in, structured operations are eligible here."""
     if not isinstance(name, str) or not isinstance(args, dict):
         return None
-    if name in ("Bash", "bash", "PowerShell", "powershell", "run_command"):
+    if name in ("Bash", "bash", "PowerShell", "powershell", "pwsh", "run_command"):
         field = "CommandLine" if name == "run_command" else "command"
         if set(args) - {
             field,

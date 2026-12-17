@@ -23,12 +23,14 @@
 </div>
 
 <p align="center">
-  <a href="assets/screenshots/paper-reading-en.png?raw=1">
-    <img src="assets/screenshots/paper-reading-en.png" alt="Zotero 左侧显示 Transformer 架构图，右侧展示针对图 1 的提问、研究进展、回答开头、Token 用量与缓存命中率" width="960" />
+  <a href="assets/screenshots/paper-reading-zh-CN.png?raw=1">
+    <img src="assets/screenshots/paper-reading-zh-CN.png" alt="Zotero 左侧是 Transformer 架构图，右侧是中文提问、研究进展和带有原文引用的回答，底部显示索引就绪及缓存命中率" width="960" />
   </a>
   <br />
-  <sub><i>在 Zotero 里直接问论文中的<a href="https://arxiv.org/abs/1706.03762">图 1</a>，边看研究进展，边读对 Transformer 架构的解释。</i></sub>
+  <sub><i>对照论文中的<a href="https://arxiv.org/abs/1706.03762">图 1</a>，用一个翻译例子看懂 Transformer 的三种注意力。</i></sub>
 </p>
+
+https://github.com/user-attachments/assets/053e079b-9245-4b85-a301-32dfd4928acd
 
 ---
 

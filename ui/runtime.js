@@ -52,12 +52,36 @@ var ZRAI18n = (() => {
     locale = resolve(preference, hostLocale);
     return locale;
   }
+  // The server joins a known label and action around a provider diagnostic.
+  // Only translate the app's own text, even if the diagnostic looks like a key.
+  function rateLimitProgress(text) {
+    const parts =
+      /^(模型[^（]+)（HTTP 429）(?:；(服务商未提供更具体的原因)|：(.+?))(?:。([^。]+。))?$/.exec(
+        text
+      );
+    if (!parts || !Object.hasOwn(strings, parts[1])) return text;
+    const [, label, fallback, detail, step] = parts;
+    const reason = detail || t(fallback);
+    const status = `${t(label)} (HTTP 429). ${reason}`;
+    // Completed tasks have a diagnostic but no retry or stop action.
+    if (!step) return status;
+    const action = t(step);
+    if (action === step) return `${status}。${step}`;
+    const end = /[.!?。！？]$/.test(reason) ? '' : '.';
+    return `${status}${end} ${action}`;
+  }
   function t(key, ...values) {
     if (typeof key !== 'string') return key;
     if (locale === 'zh-CN') return format(key, values);
     values = values.map((v, n) => (messageSlots[key]?.includes(n) ? t(v) : v));
     if (Object.prototype.hasOwnProperty.call(strings, key))
       return format(strings[key], values);
+    if (
+      !values.length &&
+      key.startsWith('模型') &&
+      key.includes('（HTTP 429）')
+    )
+      return rateLimitProgress(key);
     // Legacy status/progress responses contain rendered sentences, not keys.
     // Match the entire known sentence; never replace words inside arbitrary text.
     if (!values.length)
@@ -110,6 +134,11 @@ var ZRAI18n = (() => {
   }
   return {
     t,
+    conversationTitle(title) {
+      // The store uses this exact value until the first question names the chat.
+      // Never pass custom titles or text taken from questions through t().
+      return !title || title === '新聊天' ? t('新聊天') : title;
+    },
     isLabel(key, value) {
       return (
         key === value || (Object.hasOwn(strings, key) && strings[key] === value)
