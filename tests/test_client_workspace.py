@@ -16,6 +16,7 @@ from test_research_tools import literature as literature
 from zotero_research import client_login, client_settings, client_workspace
 from zotero_research.api import TaskInput, create_app
 from zotero_research.client_process import ClientCancelled, ClientError
+from zotero_research.client_results import INLINE_BYTES, inline_json
 from zotero_research.research_tools import ResearchTools
 
 CHUNK = "doc_0123456789abcdef_chunk_0000"
@@ -100,6 +101,114 @@ def test_no_api_key_stream_citation_history_and_resume(client_runtime, monkeypat
     assert (
         client_workspace.Sessions(rt.directory).get(cid, "claude", "anything") is None
     )
+
+
+def test_skill_is_one_turn_only_and_does_not_change_question(
+    client_runtime, monkeypatch
+):
+    rt, _ = client_runtime
+    prompts = []
+    sessions = []
+
+    def runner(turn):
+        prompts.append(turn.prompt)
+        sessions.append(turn.session)
+        turn.on_session("test-session")
+        return "ok"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    cid = rt.store.create_conversation()
+    skill = {"name": "Methods", "content": "Output a numbered comparison"}
+    for options in ({}, {"custom_skill": skill}, {}, {}):
+        task = ask(rt, cid, **options)
+        result = finish(rt, task)
+        assert result["status"] == "completed"
+        assert result["question"] == "中文问题"
+    assert sessions == [None, None, None, "test-session"]
+    assert [p.count(skill["content"]) for p in prompts] == [0, 1, 0, 0]
+    assert all(p.endswith("中文问题") for p in prompts)
+
+
+@pytest.mark.parametrize("kind", list(client_settings.CLIENTS))
+def test_client_reads_only_charge_delivered_spans(client_runtime, monkeypatch, kind):
+    rt, _ = client_runtime
+    observed = []
+
+    def runner(turn):
+        tid = turn.mcp["args"][turn.mcp["args"].index("--task") + 1]
+        tools = ResearchTools(rt, tid)
+        turn.on_session("inline-" + kind)
+        observed.append(turn.prompt)
+        first = tools.call(
+            "document_read", {"document_id": "doc_mcp_fixture", "limit": 10}
+        )
+        assert first["next_offset"] == 1
+        assert set(rt.store.read_ids(tid)) == {CHUNK}
+        page = tools.call(
+            "document_read", {"document_id": "doc_mcp_fixture", "offset": 1}
+        )
+        assert page["next_offset"] is None
+        assert len(inline_json(page).encode()) <= INLINE_BYTES
+        chunk = page["chunks"][0]
+        assert chunk["pages"] == [2]
+        assert chunk["next_offset"] == len(chunk["text"]) < chunk["total_chars"]
+        with rt.store.connect() as db:
+            got = db.execute(
+                "SELECT start,end,full FROM task_deliveries WHERE task_id=? AND chunk_id=?",
+                (tid, chunk["chunk_id"]),
+            ).fetchone()
+        assert tuple(got) == (0, len(chunk["text"]), 0)
+        pieces = [chunk["text"]]
+        while chunk["next_offset"] is not None:
+            chunk = tools.call(
+                "chunk_read",
+                {"chunk_id": chunk["chunk_id"], "offset": chunk["next_offset"]},
+            )
+            assert len(inline_json(chunk).encode()) <= INLINE_BYTES
+            assert chunk["text"] and chunk["offset"] == sum(map(len, pieces))
+            pieces.append(chunk["text"])
+        assert "".join(pieces) == "第二页：ocean evidence " + "长文" * 4000
+        return "文献证据 [" + CHUNK + "]"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, kind, runner)
+    cid = rt.store.create_conversation()
+    tid = rt.chat.start(
+        cid,
+        TaskInput(
+            question="这两篇文献有什么差异",
+            agent_backend=kind,
+            request_id=str(uuid.uuid4()),
+            scope={"mode": "all"},
+        ),
+    )["task_id"]
+    assert finish(rt, tid)["status"] == "completed"
+    assert (
+        "next_offset" in observed[0] and "Do not use terminal commands" in observed[0]
+    )
+    assert rt.chat.detail(cid, tid)["references"][0]["chunk_id"] == CHUNK
+
+
+def test_strict_paper_selection_never_drops_an_id(client_runtime):
+    rt, _ = client_runtime
+    first = rt.registry.rows(True)[0]["source_id"]
+    pick = {"mode": "attachments", "require_all": True, "source_ids": [first]}
+    assert rt.registry.snapshot(pick)["coverage"]["total"] == 1
+    with pytest.raises(ValueError, match="重新选择"):
+        rt.registry.snapshot({**pick, "source_ids": [first, "missing"]})
+
+
+@pytest.mark.parametrize(
+    "skill",
+    [
+        {"name": "Test", "content": "   "},
+        {"name": "Test", "content": "a" * 24001},
+        {"name": "Test", "content": "test", "command": "placeholder"},
+        {"name": "Test", "path": "SKILL.md"},
+    ],
+)
+def test_invalid_skill_payload_rejected(skill):
+    with pytest.raises(ValueError):
+        TaskInput(question="Question", custom_skill=skill, request_id="test-task")
 
 
 def test_cancel_revokes_scoped_tools_and_preserves_partial(client_runtime, monkeypatch):

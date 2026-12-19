@@ -463,6 +463,13 @@ class StageRegistry(EnhancementRegistry, SourceRegistry):
         else:
             snap = super().snapshot(selection)
         rows = snap["attachments"]
+        if selection.get("mode") == "attachments" and selection.get("require_all"):
+            if not rows or {r["source_id"] for r in rows} != set(
+                selection.get("source_ids", [])
+            ):
+                raise ValueError("部分勾选的文献已移除或不在同步范围内，请重新选择。")
+            if any(r["status"] in ("unavailable", "excluded") for r in rows):
+                raise ValueError("部分勾选的 PDF 不可用，请先下载或取消勾选。")
         for r in rows:
             available = r["status"] not in ("unavailable", "excluded")
             r["metadata_ready"] = True

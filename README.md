@@ -18,7 +18,7 @@ Read papers, search your library and the web, and follow citations back to their
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0969da?style=flat-square" width="82" height="20" alt="License: MIT" /></a>
 </p>
 
-[**Download (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.69/zotero-research-agent-0.3.54.xpi) · [Install](#quick-install) · [Docs](#documentation--guides) · [简体中文](README.zh-CN.md)
+[**Download (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.72/zotero-research-agent-0.3.55.xpi) · [Install](#quick-install) · [Docs](#documentation--guides) · [简体中文](README.zh-CN.md)
 
 </div>
 
@@ -79,7 +79,7 @@ Your chat model receives your question, relevant context, and excerpts from the 
 
 ## Quick Install
 
-1. **Install the plugin** — [**Download for Zotero (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.69/zotero-research-agent-0.3.54.xpi). In Zotero, open **Tools → Plugins**, click the gear icon, choose **Install Plugin From File…**, and select the downloaded `.xpi`.
+1. **Install the plugin** — [**Download for Zotero (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.72/zotero-research-agent-0.3.55.xpi). In Zotero, open **Tools → Plugins**, click the gear icon, choose **Install Plugin From File…**, and select the downloaded `.xpi`.
 2. **Finish runtime setup** — Keep Zotero open while it downloads and verifies the matching local runtime (~2 GB for setup, plus space for optional OCR resources and indexes). Once the runtime connects, you can start chatting while optional OCR components finish installing.
 3. **Connect a model or client** — Open **Settings → Agent for Research → Model services**. For API access, choose a provider, enter your API key, select a model, and click **Add and test selected models**. For a local client, sign in under **Direct client connection**. Choose your model or client in the chat box, open a PDF, and ask a question.
 
@@ -93,7 +93,7 @@ Your chat model receives your question, relevant context, and excerpts from the 
 
 <br />
 
-- **Version pairing** — Release **v0.3.69** pairs Zotero plugin **0.3.54** with runtime **0.3.69** and supports optional browser extension **0.2.11**. ([Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.69))
+- **Version pairing** — Release **v0.3.72** pairs Zotero plugin **0.3.55** with runtime **0.3.72** and supports optional browser extension **0.2.11**. ([Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.72))
 - **Standard upgrade** — Install the new `.xpi` over your existing plugin to keep your settings, conversations, and indexes. Plugin version `0.3.46` and earlier require one manual upgrade. Later versions follow Zotero's automatic update setting.
 - **Upgrading from runtime ≤ 0.3.60** — Let the download finish, complete active tasks, restart your computer once, and reopen Zotero. Newer runtimes wait for active tasks to finish before switching automatically.
 - **macOS Gatekeeper** — The native macOS runtime is not notarized by Apple. See [Apple's instructions](https://support.apple.com/en-us/102445).

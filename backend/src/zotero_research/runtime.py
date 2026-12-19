@@ -552,6 +552,7 @@ class PluginWorkspace(ChatWorkspace):
                     },
                 },
             )
+            skill = getattr(request, "custom_skill", None)
             turn = ChatTurn(
                 tid,
                 mid,
@@ -560,6 +561,7 @@ class PluginWorkspace(ChatWorkspace):
                 online_search_key=online_search_key,
                 browser_binding=browser_binding,
                 online_routes=online_routes,
+                custom_skill_prompt=skill.prompt() if skill else "",
             )
             if browser_binding:
                 self.store.record_event(

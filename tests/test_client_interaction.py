@@ -247,6 +247,7 @@ ACP_ALWAYS = {"optionId": "always", "kind": "allow_always", "name": "Always"}
         antigravity_call(),
         antigravity_call("library_list", limit=10),
         antigravity_call("library_search", query="ocean"),
+        antigravity_call("library_search", query="ocean", offset=2, limit=10),
         antigravity_call("document_read", document_id="paper"),
         antigravity_call("chunk_read", chunk_id="passage"),
         antigravity_call("citation_get", document_id="paper"),

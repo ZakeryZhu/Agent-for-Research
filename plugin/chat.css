@@ -1029,9 +1029,6 @@
   max-width: 160px;
   flex: 0 1 auto;
 }
-.zra-model {
-  max-width: 42%;
-}
 .zra-model-control {
   display: flex;
   align-items: center;
@@ -1340,6 +1337,240 @@
 }
 .zra .zra-tools .zra-picker {
   flex-shrink: 1;
+}
+.zra .zra-paper-toggle {
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+  gap: 3px;
+  font-size: 12px;
+  line-height: 1.4;
+  border-radius: 5px;
+  color: color-mix(in srgb, var(--ink, #222) 75%, var(--paper, #fff));
+  flex: none;
+  padding: 3px;
+  min-height: 27px;
+}
+.zra-paper-toggle span {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zra-paper-toggle svg {
+  width: 14px;
+  height: 14px;
+}
+.zra-paper-toggle svg:last-child {
+  width: 11px;
+  height: 11px;
+}
+.zra-paper-panel {
+  position: absolute;
+  left: 5px;
+  z-index: 8;
+  width: min(398px, calc(100% - 10px));
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  font-size: 13px;
+  line-height: 1.45;
+  background: var(--paper, #fff);
+  border-radius: 12px;
+  border: 1px solid rgb(0 0 0 / 14%);
+  box-shadow: 0 4px 20px rgb(0 0 0 / 12%);
+  overflow: auto;
+}
+.zra .zra-paper-panel > *:not(.zra-paper-list) {
+  flex: none;
+}
+.zra .zra-paper-search {
+  width: 100%;
+  padding: 6px 8px;
+  background: rgb(0 0 0 / 5%);
+  border-radius: 6px;
+  appearance: none;
+}
+.zra-paper-tabs,
+.zra-paper-footer {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+  font-size: 12px;
+}
+.zra .zra-paper-tabs button {
+  flex: 1 0 auto;
+}
+@container zra-chat (max-width: 410px) {
+  .zra-paper-tabs:lang(en) {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.zra .zra-paper-panel button {
+  border-radius: 6px;
+  padding: 4px 6px;
+  min-height: 25px;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.zra .zra-paper-tabs button[aria-pressed='true'],
+.zra .zra-paper-panel button:enabled:hover,
+.zra .zra-paper-toggle:hover,
+.zra .zra-paper-row:hover {
+  background: rgb(0 0 0 / 6%);
+}
+.zra .zra-paper-tabs button[aria-pressed='true'] {
+  font-weight: 600;
+}
+.zra .zra-paper-add {
+  align-self: flex-start;
+  color: #2660a4;
+}
+.zra-paper-list {
+  display: flex;
+  flex-direction: column;
+  overflow: auto;
+  overscroll-behavior: contain;
+  min-height: 44px;
+  padding: 2px 0;
+  overflow-wrap: anywhere;
+}
+.zra-paper-list > * {
+  flex: none;
+}
+.zra .zra-paper-panel .zra-paper-folder {
+  gap: 6px;
+  padding: 7px 5px;
+  font-size: 13px;
+  justify-content: flex-start;
+}
+.zra-paper-folder svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+}
+.zra-paper-folder svg:first-child {
+  width: 12px;
+  height: 12px;
+}
+.zra-paper-folder[aria-expanded='false'] svg:first-child {
+  transform: rotate(-90deg);
+}
+.zra-paper-folder span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.zra-paper-folder small,
+.zra-paper-note {
+  color: color-mix(in srgb, var(--ink, #222) 65%, var(--paper, #fff));
+  font-size: 12px;
+}
+.zra-paper-folder small {
+  margin-inline-start: auto;
+}
+.zra-paper-note {
+  padding: 5px 6px;
+}
+.zra-paper-row {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  border-radius: 6px;
+  padding: 6px;
+  cursor: pointer;
+}
+.zra .zra-paper-row input[type='checkbox'] {
+  appearance: auto;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  accent-color: var(--ink, #222);
+  cursor: pointer;
+}
+.zra-paper-row > span {
+  min-width: 0;
+}
+.zra-paper-row > span > * {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.zra-paper-row small {
+  color: color-mix(in srgb, var(--ink, #222) 67%, var(--paper, #fff));
+  font-size: 11px;
+}
+.zra-paper-warning {
+  color: #95600d;
+}
+.zra-paper-footer {
+  border-top: 1px solid rgb(0 0 0 / 10%);
+  padding-top: 7px;
+}
+.zra .zra-paper-clear {
+  margin-right: auto;
+}
+.zra .zra-paper-panel .zra-paper-confirm,
+.zra .zra-paper-panel .zra-paper-confirm:enabled:hover {
+  background: var(--ink, #222);
+  color: var(--paper, #fff);
+  padding-inline: 10px;
+}
+.zra-skill-choices {
+  max-height: 112px;
+  overflow: auto;
+  margin-bottom: 6px;
+}
+.zra .zra-active-skill,
+.zra-skill-choices button {
+  display: block;
+  padding: 4px 8px;
+  font-size: 12px;
+  border-radius: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.zra .zra-active-skill,
+.zra .zra-skill-choices button:is(:hover, :focus) {
+  background: rgb(34 98 153 / 10%);
+  color: #195b92;
+}
+.zra .zra-active-skill {
+  margin-bottom: 6px;
+}
+.zra-settings .zra-skill-list {
+  margin-top: 10px;
+}
+.zra-settings .zra-skill-form:not(:empty) {
+  margin-top: 12px;
+}
+.zra-settings .zra-skill-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.zra-settings .zra-skill-actions input {
+  flex: 1 1 180px;
+}
+.zra-settings .zra-skill-preview {
+  max-height: 210px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  font: inherit;
+  font-size: 13px;
+  overflow: auto;
+  background: rgb(0 0 0 / 4%);
+  border-radius: 8px;
+  padding: 12px;
+}
+.zra-settings .zra-skill-import .zra-integration-name {
+  font-size: 14px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .zra-index-strip {
   flex: none;
@@ -2437,8 +2668,7 @@
     .zra-service-card,
     .zra-client-card,
     .zra-online-subsection,
-    .zra-processing-settings > fieldset,
-    .zra-skill-card
+    .zra-processing-settings > fieldset
   ) {
   border: 1px solid var(--settings-divider);
   border-radius: 12px;
@@ -2446,12 +2676,7 @@
   min-width: 0;
   box-sizing: border-box;
 }
-.zra-settings
-  :is(
-    .zra-online-subsection,
-    .zra-processing-settings > fieldset,
-    .zra-skill-card
-  ) {
+.zra-settings :is(.zra-online-subsection, .zra-processing-settings > fieldset) {
   margin: 0;
   padding: var(--settings-card-padding);
 }
@@ -2616,8 +2841,7 @@
   :is(
     .zra-card-heading strong,
     .zra-online-subsection h3,
-    .zra-processing-settings h3,
-    .zra-skill-card h3
+    .zra-processing-settings h3
   ) {
   font-size: 16px;
   font-weight: 550;
@@ -2638,8 +2862,7 @@
   font-size: 12px;
 }
 .zra-settings .zra-card-body > p,
-.zra-settings .zra-online-subsection > .zra-note,
-.zra-settings .zra-skill-card > .zra-note {
+.zra-settings .zra-online-subsection > .zra-note {
   margin: 0;
 }
 .zra-settings .zra-service-footer,

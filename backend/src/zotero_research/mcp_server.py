@@ -9,6 +9,7 @@ from mcp.server.context import ServerRequestContext
 import mcp_types as types
 
 from . import VERSION
+from .client_results import inline_json
 from .tool_client import ToolClient
 from .tool_contracts import TOOLS, validate_arguments
 
@@ -32,11 +33,16 @@ def create_server(client: ToolClient) -> Server:
                 is_error=True,
                 content=[types.TextContent(type="text", text=str(exc))],
             )
+        # Task clients consume text. Avoid sending the same passages a second
+        # time as structuredContent. Standalone MCP integrations keep both.
         return types.CallToolResult(
-            structured_content=value,
+            structured_content=None if client.task_id else value,
             content=[
                 types.TextContent(
-                    type="text", text=json.dumps(value, ensure_ascii=False)
+                    type="text",
+                    text=inline_json(value)
+                    if client.task_id
+                    else json.dumps(value, ensure_ascii=False),
                 )
             ],
         )

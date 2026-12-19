@@ -1137,11 +1137,16 @@ class ResearchAgent:
         from .task_intent import resolve_task_intent
 
         task_intent = resolve_task_intent(self.store, task_id, persist=True)
-        review_instructions = load_review_skill(
+        # Explicit instructions take precedence over automatic review templates.
+        # Keep them out of the system message, retrieval query and chat title.
+        custom = getattr(current_turn(task_id), "custom_skill_prompt", "")
+        review_instructions = custom or load_review_skill(
             question, self.config.review_skill_enabled, intent=task_intent
         )
         task_context += review_instructions
-        if review_instructions:
+        if custom:
+            self.store.record_event(task_id, "技能", "已加载自定义技能", {})
+        elif review_instructions:
             self.store.record_event(
                 task_id, "技能", "文献综述技能已加载", {"version": 2}
             )

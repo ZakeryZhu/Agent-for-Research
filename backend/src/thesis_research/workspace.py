@@ -209,6 +209,7 @@ class ChatTurn:
     online_search_key: str | None = field(default=None, repr=False)
     browser_binding: object | None = field(default=None, repr=False)
     online_routes: object | None = field(default=None, repr=False)
+    custom_skill_prompt: str = field(default="", repr=False)
 
     def on_delta(self, text, *, replace=False):
         self.partial = text if replace else self.partial + text

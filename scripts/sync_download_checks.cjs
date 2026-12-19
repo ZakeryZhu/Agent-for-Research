@@ -9,6 +9,8 @@ let observer,
 const window = { performance, setTimeout, clearTimeout };
 const context = {
   rootURI: 'test://',
+  PathUtils: { join: path.join },
+  IOUtils: { exists: async () => false },
   pluginID: 'test',
   Services: {
     uuid: { generateUUID: () => '{test-client}' },
@@ -39,6 +41,10 @@ const context = {
   }
 };
 vm.createContext(context);
+vm.runInContext(
+  fs.readFileSync(path.join(__dirname, '../plugin/custom-skills.js'), 'utf8'),
+  context
+);
 vm.runInContext(
   fs.readFileSync(path.join(__dirname, '../plugin/controller.js'), 'utf8'),
   context

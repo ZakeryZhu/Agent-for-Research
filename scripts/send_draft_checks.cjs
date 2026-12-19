@@ -25,6 +25,7 @@ function setup() {
     selection = deferred(),
     submitted = [];
   a.conversation = 'chat-a';
+  a.getPref = (_key, fallback) => fallback;
   a.draft = '这出自哪篇文献';
   a.quote = { text: 'Cheng 的学位论文', source_message_id: 210 };
   a.render = () => {};
@@ -70,19 +71,48 @@ function setup() {
     model: '',
     backend: 'codex'
   });
+  const skill = { name: 'custom', content: 'Use a timeline', enabled: true };
+  a.supportsSkills = true;
+  a.skills = { entries: [skill] };
+  a.selectedSkill = skill;
+  a.pickedPapers = ['one', 'two'];
+  let choice;
+  a.selection = (selected) => {
+    choice = selected;
+    return selection.promise;
+  };
   sending = a.send('从 Zotero 使用 Codex', true);
-  selection.resolve({ mode: 'all' });
+  a.pickedPapers = [];
+  selection.resolve({ mode: 'attachments', source_ids: ['one', 'two'] });
   await sending;
+  assert.deepEqual(choice, ['one', 'two']);
+  assert.deepEqual(
+    { ...submitted[0].custom_skill },
+    { name: skill.name, content: skill.content }
+  );
+  assert.equal(a.selectedSkill, null);
+  assert.equal(submitted[0].question, '从 Zotero 使用 Codex');
   assert.equal(submitted[0].agent_backend, 'codex');
   assert.equal(submitted[0].model_choice, null);
   assert.equal(submitted[0].online_search, false);
   ({ a, selection } = setup());
+  a.skills = { entries: [skill] };
+  a.selectedSkill = skill;
+  await assert.rejects(a.send(a.draft), /自定义技能/);
+  a.supportsSkills = true;
   sending = a.send(a.draft);
   selection.reject(Error('scope failure'));
   await assert.rejects(sending);
+  assert.equal(a.selectedSkill, skill);
   assert.equal(a.draft, '这出自哪篇文献');
   assert.equal(a.quote.source_message_id, 210);
   assert.equal(a.submitting, false);
+  const disabled = { ...skill, enabled: false };
+  a.skills.entries = [disabled];
+  await assert.rejects(a.send(a.draft), /技能列表已变化/);
+  a.selectedSkill = disabled;
+  await assert.rejects(a.send(a.draft), /技能列表已变化/);
+  assert.equal(a.draft, '这出自哪篇文献');
   ({ a, selection } = setup());
   sending = a.send(a.draft);
   a.draft = '新草稿';

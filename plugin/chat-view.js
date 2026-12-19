@@ -196,6 +196,7 @@ var ZRAChatView = (() => {
         this.doc,
         'pointerdown',
         (e) => {
+          if (!this.paperPicker.contains(e.target)) this.paperPicker.close();
           if (
             !this.citationPopover.hidden &&
             !this.citationPopover.contains(e.target) &&
@@ -227,6 +228,10 @@ var ZRAChatView = (() => {
       );
       this.listen(this.doc, 'keydown', (e) => {
         if (e.key !== 'Escape') return;
+        if (!this.paperPicker.panel.hidden) {
+          this.paperPicker.close(true);
+          return;
+        }
         if (!this.citationPopover.hidden || this.citationTimer) {
           this.citationAnchor?.focus({ preventScroll: true });
           this.closeCitation();
@@ -258,6 +263,7 @@ var ZRAChatView = (() => {
       });
       this.listen(win, 'resize', () => {
         this.closeCitation();
+        this.paperPicker.position();
         this.resizeInput();
         this.placeQuote();
       });
@@ -265,6 +271,7 @@ var ZRAChatView = (() => {
         this.sizeObserver = new win.ResizeObserver((entries) => {
           for (const entry of entries) {
             if (entry.target === this.box) {
+              this.paperPicker.position();
               if (
                 entry.contentRect.width > 0 &&
                 this.viewWidth !== entry.contentRect.width
@@ -308,6 +315,7 @@ var ZRAChatView = (() => {
       this.listeners.push(() => node.removeEventListener(type, fn, options));
     }
     destroy() {
+      this.paperPicker.close();
       this.closeCitation();
       this.listeners.splice(0).forEach((remove) => remove());
       this.observer?.disconnect();
@@ -1169,7 +1177,22 @@ var ZRAChatView = (() => {
       this.inputSizer = this.el('div', '\u200b', 'zra-input-sizer');
       this.inputSizer.setAttribute('aria-hidden', 'true');
       this.inputArea.append(this.inputSizer, this.input);
-      this.composer.append(this.quoteCard, this.shotEditor, this.inputArea);
+      this.skillChoices = this.el('div', undefined, 'zra-skill-choices');
+      this.skillChoices.setAttribute('role', 'group');
+      this.skillChoices.setAttribute('aria-label', zraT('本次提问使用的技能'));
+      this.activeSkill = this.button(
+        zraT('不使用自定义技能'),
+        () => this.chooseSkill(null),
+        'zra-active-skill'
+      );
+      this.activeSkill.hidden = this.skillChoices.hidden = true;
+      this.composer.append(
+        this.quoteCard,
+        this.shotEditor,
+        this.activeSkill,
+        this.skillChoices,
+        this.inputArea
+      );
       this.recoverDraft = this.button(
         zraT('恢复未发送内容'),
         () => this.app.recoverDraft(),
@@ -1189,6 +1212,10 @@ var ZRAChatView = (() => {
         this.renderComposer();
       });
       const sendQuestion = async () => {
+        if (!this.skillChoices.hidden) {
+          this.skillChoices.firstElementChild.focus();
+          return;
+        }
         await this.app.send(
           this.input.value,
           !this.onlineSearch.hidden &&
@@ -1201,7 +1228,8 @@ var ZRAChatView = (() => {
       this.composer.append(tools);
       const researchTools = this.el('div', undefined, 'zra-research-tools');
       tools.append(researchTools);
-      this.scope = this.picker(researchTools, zraT('研究范围'), 'scope');
+      this.scope = this.scopePicker(researchTools);
+      this.paperPicker = new ZRAPaperPicker(this, researchTools, icon);
       this.buildModelMenu(tools);
       this.capture = this.button(
         zraT('截图提问：框选当前 PDF 区域'),
@@ -1211,8 +1239,13 @@ var ZRAChatView = (() => {
       );
       researchTools.append(this.capture, this.onlineSearch);
       this.scope.select.onchange = () => {
+        if (this.scope.select.value === 'pick') {
+          this.renderScope();
+          this.paperPicker.open();
+          return;
+        }
         this.app.setPref('scope', this.scope.select.value);
-        this.app.render();
+        this.app.setPapers(null);
       };
       this.send = this.button(
         zraT('发送问题'),
@@ -1230,6 +1263,7 @@ var ZRAChatView = (() => {
       this.input.addEventListener('input', () => {
         this.app.draft = this.input.value;
         this.resizeInput();
+        this.renderSkills();
         for (const view of this.app.visibleViews())
           if (view !== this) view.syncDraft();
       });
@@ -1244,6 +1278,19 @@ var ZRAChatView = (() => {
         }, 0);
       });
       this.input.addEventListener('keydown', (e) => {
+        if (!this.skillChoices.hidden && !e.isComposing && !this.composing) {
+          if (e.key === 'ArrowDown') {
+            e.preventDefault();
+            this.skillChoices.firstElementChild.focus();
+            return;
+          }
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.closeSkillChoices();
+            return;
+          }
+        }
         if (
           e.key !== 'Enter' ||
           e.shiftKey ||
@@ -1636,22 +1683,19 @@ var ZRAChatView = (() => {
       if (this.input.value !== this.app.draft) {
         this.input.value = this.app.draft;
         this.resizeInput();
+        this.renderSkills();
       }
       this.recoverDraft.hidden = !this.app.failedDrafts?.has(
         this.app.conversation
       );
     }
-    picker(parent, label, symbol) {
-      const wrap = this.el(
-        'label',
-        undefined,
-        'zra-picker' + (symbol ? ' zra-scope' : ' zra-model')
-      );
-      if (symbol) wrap.append(icon(this.doc, symbol));
+    scopePicker(parent) {
+      const wrap = this.el('label', undefined, 'zra-picker zra-scope');
       const text = this.el('span');
+      wrap.append(icon(this.doc, 'scope'), text, icon(this.doc, 'down'));
       const select = this.el('select');
-      select.setAttribute('aria-label', label);
-      wrap.append(text, icon(this.doc, 'down'), select);
+      select.setAttribute('aria-label', zraT('研究范围'));
+      wrap.append(select);
       parent.append(wrap);
       return { wrap, text, select, signature: '' };
     }
@@ -1675,6 +1719,66 @@ var ZRAChatView = (() => {
       this.shotDialog.hidden = true;
       this.shotFull.removeAttribute('src');
       if (focus) this.shotThumb.focus();
+    }
+    closeSkillChoices() {
+      if (!this.skillChoices.hidden && this.skillPrompt())
+        this.app.draft = this.input.value.slice(0, -1);
+      for (const view of this.app.views.values()) {
+        view.syncDraft();
+        view.renderSkills();
+      }
+      this.input.focus({ preventScroll: true });
+    }
+    chooseSkill(skill) {
+      if (skill && !this.app.skills.enabledEntries.includes(skill)) return;
+      this.app.selectedSkill = skill;
+      this.closeSkillChoices();
+    }
+    skillPrompt() {
+      return /(^|\n)[/／]$/u.test(this.input.value);
+    }
+    renderSkills() {
+      const selected = this.app.selectedSkill,
+        entries = this.app.skills?.enabledEntries || [];
+      this.activeSkill.hidden = !selected;
+      this.activeSkill.textContent = selected?.name || '';
+      this.input.title = entries.length ? zraT('输入 / 选择自定义技能') : '';
+      const choices = this.skillChoices;
+      choices.hidden = !entries.length || !this.skillPrompt();
+      if (choices.hidden) return;
+      if (this.skillEntries === this.app.skills.entries) return;
+      this.skillEntries = this.app.skills.entries;
+      choices.replaceChildren();
+      for (const entry of entries) {
+        const button = this.button(entry.name, () => this.chooseSkill(entry));
+        button.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            this.closeSkillChoices();
+          } else if (['ArrowUp', 'ArrowDown'].includes(e.key)) {
+            e.preventDefault();
+            const next =
+              e.key === 'ArrowUp'
+                ? button.previousElementSibling
+                : button.nextElementSibling;
+            (next || this.input).focus();
+          }
+        });
+        choices.append(button);
+      }
+    }
+    renderScope() {
+      const mode = this.app.scopeChoice(),
+        entry = scopes.find((s) => s[0] === mode) || scopes[0];
+      this.setPicker(
+        this.scope,
+        [...scopes.map((s) => [s[0], s[2]]), ['pick', zraT('选择文献…')]],
+        entry[0],
+        entry[1],
+        entry[2]
+      );
+      this.paperPicker.renderControl();
     }
     renderComposer() {
       this.syncDraft();
@@ -1709,15 +1813,8 @@ var ZRAChatView = (() => {
           this.quoteText.title = q.text;
         }
       }
-      const mode = this.app.getPref('scope', 'all'),
-        entry = scopes.find((s) => s[0] === mode) || scopes[0];
-      this.setPicker(
-        this.scope,
-        scopes.map((s) => [s[0], s[2]]),
-        entry[0],
-        entry[1],
-        entry[2]
-      );
+      this.renderScope();
+      this.renderSkills();
       this.renderModels();
       this.renderReasoning();
       const active = !!this.app.active;
@@ -2899,6 +2996,7 @@ var ZRAChatView = (() => {
     render() {
       if (this.app.attached.get(this.win)?.pane.hidden) return;
       if (this.cid !== this.app.conversation) {
+        this.paperPicker.close();
         this.closeCitation();
         this.cid = this.app.conversation;
         this.follow = true;

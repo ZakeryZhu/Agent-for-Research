@@ -189,6 +189,8 @@ def run():
             if os.environ.get("ZRA_MODEL_MENU_UI_ONLY") == "1"
             else "recovery_ui_checks.js"
             if os.environ.get("ZRA_RECOVERY_UI_ONLY") == "1"
+            else "paper_picker_ui_checks.js"
+            if os.environ.get("ZRA_PAPER_PICKER_UI_ONLY") == "1"
             else "sync_ui_checks.js"
             if os.environ.get("ZRA_SYNC_UI_ONLY") == "1"
             else "browser_ui_checks.js"

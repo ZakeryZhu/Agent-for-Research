@@ -23,6 +23,8 @@
       "ZRAI18n": "plugin/i18n.js",
       "ZRAChatPresentation": "plugin/chat-presentation.js",
       "ZRAChatView": "plugin/chat-view.js",
+      "ZRAPaperPicker": "plugin/paper-picker.js",
+      "ZRACustomSkills": "plugin/custom-skills.js",
       "ZRARuntime": "plugin/runtime-installer.js",
       "ZRAClientSettings": "plugin/client-settings.js",
       "ZRASettingsUI": "plugin/settings-ui.js",

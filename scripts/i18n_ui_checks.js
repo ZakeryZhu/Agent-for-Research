@@ -512,9 +512,13 @@ async function runChecks() {
         (await a.api(a.path('/settings'))).review_skill.enabled === enabled
       );
     }
-    await wait(
-      () => skillPanel.querySelector('img').naturalWidth > 0,
-      'skill icon'
+    check(
+      'Skills show just a localized name and switch under Import',
+      !skillPanel.querySelector('img,.zra-note,button') &&
+        skillPanel.querySelector('h3').textContent ===
+          skillSwitch.getAttribute('aria-label') &&
+        skillPanel.closest('.zra-skill-import').firstElementChild
+          .textContent === (en ? 'Import skill' : '导入技能')
     );
     skillPanel.scrollIntoView({ block: 'start' });
     await sleep(100);
