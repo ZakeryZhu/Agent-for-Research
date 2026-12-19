@@ -51,7 +51,7 @@ async function runChecks() {
       await item.saveTx();
       attachments.push(
         await Zotero.Attachments.importFromFile({
-          file: dir + '/source.pdf',
+          file: PathUtils.join(dir, 'source.pdf'),
           parentItemID: item.id
         })
       );
@@ -70,14 +70,18 @@ async function runChecks() {
       'Collection authorization UI removed',
       !root.querySelector('[data-sync-scope]')
     );
-    for (const text of [
-      '暂停本地解析 / OCR',
-      '暂停后台向量化',
-      '重试失败阶段',
-      '优先处理选中 PDF',
-      '刷新处理状态'
-    ])
-      check('Preserved control: ' + text, root.textContent.includes(text));
+    for (const action of ['toggle-ocr', 'toggle-vector', 'refresh-processing'])
+      check(
+        'Processing control: ' + action,
+        root.querySelector('[data-action="' + action + '"]')
+      );
+    check('Retry failed stages', root.textContent.includes('重试失败阶段'));
+    check(
+      'No authorization just by opening settings',
+      !(await fixture('sync-state')).authorization
+    );
+    // Simulate user consent in this disposable library before testing sync.
+    await a.ensureLibrarySync(true);
     while (a.syncing) await sleep(80);
     await a.sync();
     let state = await fixture('sync-state');
@@ -95,7 +99,7 @@ async function runChecks() {
     added.setField('title', 'Automatically added later');
     await added.saveTx();
     const newAttachment = await Zotero.Attachments.importFromFile({
-      file: dir + '/source.pdf',
+      file: PathUtils.join(dir, 'source.pdf'),
       parentItemID: added.id
     });
     await wait(
@@ -162,7 +166,7 @@ async function runChecks() {
     root?.remove();
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

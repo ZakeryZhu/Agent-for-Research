@@ -318,7 +318,18 @@ class ConversationContext:
         return _deserialize(row[0]) if row else []
 
     def save_current(self, messages=None):
+        from .streaming import current_turn
+
         messages = list(self.current_messages if messages is None else messages)
+        # Keep one-turn instructions in the live model input only, never in
+        # future history, the compaction source or the saved request payloads.
+        custom = getattr(current_turn(self.task_id), "custom_skill_prompt", "")
+        if custom and messages and isinstance(messages[0], HumanMessage):
+            first = messages[0]
+            if isinstance(first.content, str) and custom in first.content:
+                messages[0] = first.model_copy(
+                    update={"content": first.content.replace(custom, "", 1)}
+                )
         _validate_protocol(messages)
         packed = _serialize(messages)
         with self.store.connect() as conn:

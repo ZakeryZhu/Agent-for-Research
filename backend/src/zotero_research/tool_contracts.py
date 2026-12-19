@@ -22,6 +22,12 @@ class SearchArguments(Arguments):
     mode: Literal["all", "metadata", "fulltext"] = "all"
     document_id: Identifier | None = None
     limit: int = Field(default=10, ge=1, le=20)
+    offset: int = Field(
+        default=0,
+        ge=0,
+        le=20,
+        description="Rank within the same top-limit results. Use next_offset without changing limit.",
+    )
 
 
 class DocumentArguments(Arguments):
@@ -84,7 +90,7 @@ TOOLS = {
         ),
         Tool(
             "document_read",
-            "Read cached document chunks with physical PDF page numbers. Follow next_offset for more chunks and chunk_read for truncated text. Does not trigger OCR or parse unprocessed PDFs.",
+            "Read cached document chunks with physical PDF page numbers. Continue at the returned next_offset, even when fewer chunks than requested fit. Use chunk_read for each chunk's own next_offset. Does not trigger OCR or parse unprocessed PDFs.",
             ReadArguments,
         ),
         Tool(

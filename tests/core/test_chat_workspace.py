@@ -159,6 +159,40 @@ def test_answer_display_resolves_only_unambiguous_verified_citations():
     assert _answer_display("转述（〔来源待核对〕）。") == ("转述。", True)
 
 
+def test_selected_skill_is_in_current_user_message_only(tmp_path, monkeypatch):
+    from thesis_research.workspace import ChatTurn
+    from thesis_research.streaming import active_turn
+
+    service = fixture_service(tmp_path, delay=0)
+    cid = service.create_conversation()
+    seen = []
+    stream = FixtureModel.stream
+
+    def capture(self, messages):
+        seen.append(messages)
+        yield from stream(self, messages)
+
+    monkeypatch.setattr(FixtureModel, "stream", capture)
+    question = "写文献综述"
+    for i, prompt in enumerate(("custom-table-42", "")):
+        tid, mid, _ = service.store.prepare_chat_turn(
+            cid, question, service.config.agent_model, f"skill-request-{i}", None
+        )
+        turn = ChatTurn(tid, mid, None, service.store, custom_skill_prompt=prompt)
+        token = active_turn.set(turn)
+        try:
+            service.ask(question, conversation_id=cid, turn=turn)
+        finally:
+            active_turn.reset(token)
+        assert service.store.get_task(tid)["question"] == question
+    assert len(seen) == 2
+    assert "custom-table-42" not in seen[0][0].content
+    assert sum("custom-table-42" in str(m.content) for m in seen[0]) == 1
+    assert "本轮启用可选文献综述技能" not in str(seen[0])
+    assert "custom-table-42" not in str(seen[1])
+    assert "本轮启用可选文献综述技能" in str(seen[1])
+
+
 def test_interactive_stream_tools_quote_and_single_request_accounting(tmp_path):
     service = fixture_service(tmp_path)
     chat = ChatWorkspace(service)

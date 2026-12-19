@@ -97,6 +97,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     search.add_argument("--document-id")
     search.add_argument("--limit", type=int, default=10)
+    search.add_argument("--offset", type=int, default=0)
     read = operations.add_parser("read")
     read.add_argument("document_id")
     read.add_argument("--offset", type=int, default=0)

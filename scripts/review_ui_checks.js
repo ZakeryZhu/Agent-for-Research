@@ -148,7 +148,9 @@ async function runChecks() {
     await reopen();
     check(
       '技能文件不可用时禁用入口并明确说明',
-      toggle().disabled && skill().textContent.includes('技能文件已移除')
+      toggle().disabled &&
+        skill().title.includes('技能文件已移除') &&
+        toggle().getAttribute('aria-description') === skill().title
     );
     await fix('review-skill-available', { available: null });
     await reopen();

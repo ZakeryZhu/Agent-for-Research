@@ -50,6 +50,8 @@ export default [
           'pluginID',
           'ZRAI18n',
           'ZRAChatView',
+          'ZRAPaperPicker',
+          'ZRACustomSkills',
           'ZRAChatPresentation',
           'ZRARuntime',
           'ZRAClientSettings',
@@ -91,6 +93,8 @@ export default [
   // These script exports are loaded by Zotero, JXA or the i18n builder.
   ...Object.entries({
     'plugin/chat-view.js': 'ZRAChatView',
+    'plugin/paper-picker.js': 'ZRAPaperPicker',
+    'plugin/custom-skills.js': 'ZRACustomSkills',
     'plugin/chat-presentation.js': 'ZRAChatPresentation',
     'plugin/runtime-installer.js': 'ZRARuntime',
     'plugin/client-settings.js': 'ZRAClientSettings',

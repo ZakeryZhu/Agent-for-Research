@@ -134,6 +134,44 @@ def test_official_sdk_launches_real_stdio_server_and_calls_tools(loopback_backen
     assert calls[0][0] == "/v1/mcp-test-profile/tools/library_search"
 
 
+def test_task_stdio_sends_passages_once(loopback_backend):
+    root, calls = loopback_backend
+    task = "research_0123456789abcdef"
+
+    async def exercise():
+        params = StdioServerParameters(
+            command=sys.executable,
+            args=[
+                "-m",
+                "zotero_research.cli",
+                "--home",
+                str(root),
+                "--task",
+                task,
+                "mcp",
+                "serve",
+            ],
+            env={
+                "PYTHONUTF8": "1",
+                "PYTHONPATH": str(Path(__file__).resolve().parents[1] / "backend/src"),
+            },
+        )
+        async with stdio_client(params) as (read, write):
+            async with ClientSession(read, write) as session:
+                await session.initialize()
+                result = await session.call_tool(
+                    "library_search", {"query": "中文", "offset": 2}
+                )
+                assert not result.is_error
+                assert result.structured_content is None
+                assert len(result.content) == 1
+                assert json.loads(result.content[0].text)["query"] == "中文"
+
+    asyncio.run(asyncio.wait_for(exercise(), timeout=25))
+    assert calls[0][0].endswith("/library_search?task_id=" + task)
+    assert calls[0][1]["offset"] == 2
+
+
 @pytest.mark.parametrize("target", ["codex", "claude", "antigravity"])
 def test_client_config_is_parseable_secret_free_and_pins_profile(
     loopback_backend, target

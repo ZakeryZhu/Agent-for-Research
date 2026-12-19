@@ -5,6 +5,7 @@ import re
 
 from .channels import catalogue_id
 from .client_history import record
+from .client_results import inline_result
 from .scopes import ScopedRAG
 from .tool_contracts import validate_arguments
 
@@ -53,6 +54,8 @@ class ResearchTools:
     def call(self, name: str, arguments: dict) -> dict:
         value = self._call(name, arguments)
         if self.task_id:
+            # The read receipts must cover only what actually reached the client.
+            value = inline_result(name, value, arguments.get("offset", 0))
             chunks = (
                 [value]
                 if "chunk_id" in value
@@ -220,10 +223,12 @@ class ResearchTools:
                 "metadata_candidates": [
                     source_info(by_id[r["document_id"]])
                     | {"score": r["score"], "evidence_type": "metadata_only"}
-                    for r in meta
+                    for r in meta[args["offset"] :]
                     if r["document_id"] in by_id
                 ],
-                "fulltext_hits": [evidence(r) | {"score": r["score"]} for r in body],
+                "fulltext_hits": [
+                    evidence(r) | {"score": r["score"]} for r in body[args["offset"] :]
+                ],
                 "coverage": coverage,
                 "method": "local_keyword_search",
                 "notice": "Search covers published local indexes. An empty result does not establish absence in unprocessed PDFs.",

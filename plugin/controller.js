@@ -13,6 +13,8 @@ var ZRA = {
   messages: [],
   conversations: [],
   conversation: null,
+  pickedPapers: null,
+  selectedSkill: null,
   quote: null,
   draft: '',
   active: null,
@@ -108,6 +110,38 @@ var ZRA = {
   },
   webSearchPref(cid = this.conversation) {
     return 'webSearch.' + this.namespace + '.' + cid;
+  },
+  papersPref(cid = this.conversation) {
+    return 'papers.' + this.namespace + '.' + cid;
+  },
+  restorePapers(cid) {
+    const saved = this.getPref(this.papersPref(cid));
+    if (saved == null) return null;
+    try {
+      const ids = JSON.parse(saved);
+      if (Array.isArray(ids) && ids.every((id) => typeof id === 'string' && id))
+        return [...new Set(ids)];
+    } catch {
+      // Never widen a damaged selection to the whole library.
+    }
+    return [];
+  },
+  setPapers(ids, keepOpen = null) {
+    if (!this.conversation) return;
+    // null follows the usual scope preference. Clearing an explicit list
+    // returns just this chat to the current PDF, leaving new chats alone.
+    if (ids === null) Zotero.Prefs.clear(this.pref + this.papersPref(), true);
+    else this.setPref(this.papersPref(), JSON.stringify(ids));
+    this.pickedPapers = ids;
+    for (const view of this.views.values()) {
+      if (view.paperPicker !== keepOpen) view.paperPicker.close();
+      view.renderComposer();
+    }
+  },
+  scopeChoice() {
+    if (this.pickedPapers !== null)
+      return this.pickedPapers.length ? this.pickedPapers : 'selected';
+    return this.getPref('scope', 'all');
   },
   webSearchEnabled() {
     return (
@@ -307,6 +341,13 @@ var ZRA = {
           '/Library/Application Support/ZoteroResearchAgent'
         : env.get('LOCALAPPDATA') + '\\ZoteroResearchAgent');
     await this.publishUILanguage().catch((e) => Zotero.logError(e));
+    this.skills = new ZRACustomSkills(
+      this,
+      Services.dirsvc.get('ProfD', Components.interfaces.nsIFile).path
+    );
+    await this.skills.load().catch(() => {
+      this.skills.unreadable = true;
+    });
     this.pane = await Zotero.PreferencePanes.register({
       pluginID,
       src: rootURI + 'preferences.xhtml',
@@ -499,6 +540,7 @@ var ZRA = {
   hide(win) {
     const a = this.attached.get(win);
     if (a) {
+      this.views.get(win)?.paperPicker.close();
       a.pane.hidden = true;
       a.splitter.hidden = true;
       a.pane.parentNode.classList.remove('zra-panel-open');
@@ -582,6 +624,8 @@ var ZRA = {
       throw mismatch;
     }
     this.base = connection.base;
+    this.supportsSkills =
+      connection.health.capabilities.includes('custom_skill_v1');
     this.token = connection.token;
   },
   connect(launch = false) {
@@ -777,14 +821,17 @@ var ZRA = {
     if (sequence !== this.loadSeq || this.destroyed) return;
     if (cid !== this.conversation) {
       ZRAShots.cancel?.();
+      this.pickedPapers = this.restorePapers(cid);
       if (this.conversation)
         this.drafts.set(this.conversation, {
           text: this.draft,
-          quote: this.quote
+          quote: this.quote,
+          skill: this.selectedSkill
         });
       const saved = this.drafts.get(cid);
       this.draft = saved?.text || '';
       this.quote = saved?.quote || null;
+      this.selectedSkill = saved?.skill || null;
       this.progressNotice = '';
       this.uiError = '';
     }
@@ -852,10 +899,13 @@ var ZRA = {
     this.conversations = this.conversations.filter((c) => c.id !== cid);
     this.drafts.delete(cid);
     Zotero.Prefs.clear(this.pref + this.webSearchPref(cid), true);
+    Zotero.Prefs.clear(this.pref + this.papersPref(cid), true);
     this.failedDrafts?.delete(cid);
     if (this.conversation === cid) {
       // Do not save the removed conversation's draft into the next chat.
       this.conversation = null;
+      this.pickedPapers = null;
+      this.selectedSkill = null;
       this.messages = [];
       this.active = null;
       this.draft = '';
@@ -958,16 +1008,20 @@ var ZRA = {
     if (submission.restored || submission.phase === 'accepted') return;
     submission.restored = true;
     const { cid, text, quote } = submission,
+      skill = this.skills?.entries.includes(submission.skill)
+        ? submission.skill
+        : null,
       current = cid === this.conversation;
     const saved = current
-      ? { text: this.draft, quote: this.quote }
+      ? { text: this.draft, quote: this.quote, skill: this.selectedSkill }
       : this.drafts.get(cid);
-    if (!saved?.text && !saved?.quote) {
+    if (!saved?.text && !saved?.quote && !saved?.skill) {
       if (current) {
         this.draft = text;
         this.quote = quote;
-      } else this.drafts.set(cid, { text, quote });
-    } else (this.failedDrafts ??= new Map()).set(cid, { text, quote });
+        this.selectedSkill = skill;
+      } else this.drafts.set(cid, { text, quote, skill });
+    } else (this.failedDrafts ??= new Map()).set(cid, { text, quote, skill });
   },
   clearSubmission(submission) {
     if (this.submission !== submission) return;
@@ -1663,8 +1717,161 @@ var ZRA = {
       pageIndex: Math.max(0, (source.pages[0] || 1) - 1)
     });
   },
-  async selection(override, signal) {
-    const mode = override || this.getPref('scope', 'all');
+  async paperCatalog(signal) {
+    const win = Zotero.getMainWindow();
+    if (!this.base) throw Error(zraT('请先连接本地运行组件。'));
+    // Only the first catalog needs to wait for indexing. Later opens read
+    // the live folder tree while any pending PDF reconciliation runs.
+    while (!this.syncRows && this.syncing && !signal.aborted && !this.destroyed)
+      await new Promise((resolve) => win.setTimeout(resolve, 50));
+    if (signal.aborted || this.destroyed) return;
+    if (!this.syncRows) await this.sync(false);
+    else if (!this.syncing && (this.fullSyncPending || this.syncIDs.size))
+      this.scheduleSync();
+    if (signal.aborted || this.destroyed) return;
+    const { sources } = await this.api(
+      this.path('/sources'),
+      'GET',
+      undefined,
+      signal
+    );
+    return sources;
+  },
+  paperLibraries() {
+    // Even a newly created, empty collection has a place in the picker.
+    return Zotero.Libraries.getAll()
+      .filter((lib) => ['user', 'group'].includes(lib.libraryType))
+      .map((lib) => ({
+        id: lib.libraryID,
+        name: lib.name,
+        collections: Zotero.Collections.getByLibrary(lib.libraryID, true).map(
+          ({ id, name, parentID }) => ({ id, name, parentID })
+        )
+      }));
+  },
+  paperRows(sources) {
+    const win = Zotero.getMainWindow(),
+      pane = win.ZoteroPane;
+    const reader = Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID);
+    const opened = new Set(
+      [
+        ...win.Zotero_Tabs.getState().map((tab) => tab.data?.itemID),
+        ...(Zotero.Reader._readers || []).map((r) => r.itemID)
+      ].filter(Boolean)
+    );
+    const selected = new Set(pane.getSelectedItems().map((item) => item.id));
+    const collections = new Set(pane.getSelectedCollections().map((c) => c.id));
+    const meta = new Map();
+    for (const [id, record] of this.syncRows || [])
+      meta.set(record.library_id + ':' + record.attachment_key, { id, record });
+    const rows = [],
+      represented = new Set();
+    for (const row of sources) {
+      if (!row.active) continue;
+      const details = meta.get(row.library_id + ':' + row.attachment_key);
+      if (!details) continue;
+      const { id, record } = details;
+      const attachment = Zotero.Items.get(id);
+      if (!attachment || attachment.deleted || attachment.parentItem?.deleted)
+        continue;
+      // Use live Zotero membership, including moves during the sync delay.
+      const item = attachment.parentItem || attachment;
+      represented.add(item.id);
+      const collectionIDs = item.getCollections(true);
+      rows.push({
+        row,
+        record,
+        collectionIDs,
+        current: id === reader?.itemID,
+        open: opened.has(id),
+        inCollection: collectionIDs.some((key) => collections.has(key)),
+        selected: selected.has(id) || selected.has(attachment.parentID),
+        selectedPDF: selected.has(id)
+      });
+    }
+    // Complete the local view of fully authorized libraries. A citation
+    // without a synced PDF is visible, but cannot be submitted as a source.
+    if (this.fullPaperLibraries?.size) {
+      for (const item of Zotero.Items.getLoaded()) {
+        if (
+          !this.fullPaperLibraries.has(item.libraryID) ||
+          represented.has(item.id) ||
+          item.deleted
+        )
+          continue;
+        try {
+          if (
+            item.isRegularItem() ||
+            (item.isAttachment() && !item.parentID && item.isPDFAttachment())
+          )
+            rows.push(this.unsyncedPaper(item, collections));
+        } catch {
+          Zotero.debug('ZRA: skipped incomplete local item ' + item.id);
+        }
+      }
+    }
+    return rows;
+  },
+  unsyncedPaper(item, collections) {
+    const collectionIDs = item.getCollections(true);
+    const hasPDF =
+      item.isAttachment() ||
+      item
+        .getAttachments()
+        .some((id) => Zotero.Items.get(id)?.isPDFAttachment());
+    return {
+      row: {
+        source_id: 'local-' + item.id,
+        library_id: item.libraryID,
+        status: 'unavailable',
+        localReason: hasPDF ? zraT('PDF 尚未同步') : zraT('无 PDF 附件')
+      },
+      record: {
+        item_key: item.key,
+        title: item.getField('title') || item.getDisplayTitle() || item.key,
+        authors: item
+          .getCreators()
+          .map((c) => [c.firstName, c.lastName].filter(Boolean).join(' ')),
+        year: (item.getField('date') || '').match(/\d{4}/)?.[0] || '',
+        tags: item.getTags().map((tag) => tag.tag),
+        publicationTitle: item.getField('publicationTitle'),
+        DOI: item.getField('DOI')
+      },
+      collectionIDs,
+      inCollection: collectionIDs.some((key) => collections.has(key))
+    };
+  },
+  async selection(override, signal, cleared = this.pickedPapers?.length === 0) {
+    const mode = override || this.scopeChoice();
+    if (Array.isArray(mode)) {
+      const { sources } = await this.api(
+        this.path('/sources'),
+        'GET',
+        undefined,
+        signal
+      );
+      const available = new Map(
+        sources.filter((r) => r.active).map((r) => [r.source_id, r])
+      );
+      if (
+        !mode.length ||
+        mode.some((id) => {
+          const row = available.get(id);
+          if (!row) return true;
+          const attachment = Zotero.Items.getByLibraryAndKey(
+            Number(row.library_id),
+            row.attachment_key
+          );
+          return (
+            !attachment || attachment.deleted || attachment.parentItem?.deleted
+          );
+        })
+      )
+        throw Error(zraT('部分勾选的文献已移除或不在同步范围内，请重新选择。'));
+      if (mode.some((id) => available.get(id).status === 'unavailable'))
+        throw Error(zraT('部分勾选的 PDF 不可用，请先下载或取消勾选。'));
+      return { mode: 'attachments', source_ids: [...mode], require_all: true };
+    }
     if (mode === 'all') return { mode: 'all' };
     const win = Zotero.getMainWindow(),
       pane = win.ZoteroPane;
@@ -1677,9 +1884,13 @@ var ZRA = {
       return { mode: 'collections', collections };
     }
     const reader = Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID);
-    let selected = reader
+    const selected = reader
       ? [Zotero.Items.get(reader.itemID)]
       : pane.getSelectedItems();
+    if (cleared && !reader && selected.length !== 1)
+      throw Error(
+        zraT('已清除勾选，请打开一篇 PDF 或在 Zotero 中单选一篇文献。')
+      );
     const keys = new Set();
     for (const item of selected) {
       if (item.isAttachment()) keys.add(item.libraryID + ':' + item.key);
@@ -1834,11 +2045,22 @@ var ZRA = {
       model_connection = choice.backend ? null : choice.connection,
       reasoning_choice = this.selectedReasoning(choice);
     if (choice.backend) online_search = false;
+    const scopeChoice = this.scopeChoice();
+    const cleared = this.pickedPapers?.length === 0;
+    const skill = this.selectedSkill;
+    if (
+      skill &&
+      (skill.enabled === false || !this.skills?.entries.includes(skill))
+    )
+      throw Error(zraT('技能列表已变化，请重新打开设置。'));
+    if (skill && !this.supportsSkills)
+      throw Error(zraT('请更新本地运行组件后再使用自定义技能。'));
     let cid = this.conversation;
     const submission = {
       cid,
       text,
       quote,
+      skill,
       phase: 'preparing',
       cancelled: false,
       controller: new (Zotero.getMainWindow().AbortController)()
@@ -1846,6 +2068,7 @@ var ZRA = {
     this.submission = submission;
     this.draft = '';
     this.quote = null;
+    this.selectedSkill = null;
     this.submitting = true;
     this.submittingCid = cid;
     this.submittingText = text;
@@ -1884,7 +2107,7 @@ var ZRA = {
         await this.prepareSubmission(submission, () => this.sync(true));
       }
       const scope = await this.prepareSubmission(submission, () =>
-        this.selection(undefined, submission.controller.signal)
+        this.selection(scopeChoice, submission.controller.signal, cleared)
       );
       this.checkSubmission(submission);
       if (!cid) {
@@ -1894,7 +2117,11 @@ var ZRA = {
         submission.cid = cid;
         this.submittingCid = cid;
         if (!this.conversation) {
-          this.drafts.set(cid, { text: this.draft, quote: this.quote });
+          this.drafts.set(cid, {
+            text: this.draft,
+            quote: this.quote,
+            skill: this.selectedSkill
+          });
           await this.load(cid);
           this.refreshStatus();
         }
@@ -1921,6 +2148,9 @@ var ZRA = {
         'POST',
         {
           question: text,
+          ...(skill
+            ? { custom_skill: { name: skill.name, content: skill.content } }
+            : {}),
           agent_backend: choice.backend || 'api',
           request_id: Services.uuid.generateUUID().toString(),
           model,
@@ -1958,13 +2188,15 @@ var ZRA = {
     if (!saved) return;
     this.failedDrafts.delete(this.conversation);
     // Swap, so the current draft remains recoverable too.
-    if (this.draft || this.quote)
+    if (this.draft || this.quote || this.selectedSkill)
       this.failedDrafts.set(this.conversation, {
         text: this.draft,
-        quote: this.quote
+        quote: this.quote,
+        skill: this.selectedSkill
       });
     this.draft = saved.text;
     this.quote = saved.quote;
+    this.selectedSkill = saved.skill || null;
     this.render();
   },
   async stream(cid, tid) {
@@ -2140,6 +2372,8 @@ var ZRA = {
     )
       return;
     if (type === 'file' && event !== 'download') return;
+    if (['collection', 'collection-item', 'group', 'item'].includes(type))
+      for (const view of this.views.values()) view.paperPicker.refresh();
     if (
       ['collection', 'group'].includes(type) ||
       ['delete', 'trash'].includes(event) ||
@@ -2240,7 +2474,12 @@ var ZRA = {
     this.fullSyncPending = false;
     try {
       const auth = await this.ensureLibrarySync();
-      if (!auth) return true;
+      if (!auth) {
+        this.fullPaperLibraries = null;
+        this.syncRows = null;
+        for (const view of this.views.values()) view.paperPicker.refresh([]);
+        return true;
+      }
       const rulesKey = JSON.stringify(auth.rules);
       let rebuild =
         requestedFull || !this.syncRows || this.syncRules !== rulesKey;
@@ -2315,6 +2554,13 @@ var ZRA = {
         this.sourceRows = result.sources;
         this.syncRows = rows;
         this.syncRules = rulesKey;
+        this.fullPaperLibraries = new Set(
+          auth.rules
+            .filter((rule) => !rule.collection_key)
+            .map((rule) => rule.library_id)
+        );
+        for (const view of this.views.values())
+          view.paperPicker.refresh(result.sources);
         await this.updateIndexStatus();
       }
       return true;
@@ -4640,63 +4886,7 @@ var ZRA = {
     onlineSection.prepend(browserPanel);
     panels.processing.append(modelForm.processing);
     await this.renderProcessingSettings(doc, modelForm, action);
-    if (this.settings.review_skill) {
-      const skill = this.el(doc, 'section', undefined, 'zra-review-settings');
-      const entry = this.el(doc, 'div', undefined, 'zra-integration-row');
-      const main = this.el(doc, 'div', undefined, 'zra-integration-main');
-      const title = this.el(doc, 'div', undefined, 'zra-integration-copy');
-      const icon = this.el(doc, 'img');
-      icon.src = rootURI + 'icons/literature-review.svg';
-      icon.alt = '';
-      icon.setAttribute('aria-hidden', 'true');
-      icon.className = 'zra-integration-icon';
-      icon.width = icon.height = 44;
-      title.append(
-        this.el(doc, 'h3', zraT('文献综述写作'), 'zra-integration-name')
-      );
-      skill.append(entry);
-      const { input: enabled, label } = ZRASettingsUI.toggle(
-        this,
-        doc,
-        zraT('启用综述写作 skill')
-      );
-      enabled.checked = this.settings.review_skill.enabled;
-      enabled.disabled = !this.settings.review_skill.available;
-      const note = this.el(
-        doc,
-        'p',
-        this.settings.review_skill.available
-          ? zraT(
-              '仅在综述任务中使用；关闭后保留聊天、文献和检索功能。变更从下次任务生效。'
-            )
-          : zraT('技能文件已移除，普通问答和检索仍可用。'),
-        'zra-note'
-      );
-      const result = this.el(doc, 'p', '', 'zra-settings-result');
-      result.setAttribute('role', 'status');
-      title.append(note);
-      main.append(icon, title);
-      entry.append(main, label);
-      skill.append(result);
-      enabled.addEventListener('change', async () => {
-        enabled.disabled = true;
-        result.textContent = '';
-        try {
-          this.settings.review_skill = await this.api(
-            this.path('/settings/review-skill'),
-            'PUT',
-            { enabled: enabled.checked }
-          );
-          enabled.checked = this.settings.review_skill.enabled;
-        } catch (e) {
-          enabled.checked = !enabled.checked;
-          result.textContent = zraT(e.message);
-        } finally {
-          enabled.disabled = !this.settings.review_skill.available;
-        }
-      });
-      panels.skills.append(skill);
-    }
+    if (panels.skills) this.skills.mount(win, panels.skills);
   },
   destroy() {
     if (this.destroyPromise) return this.destroyPromise;

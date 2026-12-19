@@ -657,7 +657,11 @@ class Handler(BaseHTTPRequestHandler):
                     "service": "zotero-research-agent",
                     "protocol": 1,
                     "version": VERSION,
-                    "capabilities": ["model_connections_v1", "model_discovery_v1"],
+                    "capabilities": [
+                        "model_connections_v1",
+                        "model_discovery_v1",
+                        "custom_skill_v1",
+                    ],
                 }
             )
         parts = path.removeprefix("/v1/" + NS + "/").split("/")
