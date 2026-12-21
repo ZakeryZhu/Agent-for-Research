@@ -37,7 +37,11 @@
   <sub>Read the answer alongside the architecture diagram in <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a>.</sub>
 </p>
 
-https://github.com/user-attachments/assets/580008d9-0f00-43be-ad22-d19db3bd317b
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/580008d9-0f00-43be-ad22-d19db3bd317b">
+    <img src="assets/demo-cover-en.png" width="960" alt="Play the Agent for Research demo" />
+  </a>
+</p>
 
 <p align="center">
   <b>English</b> &nbsp;·&nbsp; <a href="README.zh-CN.md"><b>简体中文</b></a>
