@@ -182,7 +182,7 @@ def install(root=None, *, export_extension=True):
         export_mac_extension(extension, manifest["key"]) if export_extension else None
     )
     atomic_json(native, value)
-    if sys.platform in {"darwin", "linux"}:
+    if sys.platform != "win32":
         for path in _manifest_paths():
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_json(path, value)
@@ -240,7 +240,7 @@ def uninstall(root=None):
     if sys.platform not in {"win32", "darwin", "linux"}:
         raise ValueError("浏览器组件仅支持 Windows、macOS 和 Linux")
     root = bundle_root(root)
-    if sys.platform in {"darwin", "linux"}:
+    if sys.platform != "win32":
         for path in _manifest_paths():
             try:
                 value = json.loads(path.read_text("utf-8"))

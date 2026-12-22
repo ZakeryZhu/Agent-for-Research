@@ -306,8 +306,11 @@ class Vault:
                             )
                             if not collection.is_locked():
                                 keyring_backend = Keyring()
-                                keyring_backend.preferred_collection = (
-                                    collection.collection_path
+                                # SecretService reads this optional attribute dynamically.
+                                setattr(
+                                    keyring_backend,
+                                    "preferred_collection",
+                                    collection.collection_path,
                                 )
                 else:
                     keyring_backend = keyring.get_keyring()
