@@ -289,15 +289,35 @@ class Vault:
             try:
                 import keyring
 
-                keyring_backend = keyring.get_keyring()
-                # A plaintext/fail backend must not be accepted as a credential store.
-                trusted = (
-                    "keyring.backends.macOS"
-                    if sys.platform == "darwin"
-                    else "keyring.backends.Windows"
-                )
-                if type(keyring_backend).__module__ != trusted:
-                    keyring_backend = None
+                # Do not accept chain, file or plaintext fallback backends.
+                if sys.platform == "linux":
+                    from contextlib import closing
+
+                    import secretstorage
+                    from keyring.backends.SecretService import Keyring
+
+                    # An initial settings read must not open a modal "create
+                    # keyring" prompt on a fresh desktop or a headless session.
+                    # Use an existing, unlocked default collection only.
+                    if Keyring.viable:
+                        with closing(secretstorage.dbus_init()) as bus:
+                            collection = secretstorage.get_collection_by_alias(
+                                bus, "default"
+                            )
+                            if not collection.is_locked():
+                                keyring_backend = Keyring()
+                                keyring_backend.preferred_collection = (
+                                    collection.collection_path
+                                )
+                else:
+                    keyring_backend = keyring.get_keyring()
+                    trusted = (
+                        "keyring.backends.macOS"
+                        if sys.platform == "darwin"
+                        else "keyring.backends.Windows"
+                    )
+                    if type(keyring_backend).__module__ != trusted:
+                        keyring_backend = None
             except Exception:
                 keyring_backend = None
         self.backend = keyring_backend

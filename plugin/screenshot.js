@@ -92,8 +92,23 @@ var ZRAShots = {
       ])
     ].filter(
       (v) =>
-        v?._pdfRenderer?.renderRegionCrops &&
+        (typeof v?._pdfRenderer?.renderRegionCrops === 'function' ||
+          typeof v?._pdfRenderer?._renderAnnotationImage === 'function') &&
         v._iframeWindow?.PDFViewerApplication
+    );
+  },
+  async renderCrop(reader, view, pageIndex, rect) {
+    const renderer = view._pdfRenderer;
+    const clone = (value) =>
+      Components.utils.cloneInto(value, reader._iframeWindow);
+    if (typeof renderer.renderRegionCrops === 'function') {
+      const [png] = await renderer.renderRegionCrops(pageIndex, clone([rect]));
+      return png;
+    }
+    // Zotero 8/9 can render a single PDF rectangle without creating an
+    // annotation. Pass only its geometry, never the reader or desktop pixels.
+    return renderer._renderAnnotationImage(
+      clone({ type: 'image', position: { pageIndex, rects: [rect] } })
     );
   },
   start(app, hostWin) {
@@ -247,14 +262,7 @@ var ZRAShots = {
               Math.max(x1, x2),
               Math.max(y1, y2)
             ];
-          const cropRects = Components.utils.cloneInto(
-            [rect],
-            reader._iframeWindow
-          );
-          const [raw] = await view._pdfRenderer.renderRegionCrops(
-            d.idx,
-            cropRects
-          );
+          const raw = await this.renderCrop(reader, view, d.idx, rect);
           if (!current()) return;
           const uri = await this.bound(main, raw);
           if (!current()) return;

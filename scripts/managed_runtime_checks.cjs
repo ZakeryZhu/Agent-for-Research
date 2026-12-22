@@ -116,6 +116,23 @@ async function main() {
       '/tmp/stage space'
     ]);
     Zotero.isMac = false;
+    Services.appinfo.OS = 'Linux';
+    assert.throws(() => installer.packageForHost());
+    Services.appinfo.XPCOMABI = 'x86_64-gcc3';
+    assert.equal(installer.packageForHost(), installer.packages.linux);
+    const linuxPlan = installer.unpackCommand(
+      '/tmp/研究 $file.tgz',
+      '/tmp/test dir'
+    );
+    assert.equal(linuxPlan.command, '/usr/bin/tar');
+    assert.deepEqual(Array.from(linuxPlan.arguments).slice(-4), [
+      '--file',
+      '/tmp/研究 $file.tgz',
+      '--directory',
+      '/tmp/test dir'
+    ]);
+    Services.appinfo.OS = 'WINNT';
+    Services.appinfo.XPCOMABI = 'aarch64-gcc3';
     Zotero.isWin = true;
     ctx.PathUtils = path.win32;
     const trickyArchive =

@@ -97,6 +97,21 @@ jobs:
           mkdir -p dist
           cp work/native-checks/dist/pins-*.json dist/
           gh release download "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --pattern '*-Windows-x64.zip' --pattern '*-macOS-arm64.zip' --dir dist
+      - name: Reuse the published browser 0.2.11 archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$(python -c "import json; print(json.load(open('versions.json'))['browser_extension'])")" = '0.2.11' ]; then
+            gh release download v0.3.72 --repo "$GITHUB_REPOSITORY" --pattern 'agent-for-research-browser-0.2.11.zip' --dir dist
+          fi
+      - name: Build and smoke-test the Linux x86-64 runtime
+        run: |
+          python -m pip install --only-binary=:all: uv==0.14.0
+          python scripts/build_i18n.py --check
+          url=$(python -c 'from scripts.build_linux import PYTHON_URL; print(PYTHON_URL)')
+          curl --proto '=https' --proto-redir '=https' -fLsS --retry 3 "$url" -o "$RUNNER_TEMP/afr-python.tar.gz"
+          python scripts/build_linux.py --python-archive "$RUNNER_TEMP/afr-python.tar.gz"
+          python scripts/check_linux.py
       - name: Assemble and upload the XPI, update feed and checksums
         env:
           GH_TOKEN: ${{ github.token }}

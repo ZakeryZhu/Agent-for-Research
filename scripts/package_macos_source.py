@@ -75,7 +75,7 @@ def package_source(output, root=ROOT):
     # current source manifest must never be relabelled as a Windows baseline.
     manifest = {
         "date": datetime.date.today().isoformat(),
-        "purpose": "Shared Windows and Apple Silicon Mac source " + versions["backend"],
+        "purpose": "Shared Windows, macOS and Linux source " + versions["backend"],
         "versions": versions,
         "files": {
             name: {"bytes": len(data), "sha256": hashlib.sha256(data).hexdigest()}

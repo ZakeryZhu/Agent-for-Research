@@ -11,6 +11,19 @@ var zraT =
 var ZRARuntime = {
   version: '0.3.72',
   packages: {
+    linux: {
+      asset: 'Agent-for-Research-0.3.72-Linux-x86_64.tar.gz',
+      size: 186209215,
+      sha256:
+        '5f3af7c3e90fc0c30ae6ee003b4a2206b3b11241b3b5be484ff51b7e2ec52d8d',
+      payload: 'Agent-for-Research-0.3.72-Linux-x86_64',
+      launcher: ['zra-launcher'],
+      launcherHash:
+        '10be08f3e3ff72859f46d87155b50401d17ba6ba9d77e4aba5a1e75beee41d9c',
+      manifest: ['runtime.sha256'],
+      manifestHash:
+        '69ef257364bbb2d132c05e4f320fe8e8bd664a6b8834083f75df9663ff98cd42'
+    },
     mac: {
       asset: 'Agent-for-Research-0.3.72-macOS-arm64.zip',
       size: 235431628,
@@ -48,7 +61,11 @@ var ZRARuntime = {
       return this.packages.mac;
     }
     if (Zotero.isWin && cpu === 'x86_64') return this.packages.win;
-    throw Error(zraT('本地运行组件支持 Apple Silicon Mac 和 Windows x64。'));
+    if (Services.appinfo.OS === 'Linux' && cpu === 'x86_64')
+      return this.packages.linux;
+    throw Error(
+      zraT('本地运行组件支持 Apple Silicon Mac、Windows x64 和 Linux x86-64。')
+    );
   },
 
   async matches(path, expected) {
@@ -78,6 +95,11 @@ var ZRARuntime = {
         parent = parent.parent;
       }
       if (Zotero.isMac && !parent.leafName.endsWith('.app')) return null;
+      if (
+        pkg === this.packages.linux &&
+        !(await this.verifiedPayload(parent.path, pkg))
+      )
+        return null;
       const metadata = PathUtils.join(
         parent.path,
         ...pkg.manifest.slice(0, -1),
@@ -106,6 +128,36 @@ var ZRARuntime = {
     );
   },
 
+  async offlineLinux(pkg, archive) {
+    if (
+      pkg !== this.packages.linux ||
+      typeof rootURI === 'undefined' ||
+      !String(rootURI).startsWith('jar:file:')
+    )
+      return false;
+    const ci = Components.interfaces;
+    const xpi = Services.io
+      .newURI(String(rootURI))
+      .QueryInterface(ci.nsIJARURI)
+      .JARFile.QueryInterface(ci.nsIFileURL).file;
+    const reader = Components.classes[
+      '@mozilla.org/libjar/zip-reader;1'
+    ].createInstance(ci.nsIZipReader);
+    reader.open(xpi);
+    try {
+      const entry = 'runtime/' + pkg.asset;
+      if (!reader.hasEntry(entry)) return false;
+      if (reader.getEntry(entry).realSize !== pkg.size)
+        throw Error(zraT('运行组件大小超出发布记录。'));
+      await IOUtils.remove(archive, { ignoreAbsent: true });
+      reader.extract(entry, Zotero.File.pathToFile(archive));
+      // install() always verifies the extracted archive against the pinned hash.
+      return true;
+    } finally {
+      reader.close();
+    }
+  },
+
   async download(app, pkg, archive) {
     const url =
       'https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v' +
@@ -120,6 +172,7 @@ var ZRARuntime = {
       offset = 0;
     }
     if (offset === pkg.size) return;
+    if (await this.offlineLinux(pkg, archive)) return;
     const win = Zotero.getMainWindow();
     const controller = new win.AbortController();
     this.transfer = controller;
@@ -207,6 +260,20 @@ var ZRARuntime = {
   },
 
   unpackCommand(archive, stage) {
+    if (Services.appinfo.OS === 'Linux')
+      return {
+        command: '/usr/bin/tar',
+        arguments: [
+          '--extract',
+          '--gzip',
+          '--no-same-owner',
+          '--no-same-permissions',
+          '--file',
+          archive,
+          '--directory',
+          stage
+        ]
+      };
     if (Zotero.isMac)
       return {
         command: '/usr/bin/ditto',

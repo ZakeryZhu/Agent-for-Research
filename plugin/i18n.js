@@ -1265,7 +1265,8 @@ var ZRAI18n = (() => {
   "打开{0}扩展商店": "Open the {0} extension store",
   "浏览器设置未保存：": "Browser settings were not saved: ",
   "浏览器开关参数无效": "Invalid browser access setting",
-  "此浏览器的 Agent 访问已关闭。": "Agent access to this browser is disabled."
+  "此浏览器的 Agent 访问已关闭。": "Agent access to this browser is disabled.",
+  "本地运行组件支持 Apple Silicon Mac、Windows x64 和 Linux x86-64。": "The local runtime supports Apple Silicon Macs, Windows x64 and Linux x86-64."
 };
   // Only these slots contain another program message. Other slots can be
   // document titles, queries or URLs and must remain verbatim.
