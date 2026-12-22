@@ -37,7 +37,7 @@ jobs:
           - os: windows-latest
             platform: win
             label: Windows-x64
-          - os: macos-15
+          - os: macos-26
             platform: mac
             label: macOS-arm64
     runs-on: ${{ matrix.os }}
