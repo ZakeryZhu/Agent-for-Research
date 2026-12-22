@@ -2,88 +2,110 @@
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="./assets/label-dark.png" />
     <source media="(prefers-color-scheme: light)" srcset="./assets/label.png" />
-    <img src="./assets/label.png" alt="Agent for Research" width="510" />
+    <img src="./assets/label.png" alt="Agent for Research" width="410" />
   </picture>
 </p>
 
 <p align="center">
-  <a href="README.md"><b>English</b></a> &nbsp; · &nbsp; <b>简体中文</b>
+  <b>在 Zotero 里查论文、对比结论、核对原文。</b>
 </p>
 
 <p align="center">
-  <strong>让你常用的 AI 直接读 Zotero 里的论文。</strong><br />
-  直连四款 Agent，或用自己的 API Key 调用模型。跨篇对比，点引用回到 PDF 原页。
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/latest"><img src="https://img.shields.io/github/v/release/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Release&amp;color=1f6feb" width="88" height="17" alt="最新发行版" /></a>
+  <a href="https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil" title="从 Chrome 应用商店安装浏览器扩展"><img src="https://img.shields.io/badge/Chrome-Install-1967d2?style=flat-square" width="81" height="17" alt="从 Chrome 应用商店安装浏览器扩展" /></a>
+  <a href="https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg" title="从 Microsoft Edge 加载项商店安装浏览器扩展"><img src="https://img.shields.io/badge/Edge-Install-087c8b?style=flat-square" width="67" height="17" alt="从 Microsoft Edge 加载项商店安装浏览器扩展" /></a>
+  <a href="#快速安装"><img src="https://img.shields.io/badge/Zotero-8%20%7C%209%20%7C%2010%20%7C%2011-cc2936?style=flat-square" width="117" height="17" alt="Zotero 8 | 9 | 10 | 11" /></a>
+  <a href="#快速安装"><img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-4b5563?style=flat-square" width="116" height="17" alt="macOS (Apple Silicon) | Windows x64" /></a>
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/actions/workflows/quality.yml"><img src="https://img.shields.io/github/actions/workflow/status/ZakeryZhu/Agent-for-Research/quality.yml?branch=main&amp;style=flat-square&amp;label=CI" width="63" height="17" alt="主分支自动检查状态" /></a>
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/stargazers"><img src="https://img.shields.io/github/stars/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Stars&amp;color=996515" width="53" height="17" alt="GitHub Stars" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0969da?style=flat-square" width="69" height="17" alt="MIT 许可证" /></a>
 </p>
 
 <p align="center">
-  <a href="#模型与客户端"><kbd>&nbsp;<img src="plugin/icons/clients/codex.svg" width="21" height="21" align="middle" alt="" />&nbsp;Codex&nbsp;</kbd></a>
-  &nbsp;&nbsp;&nbsp; <a href="#模型与客户端"><kbd>&nbsp;<img src="plugin/icons/clients/deepseek.svg" width="21" height="21" align="middle" alt="" />&nbsp;DeepSeek&nbsp;Harness&nbsp;</kbd></a>
-  &nbsp;&nbsp;&nbsp; <a href="#模型与客户端"><kbd>&nbsp;<img src="plugin/icons/clients/antigravity.svg" width="21" height="21" align="middle" alt="" />&nbsp;Antigravity&nbsp;</kbd></a>
-  &nbsp;&nbsp;&nbsp; <a href="#模型与客户端"><kbd>&nbsp;<img src="plugin/icons/clients/claude.svg" width="21" height="21" align="middle" alt="" />&nbsp;Claude&nbsp;Code&nbsp;</kbd></a>
-</p>
-
-<p align="center">
-  <sub><b>Zotero 8 · 9 · 10 · 11</b> &nbsp; · &nbsp; <a href="#多轮追问时能复用多少上下文">一次多轮演示的输入缓存命中率达 <b>90%+</b></a></sub>
-</p>
-
-<p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/latest"><img src="https://img.shields.io/github/v/release/ZakeryZhu/Agent-for-Research?style=flat-square&label=Release&color=1f6feb" width="106" height="20" alt="Latest Release" /></a>
-  <a href="#快速安装"><img src="https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-4b5563?style=flat-square" width="193" height="20" alt="Windows x64 | macOS arm64 | Linux x86-64" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-0969da?style=flat-square" width="82" height="20" alt="License: MIT" /></a>
-</p>
-
-<p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>下载&nbsp;.xpi</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>下载插件</b></a> ·
   <a href="#快速安装">安装</a> ·
-  <a href="#使用示例">示例</a> ·
-  <a href="#功能一览">功能</a> ·
-  <a href="#证据与数据流向">隐私</a> ·
+  <a href="#功能速览">功能速览</a> ·
+  <a href="#证据与数据流向">证据流向</a> ·
   <a href="#文档导航">文档</a>
 </p>
 
 <p align="center">
-  <a href="assets/screenshots/paper-reading-zh-CN.png?raw=1">
-    <img src="assets/screenshots/paper-reading-zh-CN.png" alt="Zotero 左侧是 Transformer 架构图，右侧是中文提问、研究进展和带有原文引用的回答，底部显示索引就绪及缓存命中率" width="960" />
+  <a href="assets/screenshots/paper-reading-en.png?raw=1">
+    <img src="assets/screenshots/paper-reading-en.png" width="960" alt="Zotero 阅读器左侧展示 Transformer 架构图，右侧是英文问答、研究进展、引用与用量" />
   </a>
   <br />
-  <sub><i>用翻译实例解释 Transformer <a href="https://arxiv.org/abs/1706.03762">图 1</a> 中的三种注意力。</i></sub>
+  <sub>在 Zotero 中对照 <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a> 的架构图阅读回答 · <a href="assets/screenshots/paper-reading-zh-CN.png?raw=1">查看中文界面</a></sub>
 </p>
 
-https://github.com/user-attachments/assets/88937a99-ac07-4037-97bc-cace66f2aad1
+<p align="center">
+  <a href="https://github.com/user-attachments/assets/88937a99-ac07-4037-97bc-cace66f2aad1">
+    <img src="assets/demo-cover-zh-CN.png" width="960" alt="播放 Agent for Research 演示" />
+  </a>
+</p>
 
-**演示视频** &nbsp; 0:03 连接模型 · 0:20 论文精读 · 0:46 核对引用 · 0:54 跨篇对比 · 1:21 OCR · 1:34 定向检索
+<p align="center">
+  <a href="README.md"><b>English</b></a> &nbsp;·&nbsp; <b>简体中文</b>
+</p>
+
+## 功能速览
+
+<table>
+  <tr>
+    <td width="98"><a href="#单篇精读">单篇精读</a></td>
+    <td>选中一段文字或框选图表提问，点回答里的引用回到 PDF 原页。</td>
+  </tr>
+  <tr>
+    <td><a href="#文献对比">文献对比</a></td>
+    <td>跨收藏夹勾选论文，按同一组指标对照方法、数据和局限。</td>
+  </tr>
+  <tr>
+    <td><a href="#库内检索">库内检索</a></td>
+    <td>在 Zotero 全库或指定收藏夹里找论文，查看命中的原文和页码。</td>
+  </tr>
+  <tr>
+    <td><a href="#联网检索">联网检索</a></td>
+    <td>用 Chrome 或 Edge 插件检索已登录的数据库，或用 TinyFish 搜索公开网页。</td>
+  </tr>
+  <tr>
+    <td><a href="#扫描识别">扫描识别</a></td>
+    <td>用本地 RapidOCR 或云端 MinerU 识别扫描页，再检索和引用正文。</td>
+  </tr>
+  <tr>
+    <td><a href="#导入-skill">导入 Skill</a></td>
+    <td>导入自己的 <code>SKILL.md</code> 或其他 Markdown 文件，在聊天框输入 <code>/</code> 选用。</td>
+  </tr>
+</table>
 
 ## 快速安装
 
-**适用版本**　Zotero 8、9、10、11。支持 Windows x64、Apple 芯片 Mac（macOS 15 及以上），另提供 Linux x86-64 实验性支持。
-
-1. **安装插件。** [下载 Zotero 插件（.xpi）](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi)。打开 Zotero 的「工具 → 插件」，点齿轮，选择「从文件安装插件…」，选中下载的 `.xpi` 文件。
-2. **等待本地组件连接。** 保持 Zotero 开启，插件会自动下载并校验运行组件。首次安装预留约 2 GB，索引和 OCR 资源另计。看到「本地组件已连接」即可继续。
-3. **选择一种连接方式。** 打开「设置 → Agent for Research → 模型服务」，按下表配置。回到聊天框，在发送键旁选择刚连接的客户端或模型。
-
-| 连接方式 | 在「模型服务」里这样设置 |
+| 系统 | 运行要求 |
 | --- | --- |
-| 客户端 | 在「客户端直连」展开客户端，登录后点「保存并连接」。缺少命令行程序时可点「一键安装 CLI」。 |
-| API Key | 在「API 连接」选择服务商，填入密钥，点「获取模型」。勾选支持工具调用和流式输出的模型，点「添加并测试所选模型」。测试会产生少量用量。 |
+| Windows x64 | 64 位 Zotero 8–11、Windows PowerShell、.NET Framework 4.8 或更高版本 |
+| macOS 15 及以上 | Apple 芯片，原生 `arm64` 版 Zotero 8–11 |
 
-<a name="单篇精读"></a>
+1. [**下载 Zotero 插件（.xpi）**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi)。在 Zotero 打开「工具 → 插件」，点右上角齿轮，选择「从文件安装插件…」，选中下载的文件。
+2. **保持 Zotero 开启**，等待插件自动下载并校验本地运行组件。首次安装预留约 2 GB，OCR 资源和文献索引另占空间。运行组件连接后即可开始对话。
+3. 进入 **设置 → Agent for Research → 模型服务**，按下表选择一种接入方式。
 
-**第一次提问**　打开一篇可以选中文字的 PDF，点击 Zotero 工具栏上的 **Agent for Research**。首次使用时按提示授权文献读取，确认左下角显示「当前文献」，就可以提问了。
+| 接入方式 | 怎么连接 |
+| --- | --- |
+| **客户端直连** | 展开 Codex、Claude Code、Antigravity 或 DeepSeek Harness。缺少命令行工具时点「一键安装 CLI」。按提示登录，点「保存并连接」。可分别设置工具权限。 |
+| **模型 API** | 选择服务商，填入 API Key，勾选模型后点「添加并测试所选模型」。测试会发出一个简短请求，服务商可能收取费用。 |
 
-> 作者用什么证据支持主要结论？请找出一处关键数据和一处作者承认的局限，分别标出原文出处。
+回到聊天框选择刚连接的客户端或模型。打开一篇本地 PDF，按提示授权文献读取，将范围切到当前 PDF。可以先问一个能回到原文核对的问题。
 
-把鼠标移到引用上，先看文献名、原文片段和页码。点击本地 PDF 引用，回到对应页面。遇到跨页段落，插件会结合引用上下文和 PDF 文字定位。封面和前言也计入 PDF 文件页序，所以它可能与纸面上的印刷页码不同。
+> 作者最重要的结论是什么？找出直接支持它的实验，解释实验条件，并给出可以点开的原文引用。
+
+[模型配置](docs/MODEL_SETUP.md) · [客户端登录与权限](docs/MCP_AND_CLI.md) · [发行说明与校验值](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.73)
 
 <details>
-<summary><b>系统要求、版本对应与升级说明</b></summary>
+<summary><b>版本对应、覆盖升级与 macOS 首次启动</b></summary>
 
-- **Windows** 需要 x64 系统、64 位 Zotero 8–11、Windows PowerShell 和 .NET Framework 4.8 或更高版本。
-- **macOS** 需要 Apple 芯片、macOS 15 或更高版本及原生 arm64 版 Zotero 8–11。本地运行组件尚未经 Apple 公证。若系统阻止打开，请参考 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
-- **Linux** 目前面向 x86-64 桌面环境。已在 WSL 2 的 Ubuntu 24.04 上测试。解包需要 `/usr/bin/tar`，持久保存密钥需要可用且已解锁的 Secret Service。
-- [发布版 v0.3.73](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.73) 对应 Zotero 插件 **0.3.56**、本地运行组件 **0.3.73** 和可选浏览器扩展 **0.2.11**。
-- 插件 `0.3.46` 及更早版本需手动覆盖安装一次，可保留设置、聊天和索引。后续版本遵循 Zotero 的自动更新设置。
-- 从运行组件 `0.3.60` 或更早版本升级时，等下载完成并结束当前任务后，重启一次电脑再打开 Zotero。后续版本会等任务结束后自动切换。
-- 从 `0.3.65` 起，OCR 按页保存进度，完成后生成一份增强索引。旧数据不会自动删除。需要回收空间时，请参阅[旧版 OCR 索引空间回收指南](docs/OCR_INDEX_RECOVERY.md#中文说明)。
+1. **版本对应**　发行版 **v0.3.73** 包含 Zotero 插件 **0.3.56** 和本地运行组件 **0.3.73**。可选的浏览器扩展为 **0.2.11**。
+2. **覆盖升级**　从文件安装新版 `.xpi` 可保留设置、对话和索引。插件 `0.3.46` 及更早版本需先手动覆盖一次，后续更新遵循 Zotero 的自动更新设置。浏览器扩展由各自的应用商店更新。
+3. **从运行组件 0.3.60 或更早版本升级**　等下载完成并结束当前任务后，重启一次电脑，再打开 Zotero。后续版本会等任务结束后自动切换。
+4. **macOS 提示无法打开**　本地运行组件尚未经过 Apple 公证。请先核对下载来源，参阅 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
+5. **旧版 OCR 索引占用较大**　`0.3.65` 起按页保存进度，完成后发布一份增强索引。旧数据会保留，可按[空间回收指南](docs/OCR_INDEX_RECOVERY.md#中文说明)离线检查。
 
 </details>
 
@@ -91,196 +113,166 @@ https://github.com/user-attachments/assets/88937a99-ac07-4037-97bc-cace66f2aad1
 
 ## 使用示例
 
-<a name="文献对比"></a>
+### 单篇精读
 
-### 跨收藏夹对比两篇论文
+1. 打开论文后，可以直接问整篇，也可以选中段落，或用聊天框旁的截图工具框选图表。框选区域会在本地识别，发送前可以检查和修改文字。
+2. 点回答中带下划线的引用，先看来源片段，再跳回 PDF 对应页核对上下文。页码按 PDF 文件的实际页序计算，可能与排版页码不同。
 
-点击聊天框左下角的文件夹，打开「选择文献…」。在「全部文献」里展开不同的收藏夹，分别勾选论文，到「已选」核对后点「确定」。同一篇文献出现在多个收藏夹时只计一次。
+### 文献对比
+
+1. 点聊天框左下角的文件夹，在范围菜单点 **选择文献… → 全部文献**。展开收藏夹，或按题名、作者、标签和年份搜索。
+2. 勾选论文后，在 **已选** 中核对名单。同一篇文献出现在多个收藏夹里也只算一次。点 **确定** 后，在聊天框写明要比较的内容。
+3. 换一组论文时点 **清空**，勾选立即取消，搜索词、展开的收藏夹和滚动位置都会保留。要回到单篇问答，清空后打开目标 PDF，或在 Zotero 中单选一篇文献。
 
 <p align="center">
-  <a href="assets/screenshots/choose-papers-zh-CN.png?raw=1"><img src="assets/screenshots/choose-papers-zh-CN.png" width="960" alt="在 Zotero 的两个收藏夹中分别勾选稀疏注意力与检索增强生成论文，已选两篇" /></a>
-  <br />
-  <sub>真实 Zotero 选文界面，使用示例文献库。点击图片可放大。</sub>
+  <a href="assets/screenshots/paper-comparison-zh-CN.png?raw=1">
+    <img src="assets/screenshots/paper-comparison-zh-CN.png" width="960" alt="Zotero 示例文献库的选文面板里展开了高效注意力机制和检索增强生成两个收藏夹，各勾选一篇论文，准备比较显存开销" />
+  </a>
 </p>
 
-> 在长文档问答中，稀疏注意力和检索增强生成哪种更省显存？请对照两篇论文的文档长度、硬件、准确率和峰值显存。实验条件不一致时，指出哪些数字不能直接比较。
+### 库内检索
 
-要换一组文献，点「清空」即可。之前的勾选立即取消，面板保持展开，搜索词和滚动位置也会保留。只想读当前 PDF 时，清空后回到阅读器即可。
+点聊天框左下角的文件夹，选定这次提问要查的范围。如果之前手动勾选过论文，先在选文面板点 **清空**。
 
-### 从两篇论文追到第三篇
-
-选好两篇文章，先问它们的分歧。读完回答，在同一对话里点击地球图标，接着问第二句。
-
-> **第一问**　这两篇论文在哪个问题上意见不同？把各自的证据排在一起，标出原文页码。
->
-> **追问**　在知网找讨论这处分歧的相关文献。哪篇的全文提供了新的证据？哪些判断目前只能从摘要里看出来？
-
-[API 模式下连接浏览器](#联网检索)后，插件可以沿用浏览器已有的数据库访问权限。知网如提示验证，请在原阅读页完成。看到论文题名后，可以继续问「这条结论依据的是摘要，还是正文的哪一页？」
-
-### 去指定数据库找论文，再核对正文
-
-在 [API 模式下连接浏览器](#联网检索)，点击地球图标开启联网检索。可以把数据库、论文标识和要核对的指标写在同一个问题里。
-
-> 在 Web of Science 检索 DOI `10.1038/s41586-021-03819-2`，从记录页进入 Nature 原文。比较 AlphaFold 和第二名在 CASP14 中的主链误差中位数，列出单位、95% 置信区间和原文依据。
-
-| Zotero 中的回答 | Nature 原文中的数据 |
-| :---: | :---: |
-| [![Agent 返回的两组误差中位数和置信区间](assets/screenshots/wos-answer-zh-CN.jpg)](assets/screenshots/wos-answer-zh-CN.jpg?raw=1) | [![Nature 正文中报告的两组中位数与置信区间](assets/screenshots/wos-source.jpg)](assets/screenshots/wos-source.jpg?raw=1) |
-
-这次演示中，Agent 从数据库记录进入 [Nature 原文](https://doi.org/10.1038/s41586-021-03819-2)。两图中的中位数和置信区间可以逐项核对。实际能否读到正文取决于登录状态、机构订阅和出版方授权。只拿到摘要时，可以继续追问「哪些问题必须读到全文才能回答？」
-
-<a name="导入-skill"></a>
-
-### 把自己的综述写法存成技能
-
-在「设置 → Agent for Research → 扩展技能」中可启用内置的「文献综述写作」。如果你有自己的写作习惯，可以导入 UTF-8 编码的 Markdown 文件，如 `SKILL.md`。先试试这份[综述技能示例](docs/examples/review-disagreements-zh-CN.md)。
-
-> **围绕分歧写综述**
->
-> - 按研究问题组织段落。把支持和反对同一观点的证据放在一起。
-> - 遇到分歧时，比较样本、材料、方法和评价标准，解释可能的原因。
-> - 标明每个关键判断的出处，区分作者的结论和你据此作出的推断。
-> - 最后列出这组文献还无法回答的问题。
-
-保存示例文件，点击「导入技能」，检查正文后确认导入。勾选文献，在聊天框输入 `/`，选中已启用的技能，再输入本次的研究问题。
-
-> 这些研究对字幕翻译中省略信息的影响有何分歧？请分别讨论理解准确率和阅读负担。
-
-技能只用于这次提问。插件读取 Markdown 文字，不执行配套脚本。技能正文会随问题发给所选模型或客户端，导入前请检查是否含有密钥或私人信息。
-
-<a name="功能速览"></a>
-<a name="库内检索"></a>
-
-## 功能一览
-
-| 任务 | 操作与结果 |
+| 检索范围 | 会查哪些文献 |
 | --- | --- |
-| 库内检索 | 在当前 PDF、勾选的论文、当前收藏夹或全部已同步文献中查找证据。检索收藏夹时可选择是否包含子收藏夹。 |
-| 图文问答 | 选中文字提问，或框选 PDF 区域，先检查本地识别出的文字，再连同页码发给模型。 |
-| 跨篇对比 | 按标题、作者、标签或年份搜索并跨收藏夹勾选。可以比较实验设计、提取数据，也可以综合多篇论文的观点。 |
-| 核查引用 | 悬停预览摘录，点击定位原页。历史引用会保留当时的内容版本，便于核查更新前的证据。 |
-| 用量统计 | 对话中可以继续追问、切换模型，在支持的模型上调整推理强度。服务返回用量时可查看 Token 消耗和缓存命中率。 |
-| 扫描识别 | 选择本地 RapidOCR 或云端 MinerU。文字识别和向量化可分别启动、暂停和恢复。 |
-| 联网查证 | 通过 Chrome、Edge 在已登录的网站检索，或用 TinyFish 搜索公开网页。直连客户端使用自身提供的联网工具。 |
-| 写作技能 | 启用内置综述技能，或从 Markdown 导入自己的写作、提取和核查规则。 |
+| 全部已同步文献 | 已授权并同步到插件的文献 |
+| 当前收藏（不含子收藏） | 只查在 Zotero 中选中的收藏夹 |
+| 当前收藏（含子收藏） | 同时查找该收藏夹及其下属收藏夹里的文献 |
 
-<a name="ai-客户端mcp-与-cli"></a>
+1. **记得原话**　用关键词查找已索引的正文，点引用核对上下文。
+2. **只记得大意**　在「设置 → Agent for Research → 文献处理」中配置并启动「文献向量化」，查找意思相近的段落。候选段落较多时，还可以启用「文献召回精排」。
 
-### 模型与客户端
-
-- **在 Zotero 中使用客户端。** 直连 Codex、Claude Code、Antigravity 或 DeepSeek Harness，可跟随客户端默认模型。登录、上下文和费用由所选客户端及其模型渠道管理。同一聊天和文献范围可延续客户端会话，换客户端或研究范围会使用独立上下文。
-- **使用自己的 API。** 支持兼容 Chat Completions 或 Responses 的服务。无法获取模型列表时可手动输入模型 ID。切换模型后，下一次提问使用新选模型的连接和密钥。
-- **在外部客户端中查 Zotero。** 单独配置 [MCP 服务](docs/MCP_AND_CLI.md#connect-clients) 后，可在客户端的聊天窗口检索已授权并建立索引的文献。下方列出了可用工具。
-
-<details>
-<summary><b>6 个只读文献工具及权限范围</b></summary>
-
-| MCP / CLI 工具 | 返回内容 |
-| --- | --- |
-| `library_status` | 已同步和可读的文献数量、尚未完成的索引阶段 |
-| `library_list` | 分页列出文献、Zotero 定位信息和正文可用状态 |
-| `library_search` | 在本地按关键词检索，区分题录命中和正文证据 |
-| `document_read` | 按顺序读取已索引的文献片段及 PDF 文件页码 |
-| `chunk_read` | 分段读完一条较长的证据，检查上下文 |
-| `citation_get` | 查询指定文献或片段的 Zotero 元数据与原文位置 |
-
-这六个工具只读已有数据，不启动 OCR，也不主动调用模型。`agent-for-research` 命令行可使用相同工具。参阅[命令示例](docs/MCP_AND_CLI.md#unified-cli)。
-
-客户端另有自己的工具。在「客户端直连」中可为每个客户端选择「请求批准」「帮我批准」或「完全访问」。这些设置只适用于客户端转交给 Zotero 的授权请求，客户端和操作系统仍可能要求本人确认。[权限说明](docs/MCP_AND_CLI.md#哪些操作需要本人确认)
-
-</details>
-
-### 多轮追问时，能复用多少上下文？
-
-在一次[多轮演示](https://github.com/ZakeryZhu/Agent-for-Research/blob/ae80f17823ff40a2a88fa249c9afe174044f2931/README.md#L250-L252)中，服务商报告的输入 Token 缓存命中率达到 **90%+**。聊天框下方可以查看当前对话的用量。这个数字只统计服务商返回了缓存详情的输入，实际命中率及费用取决于模型、对话内容和服务商定价。
+如果能找到题名却看不到正文，先检查 PDF 是否已下载、索引是否完成。扫描版论文请看[扫描识别](#扫描识别)。
 
 ### 联网检索
 
-先在「设置 → Agent for Research → 联网检索」选择渠道，再回到 **API 对话**，点击输入框旁的地球图标，浅灰底表示开启。新会话默认关闭，之后每个会话分别记忆。暂无可用渠道时，点击图标会打开设置。
+> 给我在 Web of Science 上找一篇关于大语言模型长文本理解的论文，打开全文并讲解正文。关键信息放在文章中间时，模型更容易漏掉吗？作者是怎么验证的？
 
-| 渠道 | 适用情况 | 如何连接 |
-| --- | --- | --- |
-| [Chrome](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) 或 [Edge](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg) | 搜索公开网页，或指定知网、Web of Science 等网站，沿用浏览器登录状态 | 从对应商店安装扩展并确认浏览器所需权限。本地组件就绪后会自动连接。 |
-| TinyFish | 不打开本地浏览器，搜索公开网页 | 填写 TinyFish API Key，启用服务。 |
+使用 **模型 API** 时，在「设置 → Agent for Research → 联网检索」中选择检索方式。两种方式可以单独使用。直连客户端的用户请看[客户端联网检索说明](#常见问题)。
 
-已安装 Chrome 或 Edge 商店扩展 0.2.11 的用户可以继续使用原版。若知网标签页长时间未使用，先切回页面确认可以正常检索，再回到 Zotero 提问。
+1. **浏览器插件**　要查知网、Web of Science 或学校订阅的期刊，安装 [Chrome 插件](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) 或 [Edge 插件](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg)，在对应浏览器登录数据库。无需 TinyFish 密钥。
+2. **TinyFish**　要查公开网页，点 [获取 API Key](https://agent.tinyfish.ai/api-keys)，填入密钥，点「保存并测试」并启用 TinyFish。无需安装浏览器插件。
 
-只想用浏览器时，关闭「启用 TinyFish」即可保留密钥，设置对新问题生效。TinyFish 暂时不可用时，已连接的浏览器可通过单独的 Bing 标签页继续检索。
+回到聊天框，点截图按钮旁的 **地球图标** 开启联网检索。要查特定数据库，在提问里写明站点名称。只想找公开资料时，直接描述研究方向即可。研究日志会列出 Agent 打开的页面，点引用可以核对原文。
 
-**直连客户端**使用各自的联网工具。能搜索公开网页的客户端未必能操作你已登录的浏览器。若需要使用机构订阅，请先核实当前连接能否访问目标网站。[浏览器检索指南](docs/browser-search.md)
+<details>
+<summary><b>切换检索方式与排查连接问题</b></summary>
 
-<a name="扫描识别"></a>
+1. 新会话默认关闭联网。地球图标灰显时，点击它即可检查浏览器连接或 TinyFish 配置。
+2. 关闭 TinyFish 会保留密钥，后续提问可只用已连接的浏览器。TinyFish 暂不可用时，公开检索可在已连接浏览器的独立 Bing 标签页中继续。
+3. 全文访问取决于登录状态、机构订阅和出版方的开放范围。如果只能读到摘要，可以让 Agent 标出无法核对的结论。
+4. [浏览器检索与故障排查](docs/browser-search.md) · [扩展权限与隐私](docs/BROWSER_PRIVACY.md)
 
-### 文献处理与 OCR
+</details>
 
-授权后，插件先在本地提取可读文字并建立关键词索引。打开「设置 → Agent for Research → 文献处理」，按需要开启以下功能。
+<p align="center">
+  <a href="assets/screenshots/web-search-settings-zh-CN.png?raw=1">
+    <img src="assets/screenshots/web-search-settings-zh-CN.png" width="620" alt="联网检索设置，上方是 Chrome 和 Edge 插件入口，下方是 TinyFish 开关、API Key 输入框及保存并测试按钮" />
+  </a>
+</p>
 
-- **扫描页和表格。** 本地 RapidOCR 在电脑上运行，云端 MinerU 接收需要识别或解析表格的页面。OCR 默认暂停，两种模式初次启动时分别确认。仅保存密钥或切换模式不会启动任务。
-- **语义检索。** 「文献向量化」可帮助找到措辞不同但含义相近的段落。「文献召回精排」在检索时对候选结果重新排序。只做关键词检索时可不配置这两项。
-- **中断与恢复。** 重启后，运行中的任务从已保存的页面或向量批次继续，手动暂停的任务保持暂停。部分页面识别失败时，其他可读页面仍可检索。
+<a name="文献处理与-ocr"></a>
+
+### 扫描识别
+
+如果 PDF 里的文字无法选中，可以用 OCR 识别扫描页。已有可读文字层的 PDF 可以直接检索，无需等待 OCR。
+
+1. 打开「设置 → Agent for Research → 文献处理」，找到 **文献 OCR**。
+2. 选 **本地 RapidOCR** 在本机识别，或选 **云端 MinerU** 并保存密钥。云端模式只上传需要识别或解析表格的页面。
+3. 打开「文献 OCR」右侧的开关，首次启动时确认授权。识别完成后，打开目标 PDF，在聊天框选择当前文献提问。
+
+<details>
+<summary><b>暂停、重启与历史引用</b></summary>
+
+1. OCR 和向量化可以分别暂停。重启 Zotero 后，运行中的任务从上次保存的页面或向量批次继续，手动暂停的任务保持暂停。
+2. 某页识别失败时，其他页面仍可索引。
+3. 暂停云端识别会停止新请求，已提交的任务可能继续运行。
+4. 插件会保留原始文本和历史引用所用的版本。
+
+</details>
+
+<p align="center">
+  <a href="assets/screenshots/document-ocr-zh-CN.png?raw=1">
+    <img src="assets/screenshots/document-ocr-zh-CN.png" width="620" alt="文献 OCR 设置，可选本地 RapidOCR 或云端 MinerU，图中已选择云端模式，识别任务仍暂停" />
+  </a>
+</p>
+
+### 导入 Skill
+
+1. 打开 **设置 → Agent for Research → 扩展技能**，点 **导入技能**，选择自己的 `SKILL.md` 或其他 Markdown 文件。
+2. 核对正文后点 **确认导入**，确保技能开关已打开。
+3. 回到聊天框，输入 `/` 选择技能，再发送问题。所选技能仅对本次提问生效。
 
 ## 证据与数据流向
 
 <p align="center">
-  <a href="./assets/how-evidence-flows.png?raw=1">
-    <img src="./assets/how-evidence-flows.png" alt="本地索引、可选的 OCR 和联网检索如何为 Zotero 及所连客户端的回答提供证据" width="960" />
+  <a href="assets/how-evidence-flows-zh-CN.png?raw=1">
+    <img src="assets/how-evidence-flows-zh-CN.png" width="960" alt="Zotero 的 PDF 在本地建立索引，按需识别扫描页。研究助手结合相关段落和可选的网页来源生成带引用的回答。客户端可通过 MCP 使用只读文献工具。" />
   </a>
   <br />
-  <sub><a href="./assets/how-evidence-flows.png?raw=1">查看原图</a></sub>
+  <sub><a href="assets/how-evidence-flows-zh-CN.png?raw=1">查看中文高清流程图</a></sub>
 </p>
 
-文献读取授权覆盖个人库和群组库的所有收藏夹。**每次提问的研究范围单独选择。** 缺少本地附件时，插件会跳过该文件，不会自动下载。
+1. **授权范围**　文献读取授权覆盖个人库和群组库中的所有收藏夹。聊天框的选文范围决定当前问题查哪些文献。仅打开设置不会授予读取权限。
+2. **留在本机的内容**　PDF 文字提取、本地关键词索引、RapidOCR 和手动框选区域的文字识别在本机完成。框选时发送的是确认后的文字和来源信息，截图像素留在本机。
+3. **发送给服务的内容**　对话模型或所连客户端会收到问题、必要的上下文和相关文献摘录。工具返回的内容可能包含论文插图。使用远程向量化、精排或云端 OCR 时，相应服务会收到所需文本或页面。
 
-| 处理环节 | 数据去向 |
-| --- | --- |
-| 本地处理 | PDF 文字提取、关键词索引和本地 OCR 在电脑上完成。框选截图的像素留在本机。 |
-| 回答问题 | 选定的模型或客户端会收到问题、必要的对话上下文、所选技能和相关摘录。工具结果也可能带有 PDF 插图。 |
-| 可选云服务 | MinerU 接收待处理页面。远程向量化和精排服务接收各自需要处理的文本。 |
-| 浏览器扩展 | 连接期间，本地组件会收到支持的已打开标签页的标题、网址和状态，可能包括与任务无关的标签页。网页正文按任务读取。 |
+[数据与隐私说明](docs/PRIVACY.md) · [浏览器扩展的数据使用说明](docs/BROWSER_PRIVACY.md)
 
-[数据与隐私说明](docs/PRIVACY.md) · [浏览器扩展隐私说明](docs/BROWSER_PRIVACY.md)
+<a name="ai-客户端mcp-与-cli"></a>
 
 ## 常见问题
 
 <details>
-<summary><b>已有 Agent 账号，还要单独买 API 吗？</b></summary>
+<summary><b>连接 Codex、Antigravity、Claude Code 或 DeepSeek Harness 后，还能联网检索文献吗？</b></summary>
 
-直连时沿用客户端的登录状态和模型渠道。使用哪种模型、是否另行计费，取决于你的客户端账户和套餐。用自己的 API Key 提问时，由对应服务商计费。
+取决于客户端自身是否已配置浏览器检索所需的工具和权限。如果客户端已启用内置联网搜索，检索公开资料时无需另行配置浏览器 MCP。
 
-</details>
-
-<details>
-<summary><b>能搜到文献，为什么看不到正文引用？</b></summary>
-
-先看这次回答引用了题录、摘要还是正文。本地文献需要有可读的 PDF 附件，扫描件需完成文字识别。在线文献还取决于数据库权限和页面验证。可以追问「请给出支持这个判断的原文及页码」，再回到 PDF 核对。
+插件的 [Chrome 和 Edge 扩展](#联网检索)用于 API 对话，直连客户端时不会自动接入。
 
 </details>
 
 <details>
-<summary><b>缓存命中率能换算成省下的费用吗？</b></summary>
+<summary><b>已有客户端账号，还要单独购买模型 API 吗？</b></summary>
 
-缓存命中率只说明有多少输入被复用。费用还取决于缓存输入、普通输入、输出各自的单价和用量。[查看演示的统计范围](#多轮追问时能复用多少上下文)。
+从 Zotero 直连已登录的客户端，无需再在插件中填写聊天模型的 API Key。能用哪些模型、额度和计费方式由客户端账号及所选服务决定。向量化、精排和云端 OCR 等可选服务另行配置。
+
+</details>
+
+<details>
+<summary><b>缓存命中 91% 代表省了 91% 的费用吗？</b></summary>
+
+91% 来自一次多轮问答演示，仅按服务商返回缓存明细的输入计算。缓存输入如何计费、输出多少内容，都会影响最终费用。可以在聊天框下方查看用量和可用的缓存明细。
+
+</details>
+
+<details>
+<summary><b>为什么搜得到题名，却找不到论文里的原话？</b></summary>
+
+先确认 PDF 已下载到本机，再检查选文范围和索引进度。只有题录或摘要时，无法核对正文。扫描页需要完成 OCR。如果某篇论文尚未处理完，检索结果可能不完整。
+
+</details>
+
+<a name="界面语言"></a>
+
+<details>
+<summary><b>如何切换插件界面语言？</b></summary>
+
+在「设置 → Agent for Research → 界面设置」中选择「跟随 Zotero」「简体中文」或「English」，重启 Zotero 后生效。已有消息、模型回答、论文和引文保留原文。
 
 </details>
 
 ## 文档导航
 
-<a name="界面语言"></a>
-
-**切换插件语言**　打开「设置 → Agent for Research → 界面设置」，选择「跟随 Zotero」「简体中文」或「English」，重启 Zotero 后生效。切换只影响界面和状态提示，文献、引文和历史回答保留原文。
-
-| 用户指南 | 工程与平台构建 |
-| :--- | :--- |
+| 使用与配置 | 开发与维护 |
+| --- | --- |
 | [模型与服务商配置](docs/MODEL_SETUP.md) | [架构与开发指南](docs/DEVELOPMENT.md) |
-| [客户端、MCP 与 CLI 配置](docs/MCP_AND_CLI.md) | [macOS 运行组件说明](docs/MACOS.md) |
-| [浏览器联网检索指南](docs/browser-search.md) | [Windows 构建与运行组件](docs/WINDOWS_BUILD.md) |
-| [数据流向与隐私说明](docs/PRIVACY.md) | [GitHub 发布流程](docs/GITHUB_RELEASE.md) |
+| [客户端、MCP 与命令行](docs/MCP_AND_CLI.md) | [macOS 运行组件](docs/MACOS.md) |
+| [联网检索与浏览器扩展](docs/browser-search.md) | [Windows 构建与运行组件](docs/WINDOWS_BUILD.md) |
+| [文献与对话数据的流向](docs/PRIVACY.md) | [GitHub 发布流程](docs/GITHUB_RELEASE.md) |
 | [备份与迁移](docs/BACKUP.md) | [旧版 OCR 索引空间回收](docs/OCR_INDEX_RECOVERY.md#中文说明) |
 
 ## 开源许可
 
-项目源代码基于 [MIT 许可证](LICENSE) 开源。随附的第三方依赖与模型各自保留原有许可证，详见 [Windows 依赖声明](docs/THIRD_PARTY.json) 和  [macOS 依赖声明](docs/THIRD_PARTY_MACOS.json)。
-
-<p align="center">
-  <a href="#快速安装">返回安装说明</a> &nbsp; · &nbsp; <a href="README.md">English</a>
-</p>
+项目源代码采用 [MIT 许可证](LICENSE)。随附的第三方依赖与模型各自保留原有许可证，详见 [Windows 依赖声明](docs/THIRD_PARTY.json) 和 [macOS 依赖声明](docs/THIRD_PARTY_MACOS.json)。
