@@ -33,6 +33,20 @@ def progress(action, **details):
     return progress_text({"action": action, "details": details})
 
 
+def test_browser_wait_is_visible_and_localized():
+    prompts = [
+        "请在原浏览器完成网页验证，完成后会继续。",
+        "请在原浏览器完成正文阅读验证，完成后会继续。",
+        "请在原浏览器完成登录，Agent 不读取账号或密码。",
+        "Web of Science 已跳转到登录页，请在原浏览器恢复机构登录后继续。",
+    ]
+    messages = [progress("等待网页操作", message=msg) for msg in prompts]
+    assert messages == prompts
+    assert all("browser" in text for text in render(messages))
+    assert progress("等待网页操作", message="untrusted page text") is None
+    assert progress("等待网页操作") is None
+
+
 def test_client_and_source_progress():
     messages = [progress("客户端工具"), progress("客户端状态")]
     messages.extend(

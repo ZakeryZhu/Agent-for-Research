@@ -47,10 +47,12 @@ async function startup({ id, rootURI }) {
   Services.scriptloader.loadSubScript(rootURI + 'runtime-installer.js', scope);
   Services.scriptloader.loadSubScript(rootURI + 'client-settings.js', scope);
   Services.scriptloader.loadSubScript(rootURI + 'controller.js', scope);
-  ZRA = scope.ZRA;
-  Zotero.ZRA = ZRA;
-  await ZRA.init();
-  for (const win of Zotero.getMainWindows()) ZRA.attach(win);
+  const instance = scope.ZRA;
+  ZRA = instance;
+  Zotero.ZRA = instance;
+  await instance.init();
+  if (ZRA !== instance || Zotero.ZRA !== instance || instance.destroyed) return;
+  for (const win of Zotero.getMainWindows()) instance.attach(win);
 }
 function onMainWindowLoad({ window }) {
   ZRA?.attach(window);

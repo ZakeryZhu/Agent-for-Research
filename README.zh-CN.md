@@ -14,7 +14,7 @@
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/latest"><img src="https://img.shields.io/github/v/release/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Release&amp;color=1f6feb" width="88" height="17" alt="最新发行版" /></a>
   <a href="https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil" title="从 Chrome 应用商店安装浏览器扩展"><img src="https://img.shields.io/badge/Chrome-Install-1967d2?style=flat-square" width="81" height="17" alt="从 Chrome 应用商店安装浏览器扩展" /></a>
   <a href="https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg" title="从 Microsoft Edge 加载项商店安装浏览器扩展"><img src="https://img.shields.io/badge/Edge-Install-087c8b?style=flat-square" width="67" height="17" alt="从 Microsoft Edge 加载项商店安装浏览器扩展" /></a>
-  <a href="#快速安装"><img src="https://img.shields.io/badge/Zotero-10.0.x-cc2936?style=flat-square" width="76" height="17" alt="Zotero 10.0.x" /></a>
+  <a href="#快速安装"><img src="https://img.shields.io/badge/Zotero-8%20%7C%209%20%7C%2010%20%7C%2011-cc2936?style=flat-square" width="117" height="17" alt="Zotero 8 | 9 | 10 | 11" /></a>
   <a href="#快速安装"><img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-4b5563?style=flat-square" width="116" height="17" alt="macOS (Apple Silicon) | Windows x64" /></a>
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/actions/workflows/quality.yml"><img src="https://img.shields.io/github/actions/workflow/status/ZakeryZhu/Agent-for-Research/quality.yml?branch=main&amp;style=flat-square&amp;label=CI" width="63" height="17" alt="主分支自动检查状态" /></a>
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/stargazers"><img src="https://img.shields.io/github/stars/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Stars&amp;color=996515" width="53" height="17" alt="GitHub Stars" /></a>
@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.72/zotero-research-agent-0.3.55.xpi"><b>下载插件</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>下载插件</b></a> ·
   <a href="#快速安装">安装</a> ·
   <a href="#功能速览">功能速览</a> ·
   <a href="#证据与数据流向">证据流向</a> ·
@@ -80,10 +80,10 @@
 
 | 系统 | 运行要求 |
 | --- | --- |
-| Windows x64 | 64 位 Zotero 10.0.x、Windows PowerShell、.NET Framework 4.8 或更高版本 |
-| macOS 15 及以上 | Apple 芯片，原生 `arm64` 版 Zotero 10.0.x |
+| Windows x64 | 64 位 Zotero 8–11、Windows PowerShell、.NET Framework 4.8 或更高版本 |
+| macOS 15 及以上 | Apple 芯片，原生 `arm64` 版 Zotero 8–11 |
 
-1. [**下载 Zotero 插件（.xpi）**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.72/zotero-research-agent-0.3.55.xpi)。在 Zotero 打开「工具 → 插件」，点右上角齿轮，选择「从文件安装插件…」，选中下载的文件。
+1. [**下载 Zotero 插件（.xpi）**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi)。在 Zotero 打开「工具 → 插件」，点右上角齿轮，选择「从文件安装插件…」，选中下载的文件。
 2. **保持 Zotero 开启**，等待插件自动下载并校验本地运行组件。首次安装预留约 2 GB，OCR 资源和文献索引另占空间。运行组件连接后即可开始对话。
 3. 进入 **设置 → Agent for Research → 模型服务**，按下表选择一种接入方式。
 
@@ -96,12 +96,12 @@
 
 > 作者最重要的结论是什么？找出直接支持它的实验，解释实验条件，并给出可以点开的原文引用。
 
-[模型配置](docs/MODEL_SETUP.md) · [客户端登录与权限](docs/MCP_AND_CLI.md) · [发行说明与校验值](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.72)
+[模型配置](docs/MODEL_SETUP.md) · [客户端登录与权限](docs/MCP_AND_CLI.md) · [发行说明与校验值](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.73)
 
 <details>
 <summary><b>版本对应、覆盖升级与 macOS 首次启动</b></summary>
 
-1. **版本对应**　发行版 **v0.3.72** 包含 Zotero 插件 **0.3.55** 和本地运行组件 **0.3.72**。可选的浏览器扩展为 **0.2.11**。
+1. **版本对应**　发行版 **v0.3.73** 包含 Zotero 插件 **0.3.56** 和本地运行组件 **0.3.73**。可选的浏览器扩展为 **0.2.11**。
 2. **覆盖升级**　从文件安装新版 `.xpi` 可保留设置、对话和索引。插件 `0.3.46` 及更早版本需先手动覆盖一次，后续更新遵循 Zotero 的自动更新设置。浏览器扩展由各自的应用商店更新。
 3. **从运行组件 0.3.60 或更早版本升级**　等下载完成并结束当前任务后，重启一次电脑，再打开 Zotero。后续版本会等任务结束后自动切换。
 4. **macOS 提示无法打开**　本地运行组件尚未经过 Apple 公证。请先核对下载来源，参阅 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。

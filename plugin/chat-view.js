@@ -666,7 +666,7 @@ var ZRAChatView = (() => {
       this.feed.addEventListener(
         'scroll',
         () => {
-          if (!this.citationPopover.hidden) this.closeCitation();
+          if (!this.citationPopover.hidden) this.onCitationScroll();
           if (this.scrollFrame) return;
           this.scrollFrame = this.win.requestAnimationFrame(() => {
             this.scrollFrame = 0;
@@ -2804,6 +2804,17 @@ var ZRAChatView = (() => {
         this.citationPopover.replaceChildren();
       }
     }
+    onCitationScroll() {
+      // A click can race a queued scroll from layout or focus changes.
+      // Keep a pinned card anchored while its citation is still on screen.
+      if (this.citationPinned && this.citationAnchor?.isConnected) {
+        const link = this.citationAnchor.getBoundingClientRect();
+        const feed = this.feed.getBoundingClientRect();
+        if (link.bottom > feed.top && link.top < feed.bottom)
+          return this.positionCitation();
+      }
+      this.closeCitation();
+    }
     positionCitation() {
       if (!this.citationAnchor?.isConnected) return this.closeCitation();
       const box = this.box.getBoundingClientRect(),
@@ -2877,7 +2888,7 @@ var ZRAChatView = (() => {
           ? [exact]
           : numbered.filter((ref) => String(ref.citation_number) === number);
         content.replaceChildren(
-          ...this.detailPanel({ ...detail, references }, row.coverage)
+          ...this.detailPanel({ ...detail, references }, row.coverage, link)
             .childNodes
         );
         if (!references.length)
@@ -2896,7 +2907,106 @@ var ZRAChatView = (() => {
         this.positionCitation();
       }
     }
-    detailPanel(d, info) {
+    citationPageLabel(link) {
+      const range = link.ownerDocument?.createRange?.();
+      if (!range || !link.parentElement) return null;
+      const block = link.closest('p, li, td') || link.parentElement;
+      const adjacent = Array.from(
+        block.querySelectorAll?.('[data-citation-number]') || []
+      );
+      const at = adjacent.indexOf(link);
+      const boundary = /[。；;!?！？\n]/;
+      range.selectNodeContents(block);
+      if (at > 0) range.setStartAfter(adjacent[at - 1]);
+      range.setEndBefore(link);
+      const before = range.toString().slice(-180).split(boundary).pop();
+      range.selectNodeContents(block);
+      if (at >= 0 && adjacent[at + 1]) range.setEndBefore(adjacent[at + 1]);
+      range.setStartAfter(link);
+      // A following page number belongs to this link only when directly
+      // attached to it. Never borrow a later paper's label in the same sentence.
+      const suffix = range.toString().slice(0, 90).split(boundary)[0];
+      const after =
+        suffix.match(
+          /^[\s）)\]】]*(?:[（(【[]\s*)?(?:(?:原文|PDF|物理|文件)\s*)*(?:第\s*\d+\s*页|(?:页|page|p\.)\s*[:：]?\s*\d+\b)/i
+        )?.[0] || '';
+      const labels = new Set();
+      for (const m of (before + ' ' + after).matchAll(
+        /第\s*(\d+)\s*页|(?:物理页|原文页|PDF\s*页|(?:\bpage|\bp\.))\s*[:：]?\s*(\d+)\b/gi
+      ))
+        labels.add(m[1] || m[2]);
+      return labels.size === 1 ? [...labels][0] : null;
+    }
+    citationEvidence(link) {
+      const block = link.closest('p, li, td') || link.parentElement;
+      const range = link.ownerDocument?.createRange?.();
+      if (!block || !range) return [];
+      range.selectNodeContents(block);
+      range.setEndBefore(link);
+      // Include the preceding claim when multiple references follow a comparison.
+      const claim = range
+        .toString()
+        .slice(-480)
+        .split(/[。！？\n]/)
+        .slice(-2)
+        .join(' ');
+      const hints = new Set();
+      for (const match of claim.matchAll(
+        /[“「"]([^”」"\n]{8,160})[”」"]|(?<![\d.])\d+\.\d+(?!\d|\.\d)/gu
+      )) {
+        hints.add(match[1] || match[0]);
+      }
+      return [...hints].slice(-12);
+    }
+    citationSource(ref, link) {
+      const source = ref.zotero;
+      const pages = source?.pages;
+      if (!link || !Array.isArray(pages) || pages.length < 2) return source;
+      // A label can only prioritize a page already present in this source.
+      // For repeated links, require agreement within this same answer and chunk.
+      let label = this.citationPageLabel(link);
+      if (!label) {
+        const body = link.closest('.zra-body');
+        const labels = new Set();
+        const peers = [];
+        for (const other of body?.querySelectorAll('[data-citation-number]') ||
+          []) {
+          if (
+            other === link ||
+            other.dataset.citationChunk !== link.dataset.citationChunk ||
+            other.dataset.citationNumber !== link.dataset.citationNumber
+          )
+            continue;
+          const otherLabel = this.citationPageLabel(other);
+          if (otherLabel) labels.add(otherLabel);
+          peers.push(other);
+        }
+        if (!labels.size && pages.length <= 6) {
+          const evidence = this.citationEvidence(link);
+          if (link.dataset.citationChunk)
+            for (const other of peers.slice(0, 6))
+              evidence.push(...this.citationEvidence(other));
+          if (evidence.length)
+            return {
+              ...source,
+              pageEvidence: [...new Set(evidence)].slice(0, 16)
+            };
+        }
+        if (labels.size !== 1) return source;
+        label = [...labels][0];
+      }
+      const printed = ref.printed_pages || [];
+      const matches = pages.filter((page) => {
+        const i = ref.pages?.indexOf(page) ?? -1;
+        return String(printed[i] || page) === label;
+      });
+      if (matches.length !== 1 || matches[0] === pages[0]) return source;
+      return {
+        ...source,
+        pages: [matches[0], ...pages.filter((p) => p !== matches[0])]
+      };
+    }
+    detailPanel(d, info, anchor = null) {
       const panel = this.el('section', undefined, 'zra-detail');
       panel.setAttribute('aria-label', zraT('引用来源'));
       for (const note of info?.notes || [])
@@ -2913,7 +3023,7 @@ var ZRAChatView = (() => {
           source.append(
             this.button(
               label,
-              () => this.app.openSource(ref.zotero),
+              () => this.app.openSource(this.citationSource(ref, anchor)),
               'zra-source-link'
             )
           );

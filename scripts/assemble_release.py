@@ -1,4 +1,4 @@
-"""Assemble one release only after both native archives have passed their checks."""
+"""Assemble one release after verifying all native archives."""
 
 import argparse
 import hashlib
@@ -174,6 +174,24 @@ def apply_pins(path, version, pins):
     path.write_text(source, encoding="utf8")
 
 
+STORE_ARCHIVE_SHA256 = (
+    "438844983ed74b7195bcfb5c712f7e45fc6fa80fc1214b26440b93d672861bbc"
+)
+
+
+def verify_store_archive(root, browser):
+    """v0.3.72 supplied this archive. Reuse its exact ZIP and public sources."""
+    if digest(browser) != STORE_ARCHIVE_SHA256:
+        raise ValueError("Unexpected browser 0.2.11 archive")
+    base = root / "browser-extension"
+    files = {p.relative_to(base).as_posix(): p for p in base.rglob("*") if p.is_file()}
+    with zipfile.ZipFile(browser) as bundle:
+        if sorted(bundle.namelist()) != sorted(files) or any(
+            bundle.read(n) != p.read_bytes() for n, p in files.items()
+        ):
+            raise ValueError("Browser sources differ from the released 0.2.11 archive")
+
+
 def assemble(root=ROOT):
     value = versions(root)
     out = root / "dist"
@@ -181,6 +199,9 @@ def assemble(root=ROOT):
         ["git", "rev-parse", "HEAD"], cwd=root, text=True
     ).strip()
     pins = verified_pins(out, value["backend"], commit)
+    from check_linux import verify as verify_linux
+
+    pins["linux"] = verify_linux(out, value["backend"])
     apply_pins(root / "plugin/runtime-installer.js", value["backend"], pins)
     from build_i18n import build as i18n
 
@@ -195,10 +216,13 @@ def assemble(root=ROOT):
         json.dumps(update_manifest(xpi, value), indent=2) + "\n", encoding="utf8"
     )
     browser = out / f"agent-for-research-browser-{value['browser_extension']}.zip"
-    with zipfile.ZipFile(browser, "w", zipfile.ZIP_DEFLATED) as bundle:
-        for path in sorted((root / "browser-extension").rglob("*")):
-            if path.is_file():
-                bundle.write(path, path.relative_to(root / "browser-extension"))
+    if value["browser_extension"] == "0.2.11":
+        verify_store_archive(root, browser)
+    else:
+        with zipfile.ZipFile(browser, "w", zipfile.ZIP_DEFLATED) as bundle:
+            for path in sorted((root / "browser-extension").rglob("*")):
+                if path.is_file():
+                    bundle.write(path, path.relative_to(root / "browser-extension"))
     from package_macos_source import package_source
 
     source = out / f"Agent-for-Research-{value['backend']}-source.zip"

@@ -4,14 +4,22 @@ import sys
 from pathlib import Path
 
 
-def home_path() -> Path:
-    """Locate the data directory without creating it or changing permissions."""
-    default = (
+def default_home() -> Path:
+    if sys.platform == "linux":
+        base = Path(os.environ.get("XDG_DATA_HOME", ""))
+        if not base.is_absolute():
+            base = Path.home() / ".local" / "share"
+        return base / "ZoteroResearchAgent"
+    return (
         Path.home() / "Library" / "Application Support"
         if sys.platform == "darwin"
         else Path(os.environ.get("LOCALAPPDATA", Path.home()))
     ) / "ZoteroResearchAgent"
-    return Path(os.environ.get("ZRA_HOME") or default).expanduser()
+
+
+def home_path() -> Path:
+    """Locate the data directory without creating it or changing permissions."""
+    return Path(os.environ.get("ZRA_HOME") or default_home()).expanduser()
 
 
 def home() -> Path:

@@ -339,7 +339,19 @@ var ZRA = {
       (Zotero.isMac
         ? Services.dirsvc.get('Home', Components.interfaces.nsIFile).path +
           '/Library/Application Support/ZoteroResearchAgent'
-        : env.get('LOCALAPPDATA') + '\\ZoteroResearchAgent');
+        : Services.appinfo?.OS === 'Linux'
+          ? PathUtils.join(
+              env.get('XDG_DATA_HOME').startsWith('/')
+                ? env.get('XDG_DATA_HOME')
+                : PathUtils.join(
+                    Services.dirsvc.get('Home', Components.interfaces.nsIFile)
+                      .path,
+                    '.local',
+                    'share'
+                  ),
+              'ZoteroResearchAgent'
+            )
+          : env.get('LOCALAPPDATA') + '\\ZoteroResearchAgent');
     await this.publishUILanguage().catch((e) => Zotero.logError(e));
     this.skills = new ZRACustomSkills(
       this,
@@ -348,13 +360,23 @@ var ZRA = {
     await this.skills.load().catch(() => {
       this.skills.unreadable = true;
     });
-    this.pane = await Zotero.PreferencePanes.register({
+    if (this.destroyed) return;
+    // The previous build can finish registering after Zotero has already
+    // unloaded it during an early live update. Retire only our own stale pane.
+    const panes = Zotero.PreferencePanes;
+    const paneID = 'zra-preferences';
+    if (
+      panes.pluginPanes?.some((p) => p.id === paneID && p.pluginID === pluginID)
+    )
+      panes.unregister(paneID);
+    this.pane = await panes.register({
       pluginID,
       src: rootURI + 'preferences.xhtml',
       label: 'Agent for Research',
-      id: 'zra-preferences',
+      id: paneID,
       stylesheets: [this.styleURI]
     });
+    if (this.destroyed) return;
     this.observer = Zotero.Notifier.registerObserver(
       { notify: (event, type, ids) => this.libraryChanged(event, type, ids) },
       ['item', 'file', 'collection', 'collection-item', 'item-tag', 'group'],
@@ -1693,6 +1715,53 @@ var ZRA = {
       }
     }, 80);
   },
+  async evidencePage(reader, pages, hints) {
+    await reader._initPromise;
+    const view = reader._internalReader?._primaryView;
+    if (!view) return null;
+    await view.initializedPromise;
+    const pdf = view._iframeWindow?.PDFViewerApplication?.pdfDocument;
+    if (
+      !pdf ||
+      pages.some((n) => !Number.isInteger(n) || n < 1 || n > pdf.numPages)
+    )
+      return null;
+    const normalize = (s) =>
+      s.normalize('NFKC').replace(/\s+/gu, ' ').trim().toLowerCase();
+    const texts = await Promise.all(
+      pages.map(async (n) => {
+        // Zotero's PDF reader exposes the same characters used by its Find tool.
+        const args = Components.utils.cloneInto(
+          { pageIndex: n - 1 },
+          view._iframeWindow
+        );
+        const { chars } = await pdf.getPageData(args);
+        const text = [];
+        for (const c of chars) {
+          text.push(c.u);
+          if (c.spaceAfter || c.lineBreakAfter || c.paragraphBreakAfter)
+            text.push(' ');
+        }
+        return normalize(text.join(''));
+      })
+    );
+    // Unreadable pages, ties and conflicting evidence must keep the original order.
+    if (texts.some((s) => !s)) return null;
+    const values = texts.map(
+      (s) => new Set(s.match(/(?<![\d.])\d+\.\d+(?!\d|\.\d)/gu) || [])
+    );
+    const hits = new Set();
+    for (const hint of hints) {
+      const needle = normalize(hint);
+      const numeric = /^\d+\.\d+$/.test(needle);
+      if (!numeric && needle.length < 8) continue;
+      const match = pages.filter((_, i) =>
+        numeric ? values[i].has(needle) : texts[i].includes(needle)
+      );
+      if (match.length === 1) hits.add(match[0]);
+    }
+    return hits.size === 1 ? [...hits][0] : null;
+  },
   async openSource(source) {
     const origin = source.origins.find((o) => o.available) || source.origins[0];
     if (!origin?.available)
@@ -1713,9 +1782,42 @@ var ZRA = {
       origin.attachment_key
     );
     if (!item) throw new Error(zraT('Zotero 中找不到原附件。'));
-    await Zotero.Reader.open(item.id, {
+    const request = (this.sourceRequest = {});
+    const reader = await Zotero.Reader.open(item.id, {
       pageIndex: Math.max(0, (source.pages[0] || 1) - 1)
     });
+    if (
+      !reader ||
+      origin.version_changed ||
+      !source.pageEvidence?.length ||
+      source.pages.length < 2 ||
+      source.pages.length > 6 ||
+      typeof reader.navigate !== 'function'
+    )
+      return;
+    const win = Zotero.getMainWindow();
+    let timer;
+    try {
+      const page = await Promise.race([
+        this.evidencePage(reader, source.pages, source.pageEvidence),
+        new Promise((resolve) => {
+          timer = win.setTimeout(() => resolve(null), 2300);
+        })
+      ]);
+      if (
+        !page ||
+        page === source.pages[0] ||
+        this.sourceRequest !== request ||
+        this.destroyed
+      )
+        return;
+      if (reader.tabID && win.Zotero_Tabs?.selectedID !== reader.tabID) return;
+      await reader.navigate({ pageIndex: page - 1 });
+    } catch {
+      // Optional text lookup failed. The cited attachment is already open.
+    } finally {
+      if (timer) win.clearTimeout(timer);
+    }
   },
   async paperCatalog(signal) {
     const win = Zotero.getMainWindow();
@@ -1749,6 +1851,27 @@ var ZRA = {
         )
       }));
   },
+  selectedCollections(pane, tabs) {
+    if (!pane) return [];
+    // Zotero 11 can restore the reader before creating any library view.
+    // Its pane getters dereference the absent tree. Use the saved collection
+    // rows without activating a tab or changing the user's selection.
+    if ('collectionsView' in pane && !pane.collectionsView) {
+      const rows = tabs?.getUnloadedLibraryTabData?.()?.state?.collections;
+      if (!Array.isArray(rows) || !rows.length) return [];
+      const loaded = new Map(
+        Zotero.Collections.getLoaded()
+          .filter((c) => !c.deleted)
+          .map((c) => ['C' + c.id, c])
+      );
+      return rows.map((row) => loaded.get(row)).filter(Boolean);
+    }
+    if (typeof pane.getSelectedCollections === 'function')
+      return pane.getSelectedCollections() || [];
+    // Zotero 8/9 expose a single collection, or false for a library root.
+    const collection = pane.getSelectedCollection?.();
+    return collection ? [collection] : [];
+  },
   paperRows(sources) {
     const win = Zotero.getMainWindow(),
       pane = win.ZoteroPane;
@@ -1760,7 +1883,9 @@ var ZRA = {
       ].filter(Boolean)
     );
     const selected = new Set(pane.getSelectedItems().map((item) => item.id));
-    const collections = new Set(pane.getSelectedCollections().map((c) => c.id));
+    const collections = new Set(
+      this.selectedCollections(pane, win.Zotero_Tabs).map((c) => c.id)
+    );
     const meta = new Map();
     for (const [id, record] of this.syncRows || [])
       meta.set(record.library_id + ':' + record.attachment_key, { id, record });
@@ -1876,11 +2001,13 @@ var ZRA = {
     const win = Zotero.getMainWindow(),
       pane = win.ZoteroPane;
     if (mode.startsWith('collection')) {
-      const collections = pane.getSelectedCollections().map((c) => ({
-        library_id: c.libraryID,
-        collection_key: c.key,
-        include_children: mode === 'collection-tree'
-      }));
+      const collections = this.selectedCollections(pane, win.Zotero_Tabs).map(
+        (c) => ({
+          library_id: c.libraryID,
+          collection_key: c.key,
+          include_children: mode === 'collection-tree'
+        })
+      );
       return { mode: 'collections', collections };
     }
     const reader = Zotero.Reader.getByTabID(win.Zotero_Tabs.selectedID);

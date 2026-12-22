@@ -30,6 +30,20 @@ def mac_manifest_paths(user_home=None):
     ]
 
 
+def linux_manifest_paths():
+    config = Path(os.environ.get("XDG_CONFIG_HOME", ""))
+    if not config.is_absolute():
+        config = Path.home() / ".config"
+    return [
+        config / browser / "NativeMessagingHosts" / (HOST + ".json")
+        for browser in ("google-chrome", "chromium", "microsoft-edge")
+    ]
+
+
+def _manifest_paths():
+    return linux_manifest_paths() if sys.platform == "linux" else mac_manifest_paths()
+
+
 def bundle_root(root=None):
     return Path(
         root or os.environ.get("ZRA_BUNDLE_ROOT") or Path(__file__).resolve().parents[3]
@@ -143,17 +157,17 @@ def export_mac_extension(source, public_key):
 
 
 def install(root=None, *, export_extension=True):
-    if sys.platform != "win32" and sys.platform != "darwin":
-        raise ValueError("浏览器组件仅支持 Windows 和 macOS")
+    if sys.platform not in {"win32", "darwin", "linux"}:
+        raise ValueError("浏览器组件仅支持 Windows、macOS 和 Linux")
     root = bundle_root(root)
     extension = root / "browser-extension"
     manifest = json.loads((extension / "manifest.json").read_text("utf-8"))
     ident = extension_id(manifest["key"])
     executable = root / (
-        "browser-host" if sys.platform == "darwin" else "BrowserHost.exe"
+        "BrowserHost.exe" if sys.platform == "win32" else "browser-host"
     )
     if not executable.is_file() or (
-        sys.platform == "darwin" and not os.access(executable, os.X_OK)
+        sys.platform != "win32" and not os.access(executable, os.X_OK)
     ):
         raise ValueError("此运行包尚未包含浏览器组件，请更新完整运行包")
     native = root / "browser-native-host.json"
@@ -168,14 +182,16 @@ def install(root=None, *, export_extension=True):
         export_mac_extension(extension, manifest["key"]) if export_extension else None
     )
     atomic_json(native, value)
-    if sys.platform == "darwin":
-        for path in mac_manifest_paths():
+    if sys.platform != "win32":
+        for path in _manifest_paths():
             path.parent.mkdir(parents=True, exist_ok=True)
             atomic_json(path, value)
         return {
             "extension_path": str(exported) if exported else None,
             "extension_id": ident,
-            "registered": ["Chrome", "Edge"],
+            "registered": ["Chrome", "Edge", "Chromium"]
+            if sys.platform == "linux"
+            else ["Chrome", "Edge"],
             "store_ready": True,
         }
     import winreg
@@ -193,11 +209,17 @@ def install(root=None, *, export_extension=True):
 
 def prepare_bundled_host(root=None):
     """Prepare the local bridge at runtime startup, without exporting an extension."""
-    if sys.platform not in {"win32", "darwin"}:
+    if sys.platform not in {"win32", "darwin", "linux"}:
         return False
+    if sys.platform == "linux":
+        from .paths import default_home, home_path
+
+        # A separate data directory must never take over the desktop bridge.
+        if home_path().resolve() != default_home().resolve():
+            return False
     root = bundle_root(root)
     executable = root / (
-        "browser-host" if sys.platform == "darwin" else "BrowserHost.exe"
+        "BrowserHost.exe" if sys.platform == "win32" else "browser-host"
     )
     if (
         not executable.is_file()
@@ -215,11 +237,11 @@ def prepare_bundled_host(root=None):
 
 
 def uninstall(root=None):
-    if sys.platform != "win32" and sys.platform != "darwin":
-        raise ValueError("浏览器组件仅支持 Windows 和 macOS")
+    if sys.platform not in {"win32", "darwin", "linux"}:
+        raise ValueError("浏览器组件仅支持 Windows、macOS 和 Linux")
     root = bundle_root(root)
-    if sys.platform == "darwin":
-        for path in mac_manifest_paths():
+    if sys.platform != "win32":
+        for path in _manifest_paths():
             try:
                 value = json.loads(path.read_text("utf-8"))
                 if (

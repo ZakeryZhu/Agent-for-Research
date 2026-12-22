@@ -291,6 +291,16 @@ def status_text(task):
 def progress_text(event):
     details = event["details"]
     action = event["action"]
+    if action == "等待网页操作":
+        # Only surface the extension's own prompts, never text from a web page.
+        message = details.get("message")
+        if message in (
+            "请在原浏览器完成网页验证，完成后会继续。",
+            "请在原浏览器完成正文阅读验证，完成后会继续。",
+            "请在原浏览器完成登录，Agent 不读取账号或密码。",
+            "Web of Science 已跳转到登录页，请在原浏览器恢复机构登录后继续。",
+        ):
+            return message
     if action == "客户端状态":
         return details.get("text", "正在连接客户端…")
     if action == "客户端工具":

@@ -14,7 +14,7 @@
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/latest"><img src="https://img.shields.io/github/v/release/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Release&amp;color=1f6feb" width="88" height="17" alt="Latest release" /></a>
   <a href="https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil" title="Install the extension from the Chrome Web Store"><img src="https://img.shields.io/badge/Chrome-Install-1967d2?style=flat-square" width="81" height="17" alt="Install the extension from the Chrome Web Store" /></a>
   <a href="https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg" title="Install the extension from Microsoft Edge Add-ons"><img src="https://img.shields.io/badge/Edge-Install-087c8b?style=flat-square" width="67" height="17" alt="Install the extension from Microsoft Edge Add-ons" /></a>
-  <a href="#quick-install"><img src="https://img.shields.io/badge/Zotero-10.0.x-cc2936?style=flat-square" width="76" height="17" alt="Zotero 10.0.x" /></a>
+  <a href="#quick-install"><img src="https://img.shields.io/badge/Zotero-8%20%7C%209%20%7C%2010%20%7C%2011-cc2936?style=flat-square" width="117" height="17" alt="Zotero 8 | 9 | 10 | 11" /></a>
   <a href="#quick-install"><img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-4b5563?style=flat-square" width="116" height="17" alt="macOS (Apple Silicon) | Windows x64" /></a>
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/actions/workflows/quality.yml"><img src="https://img.shields.io/github/actions/workflow/status/ZakeryZhu/Agent-for-Research/quality.yml?branch=main&amp;style=flat-square&amp;label=CI" width="63" height="17" alt="CI status on main" /></a>
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/stargazers"><img src="https://img.shields.io/github/stars/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Stars&amp;color=996515" width="53" height="17" alt="GitHub Stars" /></a>
@@ -22,7 +22,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.72/zotero-research-agent-0.3.55.xpi"><b>Download</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>Download</b></a> ·
   <a href="#quick-install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-evidence-flows">Evidence</a> ·
@@ -82,10 +82,10 @@
 
 | System | Requirements |
 | --- | --- |
-| Windows x64 | 64-bit Zotero 10.0.x, Windows PowerShell and .NET Framework 4.8 or later |
-| macOS 15 or later | Apple Silicon and native `arm64` Zotero 10.0.x |
+| Windows x64 | 64-bit Zotero 8–11, Windows PowerShell and .NET Framework 4.8 or later |
+| macOS 15 or later | Apple Silicon and native `arm64` Zotero 8–11 |
 
-1. [**Download the Zotero plugin (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.72/zotero-research-agent-0.3.55.xpi). Open **Tools → Plugins** in Zotero, click the gear and choose **Install Plugin From File…**. Select the downloaded file.
+1. [**Download the Zotero plugin (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi). Open **Tools → Plugins** in Zotero, click the gear and choose **Install Plugin From File…**. Select the downloaded file.
 2. **Leave Zotero open** while the plugin downloads and verifies the local runtime. Allow about 2 GB for setup, plus space for OCR resources and indexes. You can start a chat as soon as the runtime connects.
 3. Open **Settings → Agent for Research → Model services** and choose one connection.
 
@@ -98,12 +98,12 @@ Choose the connected client or model in chat. Open a local PDF, grant document a
 
 > What is the main claim? Find the experiment that most directly supports it, describe the test conditions and cite the original passage.
 
-[Model setup](docs/MODEL_SETUP.md) · [Client sign-in and permissions](docs/MCP_AND_CLI.md) · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.72)
+[Model setup](docs/MODEL_SETUP.md) · [Client sign-in and permissions](docs/MCP_AND_CLI.md) · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.73)
 
 <details>
 <summary><b>Version numbers, upgrades and first launch on macOS</b></summary>
 
-1. **Versions** — Release **v0.3.72** pairs Zotero plugin **0.3.55** with local runtime **0.3.72**. The optional browser extension is **0.2.11**.
+1. **Versions** — Release **v0.3.73** pairs Zotero plugin **0.3.56** with local runtime **0.3.73**. The optional browser extension is **0.2.11**.
 2. **Upgrading** — Install a newer `.xpi` over your existing copy to keep settings, conversations and indexes. Plugin versions `0.3.46` and earlier need one manual upgrade. Later versions follow Zotero's automatic update setting. Browser extensions update through their respective stores.
 3. **Upgrading from runtime 0.3.60 or earlier** — Wait for the download and active tasks to finish. Restart your computer once and reopen Zotero. Newer runtimes switch automatically once active tasks finish.
 4. **If macOS blocks the runtime** — Apple has not notarized the native component. Check the download source and see [Apple's instructions](https://support.apple.com/en-us/102445).

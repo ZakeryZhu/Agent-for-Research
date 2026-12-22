@@ -1,11 +1,13 @@
 # Publishing a release
 
-The XPI is the user-facing download. Its installer pins platform archive names, sizes and SHA-256 digests. Release **v0.3.72** includes matching Windows x64 and macOS arm64 base runtimes and optional OCR archives. Keep every published asset available without replacing its bytes; older XPIs retain their original pins.
+The XPI is the user-facing download. Its installer pins platform archive names, sizes and SHA-256 digests. Release **v0.3.73** targets Windows x64, macOS arm64 and Linux x86-64. The optional OCR archives cover Windows and macOS. Keep every published asset available without replacing its bytes. Older XPIs retain their original pins.
 
 1. Review `versions.json`, the plugin manifest and the pins in `plugin/runtime-installer.js`. When the native runtime changes, upload the verified platform archives under a new version. Verify the archive roots and the expected launcher and manifest digests.
 2. Run the backend tests and JavaScript suites. Test a clean Zotero profile, an interrupted transfer, extraction, launch, restart and upgrade over an existing installation. Use a private local fixture directory for research logs and answers.
 3. Build the XPI with `python scripts/build.py --plugin-only`. Compute the SHA-256 of the final XPI. Generate the source inventory from the public checkout. Check that user configuration, credentials, library files and local test output are excluded.
 4. Tag the reviewed commit. Upload the XPI, source, browser extension, both base runtimes, both OCR archives and checksums to a draft GitHub release. Write release notes in English and identify the paired runtime version. In both `README.md` and `README.zh-CN.md`, check the header and Quick Install links against the exact XPI asset. Check the upgrade notes and browser extension version against `versions.json` and the release tag. Verify every OCR descriptor against its uploaded asset. After publication, download the XPI anonymously and verify its contents and digest, and check the published asset digests against the local files.
+
+The browser archive for 0.2.11 comes from the existing v0.3.72 release. Assembly checks its SHA-256 and compares all files with the extension source. The stores need no upload for this release.
 
 ## Automatic update channel
 
@@ -18,8 +20,8 @@ automatic. A Git push alone neither publishes a release nor updates users.
 
 Run **Prepare verified release** (`ocr-release.yml`) on the reviewed commit.
 The workflow runs the complete quality gate, creates or refreshes an unpublished
-draft, tests both native archives, and assembles the final XPI and update feed
-from both verified pins. `build-info.json` records the source commit and asset
+draft, tests the Windows and macOS archives and the Linux tarball, and assembles the final XPI and update feed
+from the three verified runtime descriptors. `build-info.json` records the source commit and asset
 digests; `SHA256SUMS.txt` includes the update feed too. Assembly rejects archives
 from different commits, missing assets, incorrect versions and changed hashes.
 Published releases are never overwritten. Failed runs leave a draft that must
