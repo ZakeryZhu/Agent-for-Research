@@ -289,6 +289,7 @@ async function exportUnpackCommand() {
       })
     },
     Services: {
+      appinfo: { OS: 'WINNT', XPCOMABI: 'x86_64-msvc' },
       dirsvc: { get: () => ({ path: systemDirectory }) },
       uuid: { generateUUID: () => '{' + crypto.randomUUID() + '}' }
     },
