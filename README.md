@@ -39,7 +39,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/user-attachments/assets/580008d9-0f00-43be-ad22-d19db3bd317b">
+  <a href="https://github.com/user-attachments/assets/806bd78d-a757-4164-892a-2ac3a67f24f7">
     <img src="assets/demo-cover-en.png" width="960" alt="Play the Agent for Research demo" />
   </a>
 </p>

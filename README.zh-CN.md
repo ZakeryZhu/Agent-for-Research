@@ -39,7 +39,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/user-attachments/assets/88937a99-ac07-4037-97bc-cace66f2aad1">
+  <a href="https://github.com/user-attachments/assets/b9826120-c331-43dc-b7b6-901f5ed44aa5">
     <img src="assets/demo-cover-zh-CN.png" width="960" alt="播放 Agent for Research 演示" />
   </a>
 </p>
