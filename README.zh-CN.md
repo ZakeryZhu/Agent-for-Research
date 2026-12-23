@@ -38,11 +38,7 @@
   <sub>在 Zotero 中对照 <a href="https://arxiv.org/abs/1706.03762">Attention Is All You Need</a> 的架构图阅读回答 · <a href="assets/screenshots/paper-reading-zh-CN.png?raw=1">查看中文界面</a></sub>
 </p>
 
-<p align="center">
-  <a href="https://github.com/user-attachments/assets/b9826120-c331-43dc-b7b6-901f5ed44aa5">
-    <img src="assets/demo-cover-zh-CN.png" width="960" alt="播放 Agent for Research 演示" />
-  </a>
-</p>
+https://github.com/user-attachments/assets/3af0e1d0-09f1-4d62-b986-f9ed8c60cc86
 
 <p align="center">
   <a href="README.md"><b>English</b></a> &nbsp;·&nbsp; <b>简体中文</b>
