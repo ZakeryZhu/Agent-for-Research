@@ -7,7 +7,8 @@
 </p>
 
 <p align="center">
-  <b>在 Zotero 里查论文、对比结论、核对原文。</b>
+  <b>集成在 Zotero 中的开源 AI 科研助手</b><br />
+  检索文献库和在线数据库，精读 PDF，梳理研究进展，点击引用回查原文。
 </p>
 
 <p align="center">
@@ -23,11 +24,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>下载插件</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>下载 Zotero 插件（.xpi）</b></a> ·
   <a href="#快速安装">安装</a> ·
   <a href="#功能速览">功能速览</a> ·
   <a href="#证据与数据流向">证据流向</a> ·
   <a href="#文档导航">文档</a>
+  <br />
+  <sub>下载后在 Zotero 中打开「工具 → 插件」，点击齿轮，选择「从文件安装插件」，选中 .xpi 文件。</sub>
 </p>
 
 <p align="center">
@@ -52,16 +55,16 @@ https://github.com/user-attachments/assets/3af0e1d0-09f1-4d62-b986-f9ed8c60cc86
     <td>选中一段文字或框选图表提问，点回答里的引用回到 PDF 原页。</td>
   </tr>
   <tr>
-    <td><a href="#文献对比">文献对比</a></td>
-    <td>跨收藏夹勾选论文，按同一组指标对照方法、数据和局限。</td>
-  </tr>
-  <tr>
     <td><a href="#库内检索">库内检索</a></td>
     <td>在 Zotero 全库或指定收藏夹里找论文，查看命中的原文和页码。</td>
   </tr>
   <tr>
     <td><a href="#联网检索">联网检索</a></td>
-    <td>用 Chrome 或 Edge 插件检索已登录的数据库，或用 TinyFish 搜索公开网页。</td>
+    <td>在模型 API 模式下，通过 Chrome 或 Edge 扩展检索已登录的知网、Web of Science 等数据库，也可用 TinyFish 搜索公开网页。</td>
+  </tr>
+  <tr>
+    <td><a href="#文献对比">多篇研读</a></td>
+    <td>跨收藏夹勾选论文，梳理共同主题，对比研究方法和结论。</td>
   </tr>
   <tr>
     <td><a href="#扫描识别">扫描识别</a></td>

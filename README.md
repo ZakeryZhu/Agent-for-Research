@@ -7,7 +7,8 @@
 </p>
 
 <p align="center">
-  <b>Search and compare papers in Zotero. Follow citations back to the source.</b>
+  <b>An open-source AI research assistant integrated into Zotero</b><br />
+  Find papers in your library and online, explore findings and check sources.
 </p>
 
 <p align="center">
@@ -23,11 +24,13 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>Download</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>Download Zotero plugin (.xpi)</b></a> ·
   <a href="#quick-install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-evidence-flows">Evidence</a> ·
   <a href="#documentation--guides">Docs</a>
+  <br />
+  <sub>In Zotero, open Tools → Plugins, click the gear, choose Install Plugin From File and select the .xpi file.</sub>
 </p>
 
 <p align="center">
@@ -52,16 +55,16 @@ https://github.com/user-attachments/assets/806bd78d-a757-4164-892a-2ac3a67f24f7
     <td>Ask about a passage or figure and follow a citation back to the PDF page.</td>
   </tr>
   <tr>
-    <td><a href="#compare-papers">Compare papers</a></td>
-    <td>Choose papers across collections and compare methods, measurements and limitations.</td>
-  </tr>
-  <tr>
     <td><a href="#search-your-library">Search your library</a></td>
     <td>Search your synced Zotero library or a collection for papers, passages and page numbers.</td>
   </tr>
   <tr>
     <td><a href="#web-search">Web search</a></td>
-    <td>Search signed-in databases with the Chrome or Edge extension, or search public pages with TinyFish.</td>
+    <td>In API mode, use the Chrome or Edge extension to search databases you’re signed in to, including Web of Science and CNKI, or search the public web with TinyFish.</td>
+  </tr>
+  <tr>
+    <td><a href="#compare-papers">Read multiple papers</a></td>
+    <td>Select papers across collections, identify common themes and compare methods and findings.</td>
   </tr>
   <tr>
     <td><a href="#read-scanned-pdfs">Read scanned PDFs</a></td>
