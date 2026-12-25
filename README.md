@@ -284,4 +284,3 @@ Under **Settings → Agent for Research → Appearance**, choose **Follow Zotero
 ## License
 
 The source code is available under the [MIT License](LICENSE). Bundled dependencies and models retain their respective licenses. See the [Windows](docs/THIRD_PARTY.json) and [macOS](docs/THIRD_PARTY_MACOS.json) notices.
-DPH-CLAIM-d881d57ab18e3a22eedd98b8144f143b
