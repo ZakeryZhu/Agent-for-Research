@@ -314,6 +314,9 @@ var ZRASettingsUI = (() => {
         ).focus();
       }
     });
+    // macOS does not focus a button on click, so a press would move focus out
+    // of the menu and close the list before the click arrives.
+    list.addEventListener('mousedown', (event) => event.preventDefault());
     wrapper.addEventListener('focusout', (event) => {
       if (!wrapper.contains(event.relatedTarget)) close();
     });
