@@ -4657,7 +4657,7 @@
     },
     "plugin/runtime-installer.js": {
       "bytes": 20343,
-      "sha256": "218021486114f56a112a212d0dc7fb13aff78c5a9b5717aba0ab55d226ae66a8"
+      "sha256": "6fe1a318ed3dd9dce8bbeab31d9a01b48bc5cbd1edec903307a470c2f5532edb"
     },
     "plugin/screenshot.js": {
       "bytes": 12505,
