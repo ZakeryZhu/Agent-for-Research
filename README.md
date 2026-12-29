@@ -24,7 +24,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi"><b>Download Zotero plugin (.xpi)</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.74/zotero-research-agent-0.3.57.xpi"><b>Download Zotero plugin (.xpi)</b></a> ·
   <a href="#quick-install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-evidence-flows">Evidence</a> ·
@@ -85,7 +85,7 @@ https://github.com/user-attachments/assets/806bd78d-a757-4164-892a-2ac3a67f24f7
 | Windows x64 | 64-bit Zotero 8–11, Windows PowerShell and .NET Framework 4.8 or later |
 | macOS 15 or later | Apple Silicon and native `arm64` Zotero 8–11 |
 
-1. [**Download the Zotero plugin (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.73/zotero-research-agent-0.3.56.xpi). Open **Tools → Plugins** in Zotero, click the gear and choose **Install Plugin From File…**. Select the downloaded file.
+1. [**Download the Zotero plugin (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.74/zotero-research-agent-0.3.57.xpi). Open **Tools → Plugins** in Zotero, click the gear and choose **Install Plugin From File…**. Select the downloaded file.
 2. **Leave Zotero open** while the plugin downloads and verifies the local runtime. Allow about 2 GB for setup, plus space for OCR resources and indexes. You can start a chat as soon as the runtime connects.
 3. Open **Settings → Agent for Research → Model services** and choose one connection.
 
@@ -98,12 +98,12 @@ Choose the connected client or model in chat. Open a local PDF, grant document a
 
 > What is the main claim? Find the experiment that most directly supports it, describe the test conditions and cite the original passage.
 
-[Model setup](docs/MODEL_SETUP.md) · [Client sign-in and permissions](docs/MCP_AND_CLI.md) · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.73)
+[Model setup](docs/MODEL_SETUP.md) · [Client sign-in and permissions](docs/MCP_AND_CLI.md) · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.74)
 
 <details>
 <summary><b>Version numbers, upgrades and first launch on macOS</b></summary>
 
-1. **Versions** — Release **v0.3.73** pairs Zotero plugin **0.3.56** with local runtime **0.3.73**. The optional browser extension is **0.2.11**.
+1. **Versions** — Release **v0.3.74** pairs Zotero plugin **0.3.57** with local runtime **0.3.74**. The optional browser extension is **0.2.11**.
 2. **Upgrading** — Install a newer `.xpi` over your existing copy to keep settings, conversations and indexes. Plugin versions `0.3.46` and earlier need one manual upgrade. Later versions follow Zotero's automatic update setting. Browser extensions update through their respective stores.
 3. **Upgrading from runtime 0.3.60 or earlier** — Wait for the download and active tasks to finish. Restart your computer once and reopen Zotero. Newer runtimes switch automatically once active tasks finish.
 4. **If macOS blocks the runtime** — Apple has not notarized the native component. Check the download source and see [Apple's instructions](https://support.apple.com/en-us/102445).
