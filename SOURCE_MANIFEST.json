@@ -1,9 +1,9 @@
 {
-  "date": "2026-12-22",
-  "purpose": "Shared Windows, macOS and Linux source 0.3.73",
+  "date": "2026-12-29",
+  "purpose": "Shared Windows, macOS and Linux source 0.3.74",
   "versions": {
-    "backend": "0.3.73",
-    "zotero_plugin": "0.3.56",
+    "backend": "0.3.74",
+    "zotero_plugin": "0.3.57",
     "browser_extension": "0.2.11"
   },
   "files": {
@@ -44,12 +44,12 @@
       "sha256": "f57ed64ca7f5791c8950ab119dc36db52dcb663d25121847d81d2a87c598b468"
     },
     "README.md": {
-      "bytes": 18203,
-      "sha256": "b151b4f33b83dccc8282e84809513a2316fe83f55515ee6efd842b679ea92286"
+      "bytes": 18628,
+      "sha256": "a870a26ffbe4dc1bb77671c86993d586dc250c0a4b911362cf499fca79219db3"
     },
     "README.zh-CN.md": {
-      "bytes": 17486,
-      "sha256": "5c4ae9f8c94fae2b4b12ec106bee2b58fe38df971abfe9638c1e4c3b2516277a"
+      "bytes": 17947,
+      "sha256": "b4385a8dc6fc682c0f1a3bc2118e93a7ffdadbc8cdd99c8c5721f28a6ca39cc4"
     },
     "architecture-js.json": {
       "bytes": 2166,
@@ -133,7 +133,7 @@
     },
     "backend/pyproject.toml": {
       "bytes": 1655,
-      "sha256": "788ef84d1a1261574b5114dd319fcd33a9f1375f68c406cf8176fb7434a522e0"
+      "sha256": "ab9ab6b590a6bbdda3eaeaee20ea558fb17d90c2f8672cef71e29fb2d575412b"
     },
     "backend/requirements-linux-x86_64-lock.txt": {
       "bytes": 348179,
@@ -489,7 +489,7 @@
     },
     "backend/src/zotero_research/__init__.py": {
       "bytes": 152,
-      "sha256": "d85a61a6a9db9d5eecfe970d69ab939231b7eb539ca12cfbdf5b3d3bb0a955b7"
+      "sha256": "cc915a28d5bb7d769ccebd23563ec3eaeef72ad07345918e6b8fa4089a336155"
     },
     "backend/src/zotero_research/api.py": {
       "bytes": 22301,
@@ -801,11 +801,11 @@
     },
     "docs/GITHUB_RELEASE.md": {
       "bytes": 4783,
-      "sha256": "9fa0882427f72b7e55a4919bbac14325ed2be0b4ada211888a886f5a2eee6f0f"
+      "sha256": "9304009a7100e1ec23721726b2a59247de51d5cb7233b17e2bcdf8279507187e"
     },
     "docs/MACOS.md": {
       "bytes": 2006,
-      "sha256": "be6bff5957792d02602cc211761e5d014f1f5a5a68c8d2bab701bf89b501bf3f"
+      "sha256": "5df492d0f05a05b2f18cf59aa223c2191e0cd6d3e6d2c72765e18092e09d3ad0"
     },
     "docs/MCP_AND_CLI.md": {
       "bytes": 22938,
@@ -4443,6 +4443,10 @@
       "bytes": 3341,
       "sha256": "ef1b11f41f5744f9a3794b871d2ebab9d71333aaefbe88bf46f4893d5d2eb433"
     },
+    "docs/release-notes/0.3.74.md": {
+      "bytes": 1901,
+      "sha256": "b5fb275c0ddb0f36e9d6bf148f9579ce38caa908bfb7a9e5385683a3321acc55"
+    },
     "eslint.config.mjs": {
       "bytes": 2953,
       "sha256": "09256cb211339dc2c354a78173172b5bbd05e4ffd156ac0166dce7ea8ee03184"
@@ -4641,7 +4645,7 @@
     },
     "plugin/manifest.json": {
       "bytes": 623,
-      "sha256": "cf01326840e42dfdc515c4a19209514d13c634db1aae8e047989f87972eca950"
+      "sha256": "c86fe3ee7d0d535baac75a1e1c6c5b08fb0c836d4257fcad6f5625b2de1e0c34"
     },
     "plugin/paper-picker.js": {
       "bytes": 18895,
@@ -4653,15 +4657,15 @@
     },
     "plugin/runtime-installer.js": {
       "bytes": 20343,
-      "sha256": "032adf800732617a87deb35f9569a996cecba88d9e6999d6f1a9507bd6582479"
+      "sha256": "6fe1a318ed3dd9dce8bbeab31d9a01b48bc5cbd1edec903307a470c2f5532edb"
     },
     "plugin/screenshot.js": {
       "bytes": 12505,
       "sha256": "875a247d6d6fa18048ed1eb8154b58915ec09d32f626313e40dc9323095251a4"
     },
     "plugin/settings-ui.js": {
-      "bytes": 14445,
-      "sha256": "9bf2beb1dc1485cc14160edb6eea98a3cb036ecfc585d9f8d7e42b6a5b7c0ece"
+      "bytes": 14663,
+      "sha256": "5eb21bebe15cc2476a62e3efed5889959133d855aa021d474168b55af67909f3"
     },
     "plugin/shot-ocr-macos.js": {
       "bytes": 1450,
@@ -4998,6 +5002,10 @@
     "scripts/processing_ui_checks.js": {
       "bytes": 15769,
       "sha256": "2e0551f046f5660cf26961f696f7b781714b7cbec661579e51f8e15d95281951"
+    },
+    "scripts/provider_menu_checks.cjs": {
+      "bytes": 3064,
+      "sha256": "59677692f6ac28b19c4505d38c2582445d32d443a6f8307bd372d8e57c5871ae"
     },
     "scripts/quality/js_graph.mjs": {
       "bytes": 6079,
@@ -5653,7 +5661,7 @@
     },
     "versions.json": {
       "bytes": 88,
-      "sha256": "cc024181b5e01b96f329be6ce481bc5dcd30da49ecf171d7977cdd87ef013bb1"
+      "sha256": "58312afaee14962755bd3c3e1f899adc32ad73b3a74cb63e86db562e537e5211"
     }
   }
 }

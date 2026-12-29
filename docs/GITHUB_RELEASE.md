@@ -1,6 +1,6 @@
 # Publishing a release
 
-The XPI is the user-facing download. Its installer pins platform archive names, sizes and SHA-256 digests. Release **v0.3.73** targets Windows x64, macOS arm64 and Linux x86-64. The optional OCR archives cover Windows and macOS. Keep every published asset available without replacing its bytes. Older XPIs retain their original pins.
+The XPI is the user-facing download. Its installer pins platform archive names, sizes and SHA-256 digests. Release **v0.3.74** targets Windows x64, macOS arm64 and Linux x86-64. The optional OCR archives cover Windows and macOS. Keep every published asset available without replacing its bytes. Older XPIs retain their original pins.
 
 1. Review `versions.json`, the plugin manifest and the pins in `plugin/runtime-installer.js`. When the native runtime changes, upload the verified platform archives under a new version. Verify the archive roots and the expected launcher and manifest digests.
 2. Run the backend tests and JavaScript suites. Test a clean Zotero profile, an interrupted transfer, extraction, launch, restart and upgrade over an existing installation. Use a private local fixture directory for research logs and answers.
