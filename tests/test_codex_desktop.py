@@ -553,6 +553,7 @@ def test_background_option_is_not_inherited_by_cli(monkeypatch, tmp_path):
 def test_only_place_new_unshown_main_window(monkeypatch, state):
     import ctypes
 
+    monkeypatch.setattr(host.sys, "platform", "win32")
     api = Mock()
     monkeypatch.setattr(ctypes, "WinDLL", lambda name: api, raising=False)
     desktop = Mock(pid=91)

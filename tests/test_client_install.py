@@ -20,6 +20,7 @@ from zotero_research import (
     client_install,
     client_packages,
     client_settings,
+    workbuddy_install,
 )
 from zotero_research.api import create_app
 from zotero_research.client_process import ClientError, JsonProcess
@@ -31,6 +32,8 @@ def isolated(tmp_path, monkeypatch):
     monkeypatch.setattr(Path, "home", lambda: tmp_path)
     monkeypatch.setattr(client_settings.shutil, "which", lambda name: None)
     monkeypatch.setattr(client_harness, "candidates", lambda: [])
+    # Platform cases use a temporary filesystem, never the host registry.
+    monkeypatch.setattr(workbuddy_install, "_windows", lambda: ())
     monkeypatch.setattr(client_settings.sys, "platform", "darwin")
     monkeypatch.setattr(client_packages.platform, "machine", lambda: "arm64")
     is_file = Path.is_file

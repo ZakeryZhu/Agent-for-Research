@@ -5708,8 +5708,8 @@
       "sha256": "2e0184503fe1c2b133147dee99ecc995ff0fc4c180376416fc63eef0d47731c0"
     },
     "tests/test_client_install.py": {
-      "bytes": 10766,
-      "sha256": "86895386be0e32bc770da9b52351db53e7413a8418b2848aa3c4186f27a3a973"
+      "bytes": 10930,
+      "sha256": "713d9d640b3aad44303b454b153a9a6ca7566955d75df809878912912c3ba0d9"
     },
     "tests/test_client_interaction.py": {
       "bytes": 11910,
@@ -5752,8 +5752,8 @@
       "sha256": "1c8959ef69c232dac23584c500d21ef6ba4edf3e6a96a0ba3b4bf7af7531a915"
     },
     "tests/test_codex_desktop.py": {
-      "bytes": 21889,
-      "sha256": "d73660be66b78edde2036025a7735a28858131e1ad8ccdf0819e0f5eb892e69c"
+      "bytes": 21944,
+      "sha256": "26012f5cc520e6ced67a1f6d1b04d1cf2e1c67b07a79f0a87763e65c3a7e74ce"
     },
     "tests/test_codex_dialogs.py": {
       "bytes": 7459,
