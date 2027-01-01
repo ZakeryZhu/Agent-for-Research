@@ -1,5 +1,5 @@
 {
-  "date": "2027-01-02",
+  "date": "2027-01-01",
   "purpose": "Shared Windows, macOS and Linux source 0.3.129",
   "versions": {
     "backend": "0.3.129",
@@ -4860,8 +4860,8 @@
       "sha256": "73847c95294fec8cd6e95dcfab9f906adb368294ab9a9cd7eabdc25677de4bd2"
     },
     "plugin/runtime-installer.js": {
-      "bytes": 20343,
-      "sha256": "6fe1a318ed3dd9dce8bbeab31d9a01b48bc5cbd1edec903307a470c2f5532edb"
+      "bytes": 20349,
+      "sha256": "a866faa1b1dc47a5771a333dc9e17d7d2c70546443ef247857e14545ae34faea"
     },
     "plugin/screenshot.js": {
       "bytes": 12505,
