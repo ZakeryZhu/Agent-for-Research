@@ -404,8 +404,8 @@
       "sha256": "b3f044c28f3656a9bba645d1461db8423beeb5994fb6a2ddd44ff2bcff1899f0"
     },
     "backend/src/thesis_research/online_history.py": {
-      "bytes": 15124,
-      "sha256": "a3a471c64faca172dacbf79a031c33b9a60aa33a88c97e87a7e864d048d2d95a"
+      "bytes": 15366,
+      "sha256": "d5baa2880b2eb2ab2f4cb67ecb8e1d10991c648d94776f52ae7879552d0267d9"
     },
     "backend/src/thesis_research/online_locator.py": {
       "bytes": 6928,
@@ -4896,8 +4896,8 @@
       "sha256": "71a8a19518f02ec08ec109cb2ebf8378f2ad2eecc849fd42a44ff0455f86f9ee"
     },
     "requirements-quality.txt": {
-      "bytes": 114,
-      "sha256": "c392f3e44738570b5ef42ff7257690bc46b057e96945700b07304194bd189699"
+      "bytes": 182,
+      "sha256": "661dd1639438f22a4704f434687174886d14862ff5ffbad8593b4e1a8f3111d6"
     },
     "ruff.toml": {
       "bytes": 238,

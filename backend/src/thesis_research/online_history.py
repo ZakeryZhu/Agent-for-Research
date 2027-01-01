@@ -46,7 +46,13 @@ def restore(reader, store, conversation_id, task_id):
                 "SELECT task_id,payload FROM conversation_online_sources WHERE conversation_id=?",
                 (conversation_id,),
             ).fetchone()
-        if not row:
+        # Standalone online readers and older stores have no branch view.
+        if (
+            not row
+            and db.execute(
+                "SELECT 1 FROM sqlite_master WHERE type='view' AND name='inherited_tasks'"
+            ).fetchone()
+        ):
             row = db.execute(
                 """SELECT s.task_id,s.payload FROM inherited_tasks h
                 JOIN task_online_sources s USING(task_id)
