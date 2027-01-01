@@ -31,9 +31,12 @@ def cancelled_request(message: dict) -> dict:
 class RequestIds:
     """Track pending inbound requests, not completed decisions, on one pipe."""
 
+    dialogs: Any
+
     def __init__(self):
         self._seen: dict[str | int, bytes] = {}
         self._withdrawn: set[str | int] = set()
+        self.dialogs = None
         self._lock = threading.Lock()
         self.active: int | str | None = None
         self.deadline: float | None = None
@@ -52,6 +55,9 @@ class RequestIds:
 
     def collect(self, message: dict) -> bool:
         # Called by the reader even while the producer waits for Zotero.
+        dialogs = self.dialogs
+        if dialogs is not None and not dialogs.collect(message):
+            return False
         rid = self.key(message)
         if rid is None:
             params = message.get("params")
@@ -81,6 +87,9 @@ class RequestIds:
             return False
 
     def check(self):
+        dialogs = self.dialogs
+        if dialogs is not None:
+            dialogs.check()
         with self._lock:
             self._check_locked()
 
@@ -133,7 +142,14 @@ def client_environment(executable: str = "") -> dict[str, str]:
 
 
 class JsonProcess:
-    def __init__(self, command: list[str], cwd: Path, cancelled: threading.Event):
+    def __init__(
+        self,
+        command: list[str],
+        cwd: Path,
+        cancelled: threading.Event,
+        *,
+        env: dict[str, str] | None = None,
+    ):
         self.cancelled = cancelled
         self.messages: queue.Queue[dict[str, Any] | None] = queue.Queue(2048)
         self.counter = 0
@@ -149,7 +165,7 @@ class JsonProcess:
         self.process = subprocess.Popen(
             command,
             cwd=cwd,
-            env=client_environment(command[0]),
+            env=env if env is not None else client_environment(command[0]),
             stdin=subprocess.PIPE,
             stdout=subprocess.PIPE,
             stderr=subprocess.DEVNULL,

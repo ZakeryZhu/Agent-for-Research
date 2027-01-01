@@ -93,6 +93,8 @@ def test_request_timeout_and_upstream_errors_do_not_leak_secrets(tmp_path):
     ) as process:
         with pytest.raises(ClientError, match="超时"):
             process.request("never", {}, timeout=0.1)
+    assert process.process.poll() is not None
+    assert not process.reader.is_alive()
     script = "import json,sys;r=json.loads(sys.stdin.buffer.readline());print(json.dumps({'id':r['id'],'error':{'code':9,'message':'secret-token'}}),flush=True)"
     with JsonProcess(
         [sys.executable, "-u", "-c", script], tmp_path, threading.Event()

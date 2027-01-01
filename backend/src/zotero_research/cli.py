@@ -119,7 +119,7 @@ def build_parser() -> argparse.ArgumentParser:
     )
     config.add_argument(
         "--client",
-        choices=("codex", "claude", "antigravity", "deepseek"),
+        choices=("codex", "claude", "antigravity", "deepseek", "workbuddy"),
         required=True,
     )
     for name, help_text in (

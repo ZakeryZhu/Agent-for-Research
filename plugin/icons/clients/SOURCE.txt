@@ -2,3 +2,6 @@ Original-color client marks from @lobehub/icons-static-svg 1.107.0.
 Sources: codex-color.svg, claude-color.svg, antigravity-color.svg, deepseek-color.svg.
 https://github.com/lobehub/lobe-icons
 MIT license: ../providers/LICENSE.txt. Marks belong to their respective owners.
+
+Desktop application icons (Windows, 128 px): DeepSeek Harness.exe and WorkBuddy.exe.
+Service marks: https://www.tinyfish.ai/favicon-for-app/icon1.png and https://openalex.org/tricon-outlined.png.

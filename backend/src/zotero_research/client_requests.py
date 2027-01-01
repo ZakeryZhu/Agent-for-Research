@@ -106,6 +106,34 @@ class ClientRequests:
                 return None
             return deepcopy(item["request"])
 
+    def defer(self, task_id: str, cancelled: threading.Event, request: dict):
+        """Present a non-blocking question while the native turn keeps running."""
+        item = self._open(task_id, cancelled, request)
+
+        def poll(*, close=False):
+            with self.condition:
+                if self.pending.get(task_id) is not item:
+                    return None
+                expired = cancelled.is_set() or time.monotonic() >= item["deadline"]
+                if close or expired or item["answer"] is not None:
+                    self.pending.pop(task_id)
+                return None if expired else item["answer"]
+
+        return poll
+
+    def _open(self, task_id, cancelled, request):
+        item = {
+            "request": deepcopy(request) | {"id": uuid.uuid4().hex},
+            "answer": None,
+            "cancelled": cancelled,
+            "deadline": time.monotonic() + 1800,
+        }
+        with self.condition:
+            if task_id in self.pending:
+                raise ClientError("客户端已有待处理的问题。")
+            self.pending[task_id] = item
+        return item
+
     def ask(
         self,
         task_id: str,
@@ -114,18 +142,9 @@ class ClientRequests:
         *,
         check: Callable[[], None] | None = None,
     ) -> dict:
-        request = deepcopy(request) | {"id": uuid.uuid4().hex}
-        deadline = time.monotonic() + 1800
-        item = {
-            "request": request,
-            "answer": None,
-            "cancelled": cancelled,
-            "deadline": deadline,
-        }
+        item = self._open(task_id, cancelled, request)
+        deadline = item["deadline"]
         with self.condition:
-            if task_id in self.pending:
-                raise ClientError("客户端已有待处理的问题。")
-            self.pending[task_id] = item
             try:
                 while True:
                     if cancelled.is_set():

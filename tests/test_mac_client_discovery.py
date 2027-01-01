@@ -121,3 +121,34 @@ def test_other_platforms_do_not_use_mac_fallbacks(mac, monkeypatch, platform):
     monkeypatch.setattr(client_settings.sys, "platform", platform)
     for kind in ("codex", "claude", "antigravity"):
         assert client_settings.executable(kind) is None
+
+
+def test_mac_codex_server_uses_bundled_binary_without_rewriting_launcher(
+    mac, monkeypatch
+):
+    from zotero_research import codex_host
+
+    launcher = mac(CHATGPT + "bin/codex")
+    assert codex_host._desktop_server_cli(launcher) == launcher
+    native = mac(CHATGPT + "CodexCLI.app/Contents/MacOS/codex")
+    assert client_settings.executable("codex") == launcher
+    assert codex_host._desktop_server_cli(launcher) == native
+    assert codex_host._desktop_server_cli(native) == native
+    assert client_settings.executable("codex") == launcher
+    monkeypatch.setattr(codex_host.sys, "platform", "win32")
+    assert codex_host._desktop_server_cli(launcher) == launcher
+
+
+def test_mac_codex_server_preserves_nonbundle_paths_and_unusable_targets(
+    mac, monkeypatch
+):
+    from zotero_research import codex_host
+
+    folder = CHATGPT.replace("ChatGPT.app", "Other.app")
+    custom = mac(folder + "bin/codex")
+    mac(folder + "CodexCLI.app/Contents/MacOS/codex")
+    assert codex_host._desktop_server_cli(custom) == custom
+    launcher = mac(CHATGPT + "bin/codex")
+    native = mac(CHATGPT + "CodexCLI.app/Contents/MacOS/codex")
+    monkeypatch.setattr(codex_host.os, "access", lambda path, mode: str(path) != native)
+    assert codex_host._desktop_server_cli(launcher) == launcher

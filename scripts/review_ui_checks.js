@@ -492,7 +492,7 @@ async function runChecks() {
             a.copyText = (value) => {
               copied = value;
             };
-            row.article.querySelector('button[title="复制"]').click();
+            row.article.querySelector('button[aria-label="复制"]').click();
             await wait(() => copied !== undefined, 'replay-copy');
             check(
               '复制得到同一份清洁文献清单',

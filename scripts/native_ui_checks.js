@@ -275,6 +275,15 @@ async function runChecks() {
       '新模型能力驱动菜单而非写死三档',
       v.effortChoices.children.length === 7
     );
+    check(
+      '强度区保留选项和读屏标签，设置仅从顶部进入',
+      !v.modelMenu.querySelector(
+        '.zra-effort-heading,.zra-effort-note,.zra-model-settings'
+      ) &&
+        v.effortChoices.getAttribute('role') === 'radiogroup' &&
+        !!v.effortChoices.getAttribute('aria-label') &&
+        v.effortChoices.querySelectorAll('[aria-checked=true]').length === 1
+    );
     await snapshot(win, v.box, 'reasoning-seven-levels.png');
     flashChoice.reasoning_capabilities = {
       mode: 'budget',
@@ -301,7 +310,7 @@ async function runChecks() {
       '未知能力回到默认不沿用失效设置',
       a.selectedReasoning() === 'default' &&
         v.effortChoices.children.length === 1 &&
-        v.effortNote.textContent.includes('尚未确认')
+        v.effortChoices.firstElementChild.dataset.effort === 'default'
     );
     flashChoice.reasoning_capabilities = { mode: 'none', choices: ['default'] };
     a.render();
@@ -511,7 +520,14 @@ async function runChecks() {
       a.copyText = (s) => {
         copied = s;
       };
-      row.article.querySelector('button[aria-label="复制"]').click();
+      const copyButton = row.article.querySelector('button[aria-label="复制"]');
+      check(
+        '复制按钮只显示图标',
+        copyButton?.querySelector('svg') &&
+          !copyButton.textContent.trim() &&
+          !copyButton.title
+      );
+      copyButton.click();
       await wait(() => copied, '复制操作');
       check(
         '复制返回完整已保存正文',
@@ -1284,7 +1300,14 @@ async function runChecks() {
         root.querySelector('[data-chat-model-id="' + id + '"]');
       const status = (row) =>
         row.querySelector('[data-status=chat-model]').dataset.kind;
-      const manager = () => root.querySelector('.zra-model-manager');
+      const chipAction = (row, kind) => {
+        const card = row.closest('.zra-service-card');
+        card.open = true;
+        const chip = [
+          ...card.querySelectorAll('[data-action=edit-chat-model]')
+        ].find((b) => b.getAttribute('aria-controls') === row.id);
+        return action(chip.parentElement, kind + '-chat-model');
+      };
       const installed = () => a.api(a.path('/settings'));
       const checked = () =>
         v.model.list.querySelector('[aria-checked=true]')?.dataset.modelChoice;
@@ -1328,24 +1351,48 @@ async function runChecks() {
           isCurrent(proID)
       );
       check(
-        '检索模型仍可独立测试，历史摘要无单独的选项',
-        ['rerank', 'embedding'].every((r) => !!action(root, 'test-' + r)) &&
-          !root.querySelector('[data-role=memory],[data-role=expansion]')
+        '检索模型按用途获取，行内添加时测试，历史摘要无单独的选项',
+        ['rerank', 'embedding'].every((r) => {
+          const picker = root.querySelector('[data-picker-for=' + r + ']');
+          return (
+            picker &&
+            !picker.hidden &&
+            field(picker, 'connection') &&
+            action(picker, 'fetch-models') &&
+            field(picker, 'model-search') &&
+            !action(root, 'test-' + r) &&
+            !action(picker, 'apply-model-selection')
+          );
+        }) && !root.querySelector('[data-role=memory],[data-role=expansion]')
       );
       check(
         '打开模型管理不触发发现或连接测试',
         !(await calls('models')).length && !(await calls('test-model/')).length
       );
-      manager().open = true;
       const proRow = rowFor(proID);
-      proRow.querySelector('details').open = true;
+      chipAction(proRow, 'edit').click();
+      await wait(() => !proRow.hidden, '点击名称展开模型');
       check(
         '已有容量信息保留，模型高级设置提供可编辑的覆盖项',
         !!field(proRow, 'context_window') &&
           !!field(proRow, 'max_output_tokens') &&
-          !!field(proRow, 'api_protocol') &&
-          field(proRow, 'connection').value === 'ds'
+          !proRow.hidden &&
+          !field(proRow, 'api_protocol') &&
+          !field(proRow, 'connection') &&
+          !field(proRow, 'model') &&
+          !proRow.querySelector('[data-action=remove-chat-model]') &&
+          proRow.closest('.zra-service-card').dataset.connectionId === 'ds'
       );
+      const other = field(
+        root.querySelector('[data-connection-id=sf]'),
+        'api_key'
+      );
+      const sfKey = prior.connections.find((x) => x.id === 'sf');
+      check(
+        '已保存的 Key 仅显示实际长度的掩码',
+        sfKey.key_length > 0 && other.value === '•'.repeat(sfKey.key_length)
+      );
+      edit(other, '');
       const newName = 'Pro for existing chat';
       edit(field(proRow, 'name'), newName);
       check(
@@ -1359,6 +1406,13 @@ async function runChecks() {
         '保存模型名称'
       );
       const saved = await installed();
+      check(
+        '保存另一个服务商的模型不会提交这边尚未保存的清空操作',
+        !other.value &&
+          saved.connections.find((x) => x.id === 'sf').key_length ===
+            sfKey.key_length &&
+          !action(other.closest('.zra-service-card'), 'save-connection').hidden
+      );
       check(
         '保存非默认模型后，修改写入后端且旧会话仍用 Pro',
         saved.chat_models.find((m) => m.id === proID).name === newName &&
@@ -1380,7 +1434,7 @@ async function runChecks() {
       await a.load('history-2');
       check('移除前第二个会话仍使用 Flash', isCurrent(flashID));
       const removed = rowFor(flashID);
-      action(removed, 'remove-chat-model').click();
+      chipAction(removed, 'remove').click();
       await wait(() => !removed.isConnected, '移除默认模型');
       const afterRemoval = await installed();
       check(
@@ -1399,8 +1453,13 @@ async function runChecks() {
       check('移除旧默认后的新聊天使用保留的模型', isCurrent(proID));
       if (afterRemoval.chat_models.length !== 1)
         throw Error('Expected two fixture chat models');
-      action(proRow, 'remove-chat-model').click();
-      await wait(() => status(proRow) === 'error', '阻止删除最后一个模型');
+      chipAction(proRow, 'remove').click();
+      await wait(
+        () =>
+          proRow.closest('.zra-service-card').querySelector('.zra-key-state')
+            .dataset.kind === 'error',
+        '阻止删除最后一个模型'
+      );
       check(
         '不能删除最后一个可用的聊天模型',
         proRow.isConnected &&
@@ -1450,9 +1509,16 @@ async function runChecks() {
         edit(field(card, 'api_key'), 'synthetic-' + provider);
         return card.dataset.connectionId;
       };
+      const inlineChecks = async () =>
+        (await fix('state')).requests.filter(
+          (r) =>
+            r.method === 'PUT' &&
+            r.path.endsWith('/settings') &&
+            r.body.test_chat_model
+        );
       const add = async (card, ids) => {
         const start = (await calls('models')).length,
-          tests = (await calls('test-model/')).length;
+          tests = (await inlineChecks()).length;
         action(card, 'fetch-models').click();
         const box = (model) =>
           card.querySelector('[data-model-id="' + model + '"]');
@@ -1460,31 +1526,42 @@ async function runChecks() {
         check(
           '获取模型只调用一次列表且尚未测试 ' + card.dataset.connectionId,
           (await calls('models')).length === start + 1 &&
-            (await calls('test-model/')).length === tests
+            (await inlineChecks()).length === tests
         );
-        for (const model of ids) box(model).click();
-        action(card, 'apply-model-selection').click();
-        await wait(
-          () =>
-            !action(card, 'fetch-models').disabled &&
-            ids.every((id) =>
+        for (const model of ids) {
+          const addModel = box(model);
+          check(
+            '模型行添加 ' + model,
+            addModel.dataset.action === 'add-discovered-model'
+          );
+          addModel.click();
+          await wait(
+            () =>
+              !action(card, 'fetch-models').disabled &&
+              box(model)?.disabled &&
               a.settings.chat_models.some(
                 (m) =>
-                  m.model === id && m.connection === card.dataset.connectionId
-              )
-            ),
-          '保存并测试所选模型'
-        );
-        const actual = (await calls('test-model/'))
+                  m.model === model &&
+                  m.connection === card.dataset.connectionId
+              ),
+            '添加并验证 ' + model
+          );
+        }
+        const actual = (await inlineChecks())
           .slice(tests)
-          .map((r) => r.path.split('/').at(-1));
+          .map((r) => r.body.test_chat_model);
         check(
           '逐一测试本次新增模型且没有重复 ' + card.dataset.connectionId,
           actual.length === ids.length &&
             ids.every((m) =>
               actual.includes(choiceID(m, card.dataset.connectionId))
             ) &&
-            !field(card, 'api_key').value
+            field(card, 'api_key').value ===
+              '•'.repeat(
+                a.settings.connections.find(
+                  (c) => c.id === card.dataset.connectionId
+                ).key_length
+              )
         );
       };
       const urlA = 'https://api.siliconflow.cn/v1',
@@ -1499,7 +1576,7 @@ async function runChecks() {
         idSmall = choiceID('compact-chat', connA);
       await a.newConversation();
       check(
-        '首次批量添加模型后首项成为默认值，新聊天能直接使用',
+        '首次逐个添加模型后首项成为默认值，新聊天能直接使用',
         a.settings.configured &&
           a.settings.default_model_choice === idA &&
           isCurrent(idA)
@@ -1537,13 +1614,12 @@ async function runChecks() {
           !action(second, 'fetch-models').disabled,
         '服务返回模拟失败'
       );
-      const manual = manager().querySelector('[data-manual-model=chat]');
       check(
-        '发现失败保留已保存的配置并提供手动入口',
-        manual &&
-          !manual.open &&
-          !!action(manual, 'add-chat-model') &&
-          !second.querySelector('[data-model-id]') &&
+        '发现失败保留已保存的配置且不显示手动入口',
+        !root.querySelector(
+          '.zra-model-manager,[data-manual-model],[data-action=add-chat-model]'
+        ) &&
+          !second.querySelector('[data-action=add-discovered-model]') &&
           JSON.stringify((await installed()).chat_models) ===
             JSON.stringify(now.chat_models)
       );
@@ -1562,15 +1638,14 @@ async function runChecks() {
         action(second, 'fetch-models').disabled &&
           (await calls('models')).length === requestsBefore + 1
       );
-      manager().open = true;
       const firstRow = rowFor(idA);
-      firstRow.querySelector('details').open = true;
+      chipAction(firstRow, 'edit').click();
       action(firstRow, 'save-chat-model').click();
       await wait(() => status(firstRow) === 'success', '发现期间保存');
       await sleep(800);
       check(
         '保存后旧请求不能覆盖新配置或重绘失效的列表',
-        !second.querySelector('[data-model-id]') &&
+        !second.querySelector('[data-action=add-discovered-model]') &&
           isCurrent(idA) &&
           !action(second, 'fetch-models').disabled &&
           a.settings.chat_models.length === 3 &&
@@ -1642,8 +1717,7 @@ async function runChecks() {
           Object.keys((await fix('state')).task_roles).length ===
             taskCountBeforeMismatch
       );
-      manager().open = true;
-      action(rowFor(idB), 'remove-chat-model').click();
+      chipAction(rowFor(idB), 'remove').click();
       await wait(() => !rowFor(idB), '移除跨服务同名模型');
       const recorded = await a.taskDetail('history-2', customTaskIDs[2], true);
       check(
@@ -2529,7 +2603,7 @@ async function runChecks() {
     };
     try {
       await a.renderSettings(win, settingsRoot);
-      if (settingsRoot.querySelector('.zra-model-manager'))
+      if (settingsRoot.querySelector('.zra-service-settings .zra-service-card'))
         await checkModelManager();
       else await checkLegacySettings();
     } finally {

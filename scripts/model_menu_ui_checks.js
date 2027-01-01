@@ -177,12 +177,8 @@ async function runChecks() {
           id: button.dataset.modelChoice,
           button: rectangle(button),
           info: rectangle(info),
-          title: rectangle(info.firstElementChild),
-          subtitle: rectangle(info.lastElementChild),
-          text: {
-            title: info.firstElementChild.textContent,
-            subtitle: info.lastElementChild.textContent
-          },
+          name: info.textContent,
+          hasSubtitle: Boolean(info.querySelector('small')),
           style: {
             height: style.height,
             maxHeight: style.maxHeight,
@@ -214,17 +210,8 @@ async function runChecks() {
         inner.left >= outer.left - 1 &&
         inner.right <= outer.right + 1;
       check(
-        label + ': every title and subtitle fits its model row',
-        rows.every(
-          (r) =>
-            inside(r.button, r.title) &&
-            inside(r.button, r.subtitle) &&
-            inside(r.button, r.info)
-        )
-      );
-      check(
-        label + ': title and subtitle do not overlap',
-        rows.every((r) => r.title.bottom <= r.subtitle.top + 1)
+        label + ': model names fit their rows without a subtitle',
+        rows.every((r) => r.name && !r.hasSubtitle && inside(r.button, r.info))
       );
       check(
         label + ': adjacent model rows do not overlap',
@@ -252,11 +239,9 @@ async function runChecks() {
 
     const normal = await layout('normal-549', 549, 'model-menu-normal.png');
     check(
-      'Model title and provider subtitle match reported menu',
-      normal.rows[0].text.title === 'DeepSeek-V4.1-Flash' &&
-        normal.rows[0].text.subtitle === 'DeepSeek · deepseek-flash' &&
-        normal.rows[1].text.title === 'zai-org/GLM-5.3-Flash' &&
-        normal.rows[1].text.subtitle === 'SiliconFlow'
+      'Model rows show only the display names',
+      normal.rows[0].name === 'DeepSeek-V4.1-Flash' &&
+        normal.rows[1].name === 'zai-org/GLM-5.3-Flash'
     );
     await layout('normal-320', 320, 'model-menu-narrow.png');
     await click(v.model.buttons.get('menu-glm'));
@@ -307,7 +292,7 @@ async function runChecks() {
     const longRow = narrow.rows.find((r) => r.id === 'menu-long-0');
     check(
       'Long model name wraps onto multiple lines',
-      longRow.title.height > parseFloat(longRow.style.lineHeight) * 1.5
+      longRow.info.height > parseFloat(longRow.style.lineHeight) * 1.5
     );
     check(
       'Many models use a scrollable list',
@@ -354,9 +339,9 @@ async function runChecks() {
     a.render();
     await frame();
     check(
-      'GLM menu subtitle uses the localized name of its actual provider',
-      v.model.buttons.get('menu-glm').querySelector('.zra-model-info small')
-        .textContent === (en ? 'BigModel (GLM)' : '智谱（GLM）')
+      'Changing provider keeps a single label in the menu',
+      v.model.buttons.get('menu-glm').querySelector('.zra-model-info')
+        .textContent === 'zai-org/GLM-5.3-Flash'
     );
     const endingState = await fix();
     check(

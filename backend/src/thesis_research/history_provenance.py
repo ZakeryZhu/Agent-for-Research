@@ -54,9 +54,11 @@ def historical_citations(
             for r in db.execute(
                 """SELECT c.* FROM conversation_context_turns c
             JOIN research_tasks t ON t.task_id=c.task_id
-            WHERE c.conversation_id=? AND t.rowid<(SELECT rowid FROM research_tasks WHERE task_id=?)
+            WHERE (c.conversation_id=? OR c.task_id IN
+                (SELECT task_id FROM inherited_tasks WHERE conversation_id=?))
+            AND t.rowid<(SELECT rowid FROM research_tasks WHERE task_id=?)
             ORDER BY c.ordinal,c.task_id""",
-                (conversation_id, task_id),
+                (conversation_id, conversation_id, task_id),
             )
         ]
         if turns is not None:
@@ -143,7 +145,7 @@ def historical_citations(
     return sorted(result)
 
 
-def verified_citations(store, task_id, rag):
+def verified_citations(store, task_id, rag, *, resumed_receipts=()):
     """Recheck scope/content before accepting a persisted citation association."""
     with store.connect() as db:
         if not db.execute(
@@ -153,14 +155,18 @@ def verified_citations(store, task_id, rag):
         rows = db.execute(
             """SELECT h.* FROM task_history_citations h
             JOIN research_tasks t ON t.task_id=h.task_id
-            JOIN research_tasks c ON c.task_id=h.citing_task_id AND c.conversation_id=t.conversation_id AND c.rowid<t.rowid
-            JOIN research_tasks s ON s.task_id=h.source_task_id AND s.conversation_id=t.conversation_id AND s.rowid<=c.rowid
+            JOIN research_tasks c ON c.task_id=h.citing_task_id AND (c.conversation_id=t.conversation_id
+                OR c.task_id IN (SELECT task_id FROM inherited_tasks WHERE conversation_id=t.conversation_id)) AND c.rowid<t.rowid
+            JOIN research_tasks s ON s.task_id=h.source_task_id AND (s.conversation_id=t.conversation_id
+                OR s.task_id IN (SELECT task_id FROM inherited_tasks WHERE conversation_id=t.conversation_id)) AND s.rowid<=c.rowid
             WHERE h.task_id=? AND EXISTS(SELECT 1 FROM task_deliveries d WHERE d.task_id=h.source_task_id
                 AND d.chunk_id=h.chunk_id AND d.start<=h.start AND d.end>=h.end)""",
             (task_id,),
         ).fetchall()
     result, sources = {}, {}
-    for receipt in rows:
+    # Native clients may first cite a previously delivered passage now.
+    # Preserve the original citing turn when the citation was already audited.
+    for receipt in (*resumed_receipts, *rows):
         cid = receipt["chunk_id"]
         if cid not in sources:
             sources[cid] = rag.get_chunk(cid)

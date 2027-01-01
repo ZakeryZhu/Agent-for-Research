@@ -8,10 +8,21 @@ from pathlib import Path
 def test_online_error_and_status_literals_are_in_display_dictionary():
     root = Path(__file__).resolve().parents[1]
     strings = json.loads((root / "ui/strings.json").read_text("utf-8"))
+    # Zotero and chat receive both dictionaries. Desktop-only errors do not
+    # belong in the store extension. Check that both bundles actually ship them.
+    desktop = json.loads((root / "ui/desktop-strings.json").read_text("utf-8"))
+    for file in ("plugin/i18n.js", "backend/src/thesis_research/chat_assets/i18n.js"):
+        bundle = (root / file).read_text("utf-8")
+        for key, value in desktop.items():
+            if key not in strings:
+                pair = json.dumps({key: value}, ensure_ascii=False)[1:-1]
+                assert pair in bundle
+    strings.update(desktop)
     missing = set()
     for file in (
         "thesis_research/tinyfish.py",
         "zotero_research/browser_reader.py",
+        "zotero_research/wos_recovery.py",
         "zotero_research/browser_bridge.py",
         "zotero_research/online_routing.py",
     ):

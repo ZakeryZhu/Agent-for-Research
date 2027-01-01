@@ -151,6 +151,15 @@ async function runChecks() {
       !v.tokenWrap.hidden
     );
     check(
+      'Cache usage shares the index color without a pill',
+      win.getComputedStyle(v.tokenMeter).color ===
+        win.getComputedStyle(v.indexButton).color &&
+        win.getComputedStyle(v.tokenMeter).backgroundColor ===
+          'rgba(0, 0, 0, 0)' &&
+        win.getComputedStyle(v.tokenMeter).boxShadow === 'none' &&
+        win.getComputedStyle(v.tokenMeter).borderTopWidth === '0px'
+    );
+    check(
       'Actual counts, not context occupancy',
       v.tokenTooltip.textContent.includes('14,308,048') &&
         v.tokenTooltip.textContent.includes('379,359') &&
@@ -172,6 +181,22 @@ async function runChecks() {
     check(
       'Usage survives reload',
       v.tokenSummary.textContent.includes('14.3M')
+    );
+    await move(v.tokenMeter);
+    await wait(
+      () => win.getComputedStyle(v.tokenTooltip).visibility === 'visible',
+      'usage hover'
+    );
+    check(
+      'Hover shows details while keeping the meter transparent',
+      win.getComputedStyle(v.tokenMeter).backgroundColor ===
+        'rgba(0, 0, 0, 0)' && v.tokenTooltip.textContent.includes('14,308,048')
+    );
+    await snapshot(v, 'usage-hover.png');
+    await move(v.input);
+    await wait(
+      () => win.getComputedStyle(v.tokenTooltip).visibility === 'hidden',
+      'usage hover cleared'
     );
     const meter = (node) => node.getBoundingClientRect();
     for (const width of [340, 570]) {

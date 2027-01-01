@@ -569,3 +569,151 @@ def test_legacy_orphan_answer_preserved_without_inventing_question(tmp_path):
     assert ctx.history_messages[0].content == "Actually saved orphan answer"
     assert ctx.turns[0]["question"] == ""
     assert not ctx.turns[0]["completed"]
+
+
+def test_branch_prefix_and_compaction_are_independent(tmp_path):
+    from copy import deepcopy
+    from thesis_research.conversation_context import _serialize
+
+    cfg = config(tmp_path)
+    store = ResearchStore(cfg.sqlite_path)
+    c = store.create_conversation("Source")
+    seed(store, c, "q1", "a1")
+    mid = store.conversation_messages(c)[-1]["message_id"]
+    seed(store, c, "never export", "later")
+    child = store.fork_conversation(c, mid, "request", "Branch")
+    assert child != c and store.fork_conversation(c, mid, "request", "Branch") == child
+    assert [m["content"] for m in store.conversation_messages(child)] == ["q1", "a1"]
+    for invalid in [mid - 1, mid + 2, mid + 7]:
+        with pytest.raises(ValueError):
+            store.fork_conversation(child, invalid, "invalid", "Branch")
+    with pytest.raises(ValueError):
+        store.fork_conversation(c, mid + 2, "request", "Branch")
+    # A later compaction on the parent cannot change a pre-existing child.
+    source = session(cfg, store, c, task(store, c))
+    turns = deepcopy(source.turns)
+    turns[0]["messages_json"] = _serialize([HumanMessage(content="parent-only")])
+    source._commit(turns, [], {})
+    branch = session(cfg, store, child, task(store, child))
+    assert [m.content for m in branch.history_messages] == ["q1", "a1"]
+    turns = deepcopy(branch.turns)
+    turns[0]["messages_json"] = _serialize([HumanMessage(content="child-only")])
+    branch._commit(turns, [], {})
+    source._load()
+    assert [m.content for m in source.history_messages] == [
+        "parent-only",
+        "never export",
+        "later",
+    ]
+    branch._load()
+    assert [m.content for m in branch.history_messages] == ["child-only"]
+
+
+def test_nested_branch_can_outlive_archives(tmp_path):
+    cfg = config(tmp_path)
+    store = ResearchStore(cfg.sqlite_path)
+    c = store.create_conversation("Source")
+    tid = seed(store, c, "q1", "a1")
+    anchor = store.conversation_messages(c)[1]["message_id"]
+    child = store.fork_conversation(c, anchor, "request", "Branch")
+    seed(store, c, "parent-new", "forbidden")
+    seed(store, child, "child-only", "a2")
+    nested = store.fork_conversation(
+        child, store.conversation_messages(child)[-1]["message_id"], "again", "Branch"
+    )
+    earlier = store.fork_conversation(nested, anchor, "back", "Branch")
+    assert store.history_owner(earlier, tid) == c
+    store.manage_conversation(c, archive=True)
+    store.manage_conversation(child, archive=True)
+    assert [m["content"] for m in store.conversation_messages(nested)] == [
+        "q1",
+        "a1",
+        "child-only",
+        "a2",
+    ]
+    branch = session(cfg, store, earlier, task(store, earlier))
+    assert [m.content for m in branch.history_messages] == ["q1", "a1"]
+
+
+def test_branch_api_preserves_tool_history_and_verified_citations(tmp_path):
+    cfg = config(tmp_path)
+    store = ResearchStore(cfg.sqlite_path)
+    parent = store.create_conversation()
+    source, anchor, _ = store.prepare_chat_turn(
+        parent, "Read paper", "test", "ask", None
+    )
+    body = "Evidence from the first paper"
+    answer = "Verified conclusion " + CID
+    ctx = session(cfg, store, parent, source, Rag(body))
+    ctx.save_current(
+        [
+            HumanMessage(content="Read paper"),
+            AIMessage(
+                content="", tool_calls=[dict(id="read", name="get_chunk", args={})]
+            ),
+            ToolMessage(
+                content=json.dumps(
+                    {
+                        "items": [
+                            {
+                                "chunk_id": CID,
+                                "text_range": [0, len(body)],
+                                "text": body,
+                            }
+                        ]
+                    }
+                ),
+                tool_call_id="read",
+                name="get_chunk",
+            ),
+            AIMessage(content=answer),
+        ]
+    )
+    with store.connect() as db:
+        db.execute(
+            "CREATE TABLE IF NOT EXISTS task_deliveries(task_id TEXT,chunk_id TEXT,start INTEGER,end INTEGER,full INTEGER)"
+        )
+        db.execute(
+            "INSERT INTO task_deliveries VALUES (?,?,0,?,1)", (source, CID, len(body))
+        )
+    store.finish_chat_turn(
+        source, anchor, "completed", "completed", answer, "", [CID], answer
+    )
+    finalize_context_turn(
+        store,
+        source,
+        answer,
+        [dict(chunk_id=CID, document_name="Actual paper")],
+        "completed",
+    )
+    seed(store, parent, "later question", "later answer")
+    child = store.fork_conversation(parent, anchor, "branch", "Branch")
+    current = task(store, child)
+    follow = session(cfg, store, child, current, Rag(body))
+    messages = follow.prepare(
+        [SystemMessage(content="fixed")], [HumanMessage(content="Follow up")]
+    )
+    assert [m.type for m in messages] == [
+        "system",
+        "human",
+        "ai",
+        "tool",
+        "ai",
+        "human",
+    ]
+    assert body in messages[3].content
+    assert messages[4].content == answer
+    follow.confirm_history_delivery()
+    with store.connect() as db:
+        for table in ("task_history_sources", "task_history_citations"):
+            row = db.execute(
+                f"SELECT source_task_id,chunk_id FROM {table} WHERE task_id=?",
+                (current,),
+            ).fetchone()
+            assert tuple(row) == (source, CID)
+    changed = store.fork_conversation(parent, anchor, "changed", "Branch")
+    different = session(cfg, store, changed, task(store, changed), Rag("Updated paper"))
+    different.prepare(
+        [SystemMessage(content="fixed")], [HumanMessage(content="Follow up")]
+    )
+    assert not different._pending_citations and not different._pending_sources

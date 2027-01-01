@@ -259,6 +259,71 @@ class ConversationContext:
                 (self.conversation_id,),
             )
 
+    def _inherited_turns(self, db):
+        # Message ids order both the parent's immutable prefix and the child's turns.
+        # Never import a parent's live summary: it may cover later answers.
+        rows = db.execute(
+            """SELECT m.*, t.status AS task_status, h.context_json AS fork_view
+            FROM inherited_messages h JOIN conversation_messages m USING(message_id)
+            LEFT JOIN research_tasks t ON m.task_id=t.task_id
+            WHERE h.conversation_id=? ORDER BY h.message_id""",
+            (self.conversation_id,),
+        ).fetchall()
+        if not rows:
+            return []
+        saved = {
+            r["task_id"]: dict(r)
+            for r in db.execute(
+                """SELECT c.* FROM conversation_context_turns c JOIN inherited_tasks h USING(task_id)
+            WHERE h.conversation_id=?""",
+                (self.conversation_id,),
+            )
+        }
+        turns = []
+        for row in rows:
+            tid = row["task_id"]
+            if tid in saved:
+                if row["role"] == "assistant":
+                    turn = saved[tid]
+                    turn["messages_json"] = row["fork_view"] or turn["messages_json"]
+                    turn["last_message_id"] = row["message_id"]
+                    turns.append(turn)
+                continue
+            # Legacy and local-client turns may have no API context records.
+            if (
+                row["role"] == "user"
+                or not turns
+                or not tid
+                or turns[-1]["task_id"] != tid
+            ):
+                turns.append(
+                    dict(
+                        task_id=tid or f"legacy:{row['message_id']}",
+                        conversation_id=row["conversation_id"],
+                        ordinal=row["message_id"],
+                        first_message_id=row["message_id"],
+                        question="",
+                        answer="",
+                        references_json="[]",
+                        status=row["task_status"] or "legacy",
+                        completed=False,
+                        messages_json="[]",
+                    )
+                )
+            turn = turns[-1]
+            user = row["role"] == "user"
+            content = row["content"]
+            turn["question" if user else "answer"] = content
+            turn["last_message_id"] = row["message_id"]
+            turn["completed"] = (
+                not user and turn["status"] == "completed" and bool(content)
+            )
+            msg = HumanMessage(content=content) if user else AIMessage(content=content)
+            raw = _serialize([*_deserialize(turn["messages_json"]), msg])
+            turn["messages_json"] = row["fork_view"] or raw
+            turn["original_messages_json"] = raw
+        return turns
+
     def _load(self):
         with self.store.connect() as conn:
             view = conn.execute(
@@ -267,7 +332,7 @@ class ConversationContext:
             ).fetchone()
             self.version = view["version"]
             self.summaries = json.loads(view["summaries_json"])
-            self.turns = [
+            self.turns = self._inherited_turns(conn) + [
                 dict(r)
                 for r in conn.execute(
                     """SELECT * FROM conversation_context_turns
@@ -847,6 +912,26 @@ class ConversationContext:
                     "会话上下文已由另一执行过程更新，请重新加载后继续。"
                 )
             for turn in turns:
+                if (
+                    turn.get("conversation_id", self.conversation_id)
+                    != self.conversation_id
+                ):
+                    conn.execute(
+                        "UPDATE inherited_messages SET context_json=? WHERE conversation_id=? AND message_id=?",
+                        (
+                            turn["messages_json"],
+                            self.conversation_id,
+                            turn["last_message_id"],
+                        ),
+                    )
+                    continue
+                # Freeze the previous model view for existing forks on first write.
+                conn.execute(
+                    """UPDATE inherited_messages SET context_json=(
+                        SELECT messages_json FROM conversation_context_turns WHERE task_id=?)
+                    WHERE message_id=? AND context_json IS NULL""",
+                    (turn["task_id"], turn.get("last_message_id")),
+                )
                 conn.execute(
                     "UPDATE conversation_context_turns SET messages_json=?,updated_at=CURRENT_TIMESTAMP WHERE task_id=? AND conversation_id=?",
                     (turn["messages_json"], turn["task_id"], self.conversation_id),

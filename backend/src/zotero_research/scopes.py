@@ -249,6 +249,15 @@ class ScopedRAG(RAGService):
 
         return LocalLexicalSearch(self)
 
+    def citation_catalogue(self):
+        """Return only visible metadata within this task, not the whole Zotero library."""
+        from .channels import catalogue_id
+
+        for row in self.snapshot.get("attachments", []):
+            if self.visible(row):
+                key = catalogue_id(row)
+                yield self.aliases.get(key, key), row["metadata"]
+
     def list_documents(self):
         if not self.registry:
             return super().list_documents()

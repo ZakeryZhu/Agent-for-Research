@@ -588,6 +588,85 @@ def test_legacy_memory_is_preserved_but_not_resolved(settings):
     assert "memory" not in settings.snapshot(model="deepseek-v4-pro")
 
 
+@pytest.mark.parametrize("role", ["embedding", "rerank"])
+def test_remove_processing_model_is_scoped_and_persistent(
+    settings, tmp_path, monkeypatch, role
+):
+    from zotero_research.stages import StageRegistry
+
+    monkeypatch.setenv("ZRA_HOME", str(tmp_path / "api-home"))
+    queue = StageRegistry(tmp_path)
+    queue.pause("vector", False)
+    old = settings.read()
+    settings.bind_dimension(settings.identity(old), 3)
+    binding = settings.binding.read_bytes()
+    keys = list(settings.vault.backend.writes)
+    expected = old["roles"][role]
+
+    def factory(directory, namespace):
+        return SimpleNamespace(
+            settings=settings,
+            registry=queue,
+            worker=SimpleNamespace(close=lambda: None),
+        )
+
+    with TestClient(create_app("pairing-token", factory)) as client:
+        base = "/v1/discovery-test/settings/roles/"
+        path = base + role + "/remove"
+        assert client.post(path, json=expected).status_code == 401
+        client.headers["authorization"] = "Bearer pairing-token"
+        before = settings.path.read_bytes()
+        assert client.post(base + "main/remove", json=expected).status_code == 422
+        for key in ("model", "connection"):
+            assert client.post(path, json=expected | {key: "stale"}).status_code == 422
+        assert settings.path.read_bytes() == before
+        assert not queue.controls()["vector_paused"]
+        response = client.post(path, json=expected)
+        assert response.status_code == 200
+        assert response.json() == {"connection": "", "model": ""}
+    other = "rerank" if role == "embedding" else "embedding"
+    assert queue.controls()["vector_paused"] == (role == "embedding")
+    assert settings.snapshot()[role]["key"] is None
+    assert settings.read()["roles"][other] == old["roles"][other]
+    assert settings.read()["chat_models"] == old["chat_models"]
+    assert settings.read()["connections"] == old["connections"]
+    assert settings.snapshot()[other]["key"] == "test-secret-siliconflow"
+    if role == "rerank":
+        assert not settings.public()["rerank_enabled"]
+    draft = settings.public()
+    settings.save(draft)
+    assert settings.read()["roles"][role] == response.json()
+    assert settings.index_identity() == settings.identity(old)
+    if role == "embedding":
+        draft["roles"][role] = dict(expected, model="other-space")
+        with pytest.raises(ValueError, match="Embedding"):
+            settings.save(draft)
+    draft["roles"][role] = expected
+    settings.save(draft)
+    assert settings.snapshot()[role]["key"] == "test-secret-siliconflow"
+    assert settings.binding.read_bytes() == binding
+    assert settings.vault.backend.writes == keys
+
+
+def test_remove_write_failure_restores_vector_switch(settings, monkeypatch, tmp_path):
+    from zotero_research.stages import StageRegistry
+
+    queue = StageRegistry(tmp_path)
+    queue.pause("vector", False)
+    before = settings.read()
+
+    def fail(*args):
+        raise OSError("fixture storage error")
+
+    monkeypatch.setattr("zotero_research.settings.atomic_json", fail)
+    with pytest.raises(OSError, match="fixture storage error"):
+        settings.remove_processing_model(
+            "embedding", before["roles"]["embedding"], queue
+        )
+    assert not queue.controls()["vector_paused"]
+    assert settings.read() == before
+
+
 def test_blank_optional_roles_cannot_clear_bound_embedding_index(settings):
     settings.bind_dimension(settings.identity(settings.read()), 3)
     payload = settings.public()

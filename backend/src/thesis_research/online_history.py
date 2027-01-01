@@ -46,6 +46,13 @@ def restore(reader, store, conversation_id, task_id):
                 "SELECT task_id,payload FROM conversation_online_sources WHERE conversation_id=?",
                 (conversation_id,),
             ).fetchone()
+        if not row:
+            row = db.execute(
+                """SELECT s.task_id,s.payload FROM inherited_tasks h
+                JOIN task_online_sources s USING(task_id)
+                WHERE h.conversation_id=? ORDER BY h.message_id DESC LIMIT 1""",
+                (conversation_id,),
+            ).fetchone()
     if not row:
         return
     saved = json.loads(row[1])
@@ -104,6 +111,9 @@ def save(reader, store, conversation_id, task_id):
         for k in ("papers", "pages", "issued", "requests", "tokens_read")
     }
     payload["delivered"] = list(reader.delivered)
+    # A bounded client tool returns a matching excerpt, not the complete PDF page.
+    if snippets := getattr(reader, "citation_contexts", None):
+        payload["citation_contexts"] = snippets
     payload["baseline_sources"] = sorted(getattr(reader, "baseline_sources", set()))
     payload["task_exposed"] = sorted(getattr(reader, "task_exposed", set()))
     payload["task_reads"] = {
@@ -255,6 +265,15 @@ def presentation_excerpts(store, conversation_id, task_id, sources):
                     and pages[index]["text"].strip()
                 )
             )
+            contexts = saved.get("citation_contexts", {}).get(source, [])
+            if contexts:
+                parts = [
+                    text
+                    for text in contexts
+                    if any(
+                        text in " ".join(pages[i]["text"].split()) for i in delivered
+                    )
+                ]
             allow_body = paper is first or any(
                 first.get(kind + "_read") for kind in ("body", "conclusion", "ending")
             )

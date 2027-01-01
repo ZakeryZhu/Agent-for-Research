@@ -82,13 +82,30 @@ async function runChecks() {
       session = box.querySelector('input[role=switch]'),
       getKey = box.querySelector('.zra-text-action'),
       enabled = box.querySelector('[data-action=toggle-tinyfish]');
+    const fold = box.querySelector('.zra-disclose');
+    const body = box.querySelector('.zra-online-body');
+    const help = box.querySelector('.zra-help-trigger');
     check(
-      '只显示启用开关、保存并测试和获取 API Key',
-      box.querySelectorAll('button').length === 3 &&
+      '初始折叠且显示启用开关',
+      body.hidden &&
+        !enabled.hidden &&
+        fold.getAttribute('aria-expanded') === 'false'
+    );
+    help.click();
+    check(
+      '说明气泡不展开密钥设置',
+      body.hidden && !box.querySelector('[role=tooltip]').hidden
+    );
+    help.click();
+    fold.click();
+    check(
+      '展开后可保存并测试或获取 API Key',
+      !body.hidden &&
+        body.querySelectorAll('button').length === 2 &&
         getKey.firstChild.textContent ===
           (en ? 'Get API key' : '获取 API Key') &&
         getKey.lastElementChild.textContent === '↗' &&
-        save.textContent === (en ? 'Save and test' : '保存并测试')
+        save.textContent === (en ? 'Save' : '保存')
     );
     check(
       '只有临时保存开关，空白密码框没有占位文字',
@@ -96,7 +113,7 @@ async function runChecks() {
         box.querySelectorAll('input[type=checkbox]').length === 1 &&
         !key.value &&
         !key.placeholder &&
-        box.querySelector('.zra-secret-dots').hidden
+        !box.querySelector('.zra-secret-dots')
     );
     save.click();
     await wait(() => !save.disabled && status.textContent, 'empty key');
@@ -104,6 +121,7 @@ async function runChecks() {
       '空白且没有保存密钥时提示填写',
       status.textContent.includes('TinyFish API')
     );
+    const masked = '•'.repeat('synthetic-tinyfish-key'.length);
     session.click();
     key.value = 'synthetic-tinyfish-key';
     key.dispatchEvent(new win.Event('input', { bubbles: true }));
@@ -121,8 +139,8 @@ async function runChecks() {
       'save-failed-test'
     );
     check(
-      '保存成功与检测失败分别显示',
-      status.textContent.includes(en ? 'Key saved' : 'Key 已保存') &&
+      '显示检测失败，省略密钥保存提示',
+      !status.textContent.includes(en ? 'Key saved' : 'Key 已保存') &&
         status.textContent.includes('fetch')
     );
     check(
@@ -130,8 +148,7 @@ async function runChecks() {
       a.settings.tinyfish.has_key &&
         a.settings.tinyfish.key_storage === 'session' &&
         !save.disabled &&
-        key.value === '' &&
-        !box.querySelector('.zra-secret-dots').hidden
+        key.value === masked
     );
     await fix(false);
     save.click();
@@ -145,7 +162,7 @@ async function runChecks() {
       '复用已保存 Key 连接两个服务',
       status.textContent.includes(
         en ? 'Search and Fetch' : 'Search 和 Fetch 均可用'
-      ) && key.value === ''
+      ) && key.value === masked
     );
     check(
       '浏览器卡片在前且两个标题没有检索范围后缀',
@@ -167,7 +184,7 @@ async function runChecks() {
       a.settings.tinyfish.has_key &&
         !a.settings.tinyfish.enabled &&
         a.onlineReady() === a.browserSessions.length > 0 &&
-        !box.querySelector('.zra-secret-dots').hidden
+        key.value === masked
     );
     save.click();
     await wait(
@@ -200,9 +217,9 @@ async function runChecks() {
       nextBox = next.closest('fieldset');
     check(
       '重新打开设置仍保留保存状态',
-      !nextBox.querySelector('.zra-settings-badge').hidden &&
+      !nextBox.querySelector('.zra-settings-badge') &&
         nextBox.querySelector('input[role=switch]').checked &&
-        nextBox.querySelector('input[type="password"]').value === ''
+        nextBox.querySelector('input[type="password"]').value === masked
     );
     check(
       '重新打开后停用状态保持',
@@ -218,7 +235,7 @@ async function runChecks() {
     check(
       '重新启用无需填写密钥',
       a.settings.tinyfish.has_key &&
-        nextBox.querySelector('input[type=password]').value === ''
+        nextBox.querySelector('input[type=password]').value === masked
     );
     report.phase = 'passed';
   } catch (e) {

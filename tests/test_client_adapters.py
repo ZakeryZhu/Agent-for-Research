@@ -2,7 +2,6 @@
 
 import io
 import threading
-import tomllib
 from types import SimpleNamespace
 
 import pytest
@@ -24,7 +23,10 @@ class Transcript:
     def request(self, method, params, **kwargs):
         self.counter += 1
         self.calls.append((method, params))
-        return self.on_request(method, params)
+        response = self.on_request(method, params)
+        if method == "server/diagnostics" and "process" not in response:
+            return {"process": {"id": 301}}
+        return response
 
     def receive(self, deadline):
         value = self.messages.pop(0)
@@ -56,6 +58,11 @@ class Transcript:
 
 @pytest.fixture
 def transport(tmp_path, monkeypatch):
+    from zotero_research import codex_host
+
+    monkeypatch.setattr(
+        codex_host, "connect", lambda cli, turn: (tmp_path / "socket", 301)
+    )
     process, commands, deltas, sessions = Transcript(), [], [], []
 
     def spawn(command, cwd, cancelled):
@@ -101,6 +108,16 @@ def test_codex_stream_and_session(transport, resumed):
                     "developer_instructions": "Personal client instructions",
                 }
             }
+        if method == "thread/read":
+            return {
+                "thread": {
+                    "id": "saved-thread",
+                    "cwd": str(turn.cwd),
+                    "status": {"type": "idle"},
+                }
+            }
+        if method == "thread/queue/list":
+            return {"data": []}
         if method.startswith("thread/"):
             return {
                 "thread": {"id": "saved-thread"},
@@ -110,14 +127,7 @@ def test_codex_stream_and_session(transport, resumed):
         if method == "turn/start":
             return {"turn": {"id": "turn-1"}}
         if method == "mcpServerStatus/list":
-            return {
-                "data": [
-                    {
-                        "name": "agent_for_research",
-                        "tools": {name: {"name": name} for name in adapters.TOOLS},
-                    }
-                ]
-            }
+            pytest.fail("A missing research server must not block a normal turn")
         return {}
 
     process.on_request = request
@@ -163,29 +173,17 @@ def test_codex_stream_and_session(transport, resumed):
         }
     ]
     assert dict(process.calls)["turn/start"]["effort"] == "high"
-    assert process.calls[3][1]["model"] == "preferred"
-    assert process.calls[3][1]["config"]["model_reasoning_effort"] == "high"
     assert deltas == ["回答"] and sessions == ["saved-thread"] and process.closed
-    method, args = process.calls[3]
-    assert method == ("thread/resume" if resumed else "thread/start")
-    assert args["developerInstructions"].startswith("Personal client instructions")
-    if resumed:
-        update = dict(process.calls)["thread/inject_items"]
-        assert update["threadId"] == turn.session
-        assert update["items"][0]["role"] == "developer"
-        assert (
-            "Personal client instructions" in update["items"][0]["content"][0]["text"]
-        )
-        assert (
-            args["approvalPolicy"] == "on-request"
-            and args["sandbox"] == "workspace-write"
-        )
-    else:
-        assert "thread/inject_items" not in dict(process.calls)
-        assert "approvalPolicy" not in args and "sandbox" not in args
-    overrides = tomllib.loads("\n".join(commands[0][4::2]))
-    assert set(overrides) == {"mcp_servers"}
-    assert overrides["mcp_servers"]["agent_for_research"]["enabled"]
+    args = dict(process.calls)["thread/resume" if resumed else "thread/start"]
+    assert args["model"] == "preferred"
+    assert args["config"]["model_reasoning_effort"] == "high"
+    assert "developerInstructions" not in args
+    assert "thread/inject_items" not in dict(process.calls)
+    assert "approvalPolicy" not in args and "sandbox" not in args
+    assert "proxy" in commands[0] and "--stdio" not in commands[0]
+    assert set(args["config"]["mcp_servers"]) == {"agent_for_research"}
+    assert args["config"]["mcp_servers"]["agent_for_research"]["enabled"]
+    assert "mcpServerStatus/list" not in dict(process.calls)
 
 
 def test_codex_cancellation_interrupts_and_closes(transport):
@@ -194,17 +192,12 @@ def test_codex_cancellation_interrupts_and_closes(transport):
         "account": {"type": "chatgpt"},
         "thread": {"id": "t"},
         "turn": {"id": "v"},
-        "data": [
-            {
-                "name": "agent_for_research",
-                "tools": {name: {"name": name} for name in adapters.TOOLS},
-            }
-        ],
     }
     process.messages = [ClientCancelled()]
     with pytest.raises(ClientCancelled):
         adapters.run_codex(turn)
-    assert process.sent[-1]["method"] == "turn/interrupt" and process.closed
+    assert dict(process.calls)["turn/interrupt"] == {"threadId": "t", "turnId": "v"}
+    assert process.closed
 
 
 def test_codex_preserves_client_config_and_inherited_servers(tmp_path, monkeypatch):
@@ -212,9 +205,12 @@ def test_codex_preserves_client_config_and_inherited_servers(tmp_path, monkeypat
     (tmp_path / "config.toml").write_text(
         '[mcp_servers.private]\ncommand="private"\n', encoding="utf-8"
     )
-    command = adapters.codex_command("codex")
-    config = tomllib.loads("\n".join(command[4::2]))
-    assert config == {}
+    from zotero_research import codex_desktop, codex_host
+
+    monkeypatch.setattr(codex_host, "connect", lambda cli, turn: (tmp_path / "sock", 1))
+    command, _ = codex_desktop.command("codex")
+    assert command[-3:] == ["proxy", "codex", str(tmp_path / "sock")]
+    assert not any("mcp_servers" in arg for arg in command)
     assert (tmp_path / "config.toml").read_text().startswith("[mcp_servers.private]")
 
 
@@ -482,7 +478,7 @@ def codex_transcript(process, *, plugin="unified-computer-use@openai-bundled", f
     def request(method, params):
         if method == "mcpServerStatus/list":
             desktop = params["serverName"] == "cua_repl"
-            names = ("js", "turn_ended", "js_reset") if desktop else adapters.TOOLS
+            names = ("js", "turn_ended", "js_reset") if desktop else ()
             return {
                 "data": [
                     {
@@ -593,19 +589,13 @@ def test_desktop_shutdown_is_scoped_and_acknowledged_before_disconnect(transport
         with pytest.raises(ClientCancelled if end == "cancel" else ClientError):
             adapters.run_codex(turn)
     assert turn.cancelled.is_set() == (end == "cancel")
-    assert bool(process.sent) == (end in ("cancel", "timeout"))
+    assert ("turn/interrupt" in dict(process.calls)) == (end in ("cancel", "timeout"))
     assert process.closed and not process.messages and not warnings
-    cleanup = [p for method, p in process.calls if method == "mcpServer/tool/call"]
-    assert [p["tool"] for p in cleanup] == ["turn_ended", "js_reset"]
-    assert cleanup[0]["arguments"] == {
-        "hook_event_name": "Stop" if end == "completed" else "Interrupt",
-        "session_id": "session",
-        "turn_id": "current",
-    }
+    assert "mcpServer/tool/call" not in dict(process.calls)
 
 
 @pytest.mark.parametrize("failure", ["turn_ended", "js_reset", "isError", "untrusted"])
-def test_unverified_desktop_shutdown_preserves_answer_and_warns(transport, failure):
+def test_shared_desktop_never_resets_browser_tools(transport, failure):
     process, turn, *_ = transport
     if failure == "untrusted":
         codex_transcript(process, plugin="other")
@@ -622,13 +612,20 @@ def test_unverified_desktop_shutdown_preserves_answer_and_warns(transport, failu
         codex_end(),
     ]
     assert adapters.run_codex(turn) == "完成。"
+    assert not warnings
+    assert "mcpServer/tool/call" not in dict(process.calls)
+
+
+def test_codex_probe_shares_desktop_without_starting_a_thread(transport):
+    process, turn, commands, _, _ = transport
+    codex_transcript(process)
+    assert adapters.probe("codex", turn.executable, turn.cwd)["ready"]
     assert (
-        len(warnings) == 1
-        and "屏幕共享" in warnings[0]
-        and "private" not in warnings[0]
+        len(commands) == 1 and "proxy" in commands[0] and "--stdio" not in commands[0]
     )
-    called = [p["tool"] for m, p in process.calls if m == "mcpServer/tool/call"]
-    assert called == ([] if failure == "untrusted" else ["turn_ended", "js_reset"])
+    assert "server/diagnostics" in dict(process.calls)
+    assert "model/list" in dict(process.calls)
+    assert "thread/start" not in dict(process.calls)
 
 
 def test_foreign_tool_or_turn_never_resets_another_session(transport):

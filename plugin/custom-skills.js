@@ -150,12 +150,31 @@ var ZRACustomSkills = (() => {
             status.textContent = e.message;
           }
         });
-      const importButton = button(t('导入技能'), async () => {
+      const importButton = button('+ ' + t('导入技能'), async () => {
         const path = await this.choose(win);
         if (path) preview(await readFile(path));
       });
-      section.append(importButton, status, form, list);
-      const row = (name, checked, update) => {
+      const bar = el('div', undefined, 'zra-section-header');
+      bar.append(
+        el('h2', t('已安装技能')),
+        ZRASettingsUI.help(
+          app,
+          doc,
+          t('已安装技能'),
+          t('点击“+ 导入技能”，选择文件并确认导入。'),
+          t(
+            '在聊天框行首输入 / 或 ／，选择已启用的自定义技能，再输入问题并发送。'
+          ),
+          t(
+            '点击技能名称可预览正文。关闭右侧开关后，该技能不再出现在斜杠菜单里。'
+          )
+        ),
+        importButton
+      );
+      importButton.classList.add('zra-import-skill');
+      section.append(bar, status, form, list);
+      let order = 0;
+      const row = (name, checked, update, content) => {
         const entry = el('div', undefined, 'zra-integration-row');
         const { input, label } = ZRASettingsUI.toggle(app, doc, name);
         input.checked = checked;
@@ -171,7 +190,32 @@ var ZRACustomSkills = (() => {
             input.disabled = false;
           }
         });
-        entry.append(el('h3', name, 'zra-integration-name'), label);
+        const nameplate = el('div', undefined, 'zra-skill-title');
+        const nameNode = el(
+          content ? 'span' : 'h3',
+          name,
+          'zra-integration-name'
+        );
+        if (content) {
+          const preview = el('pre', undefined, 'zra-skill-preview');
+          preview.id = 'zra-skill-preview-' + ++order;
+          preview.hidden = true;
+          preview.tabIndex = 0;
+          const expand = app.button(doc, '', () => {
+            preview.hidden = !preview.hidden;
+            expand.setAttribute('aria-expanded', String(!preview.hidden));
+            preview.textContent = preview.hidden ? '' : content;
+          });
+          expand.classList.add('zra-skill-toggle');
+          expand.setAttribute('aria-expanded', 'false');
+          expand.setAttribute('aria-controls', preview.id);
+          expand.append(nameNode);
+          nameplate.append(expand);
+          entry.append(nameplate, label, preview);
+        } else {
+          nameplate.append(nameNode);
+          entry.append(nameplate, label);
+        }
         list.append(entry);
         return { entry, input };
       };
@@ -199,10 +243,15 @@ var ZRACustomSkills = (() => {
         return;
       }
       const addCustom = (item) => {
-        row(item.name, item.enabled, async (enabled) => {
-          item = await this.save(item, { ...item, enabled });
-          return item.enabled;
-        });
+        row(
+          item.name,
+          item.enabled,
+          async (enabled) => {
+            item = await this.save(item, { ...item, enabled });
+            return item.enabled;
+          },
+          item.content
+        );
       };
       this.entries.forEach(addCustom);
       const closePreview = () => {
@@ -220,13 +269,6 @@ var ZRACustomSkills = (() => {
         name.setAttribute('aria-label', t('技能名称'));
         name.value = item.name;
         const content = el('pre', item.content, 'zra-skill-preview');
-        const help = el(
-          'p',
-          t(
-            '使用时，技能正文会随本次提问发给所选模型或客户端。请检查是否含有密钥。'
-          ),
-          'zra-note'
-        );
         const actions = el('div', undefined, 'zra-skill-actions');
         const cancel = button(t('取消'), closePreview);
         const save = button(t('确认导入'), async () => {
@@ -241,7 +283,7 @@ var ZRACustomSkills = (() => {
           }
         });
         actions.append(name, cancel, save);
-        form.replaceChildren(actions, help, content);
+        form.replaceChildren(actions, content);
         name.focus();
       };
     }

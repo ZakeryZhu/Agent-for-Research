@@ -19,6 +19,17 @@ def direct_pdf_url(url):
     )
 
 
+def source_pdf_url(paper, url):
+    """OpenAlex may return a download endpoint without a .pdf suffix.
+
+    Only the exact indexed PDF address is a hint. The connected API reader
+    still validates the URL, response bytes and article title.
+    """
+    return direct_pdf_url(url) or bool(
+        paper.get("openalex_id") and url and url == paper.get("pdf_url")
+    )
+
+
 def reading_priority(link):
     label = str(link.get("text", "")).strip()
     if re.search(
@@ -27,8 +38,17 @@ def reading_priority(link):
         re.I,
     ):
         return 0
+    if re.search(r"supplement|appendix|附件|补充材料|目录下载|勘误", label, re.I):
+        return 0
+    if direct_pdf_url(str(link.get("url") or "")) or re.search(
+        r"(?:^|\s)(?:open|read|free|full[ -]?text|download article as)\s+PDF\b|"
+        r"^PDF\s*(?:全文|格式|在线|\(|（)|下载\s*PDF|获取\s*PDF",
+        label,
+        re.I,
+    ):
+        return 90
     if re.search(
-        r"HTML\s*阅读|全文阅读|阅读全文|full[ -]?text\s*HTML|read (?:the )?(?:full )?article",
+        r"HTML\s*阅读|^HTML$|全文阅读|阅读全文|在线阅读|阅读原文|查看原文|full[ -]?text\s*HTML|read (?:the )?(?:full )?article",
         label,
         re.I,
     ):

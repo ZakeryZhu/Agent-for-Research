@@ -121,10 +121,11 @@ def test_old_command_details_cannot_be_replaced_by_a_safer_command(tmp_path):
 def test_reenable_and_stale_window_require_current_user_authority(tmp_path, kind):
     cfg = client_settings.read(tmp_path)
     row = cfg["clients"][kind]
-    row.update(permission_mode="full", confirm_full_access=True)
+    full = client_settings.choices(kind)[-1]
+    row.update(permission_mode=full, confirm_full_access=True)
     saved = client_settings.save(tmp_path, cfg)["clients"][kind]
     token = client_settings.permission_scope(saved)
-    assert saved["permission_policy_version"] == 2
+    assert saved["permission_policy_version"] == 3
     client_settings.save(tmp_path, {"clients": {kind: {"enabled": False}}})
     with pytest.raises(ClientError, match="其他窗口"):
         client_settings.save(
@@ -138,9 +139,13 @@ def test_reenable_and_stale_window_require_current_user_authority(tmp_path, kind
                 }
             },
         )
+    reenabled = client_settings.save(tmp_path, {"clients": {kind: {"enabled": True}}})
+    assert reenabled["clients"][kind]["enabled"]
+    assert reenabled["clients"][kind]["permission_mode"] == client_settings.selected(
+        kind, "ask"
+    )
     with pytest.raises(ClientError, match="完全访问"):
-        client_settings.save(tmp_path, {"clients": {kind: {"enabled": True}}})
-    assert not client_settings.read(tmp_path)["clients"][kind]["enabled"]
+        client_settings.save(tmp_path, {"clients": {kind: {"permission_mode": full}}})
     client_settings.save(tmp_path, cfg)
     with pytest.raises(ClientError, match="已更改"):
         client_settings.check_scope(tmp_path, kind, token)
@@ -172,8 +177,8 @@ def test_revocation_expires_pending_question_and_does_not_resume_session(
 
     change("claude", "auto")
     assert broker.current(tid)["id"] == pending["id"]
-    change("codex", "auto")
-    change("codex", "ask")
+    change("codex", "auto_review")
+    change("codex", "user")
     assert finish(rt, tid)["status"] == "failed"
     assert broker.current(tid) is None
     with pytest.raises(KeyError):
@@ -288,3 +293,5 @@ if sys.argv[2]=='cancel':
         with pytest.raises(KeyError):
             broker.answer("t", pending["id"], {"option": "allow"})
         assert not any(item == wire for item in list(proc.messages.queue))
+    assert proc.process.poll() is not None
+    assert not proc.reader.is_alive()

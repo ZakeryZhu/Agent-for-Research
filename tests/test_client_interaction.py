@@ -63,7 +63,8 @@ def test_questions_resume_via_scoped_http_and_sse(client_runtime, monkeypatch):
     captured = []
 
     def runner(turn):
-        assert "Keep your normal tools" in turn.prompt
+        assert "Keep your normal tools" not in turn.prompt
+        assert turn.permissions.mode == "forward"
         captured.append(
             turn.ask(
                 {

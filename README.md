@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.74/zotero-research-agent-0.3.57.xpi"><b>Download Zotero plugin (.xpi)</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.129/zotero-research-agent-0.3.58.xpi"><b>Download Zotero plugin (.xpi)</b></a> ·
   <a href="#quick-install">Install</a> ·
   <a href="#features">Features</a> ·
   <a href="#how-evidence-flows">Evidence</a> ·
@@ -48,6 +48,14 @@ https://github.com/user-attachments/assets/806bd78d-a757-4164-892a-2ac3a67f24f7
 <p align="center">
   <b>English</b> &nbsp;·&nbsp; <a href="README.zh-CN.md"><b>简体中文</b></a>
 </p>
+
+## What's new in 0.3.58
+
+- **Branch a chat from a reply.** Use the branch icon to start a new conversation with the history through that reply. Later messages stay in the original. This works with API models and local clients.
+- **Review Codex requests in Zotero.** Follow progress, answer questions, approve or decline requests, and stop a task from the chat. The connection uses Codex Desktop. Browser tools still depend on your client setup and website access.
+- **Connect local clients.** WorkBuddy joins Codex, Claude Code, Antigravity and DeepSeek Harness. Each client has its own permission choices. The plugin retries the local runtime connection after restart.
+- **Find papers and check sources.** OpenAlex tools can search for papers and read available full text. Citation links and DOI handling have been improved. A search result alone does not establish full-text access.
+- **Customize the chat.** Choose from 12 backgrounds, including the default plain white. The send button stays on the right in narrow sidebars. The five settings tabs have icons that hide when space is tight. Model setup now tests and saves a model when you select **Add**.
 
 ## Features
 
@@ -87,25 +95,25 @@ https://github.com/user-attachments/assets/806bd78d-a757-4164-892a-2ac3a67f24f7
 | Windows x64 | 64-bit Zotero 8–11, Windows PowerShell and .NET Framework 4.8 or later |
 | macOS 15 or later | Apple Silicon and native `arm64` Zotero 8–11 |
 
-1. [**Download the Zotero plugin (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.74/zotero-research-agent-0.3.57.xpi). Open **Tools → Plugins** in Zotero, click the gear and choose **Install Plugin From File…**. Select the downloaded file.
+1. [**Download the Zotero plugin (.xpi)**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.129/zotero-research-agent-0.3.58.xpi). Open **Tools → Plugins** in Zotero, click the gear and choose **Install Plugin From File…**. Select the downloaded file.
 2. **Leave Zotero open** while the plugin downloads and verifies the local runtime. Allow about 2 GB for setup, plus space for OCR resources and indexes. You can start a chat as soon as the runtime connects.
 3. Open **Settings → Agent for Research → Model services** and choose one connection.
 
 | Connection | Setup |
 | --- | --- |
-| **Direct client connection** | Expand Codex, Claude Code, Antigravity or DeepSeek Harness. Click **Install CLI** if the command-line tool is missing. Sign in if prompted, then click **Save and connect**. You can set tool permissions separately for each client. |
-| **Model API** | Select a provider, enter your API key, choose a model and click **Add and test selected models**. The test sends a short request that your provider may bill. |
+| **Local clients** | Expand Codex, Claude Code, Antigravity, WorkBuddy or DeepSeek Harness. Follow the installation instructions on the client card. Sign in if prompted, then click **Save**. You can set tool permissions separately for each client. |
+| **Model API** | Select a provider, enter your API key, click **Fetch models**, then click **Add** beside a model. The test sends a short request that your provider may bill. |
 
 Choose the connected client or model in chat. Open a local PDF, grant document access when prompted and set the scope to the current PDF. Start with a question you can check against the paper.
 
 > What is the main claim? Find the experiment that most directly supports it, describe the test conditions and cite the original passage.
 
-[Model setup](docs/MODEL_SETUP.md) · [Client sign-in and permissions](docs/MCP_AND_CLI.md) · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.74)
+[Model setup](docs/MODEL_SETUP.md) · [Client sign-in and permissions](docs/MCP_AND_CLI.md) · [Release notes and checksums](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.129)
 
 <details>
 <summary><b>Version numbers, upgrades and first launch on macOS</b></summary>
 
-1. **Versions** — Release **v0.3.74** pairs Zotero plugin **0.3.57** with local runtime **0.3.74**. The optional browser extension is **0.2.11**.
+1. **Versions** — Release **v0.3.129** pairs Zotero plugin **0.3.58** with local runtime **0.3.129**. The optional browser extension is **0.2.11**.
 2. **Upgrading** — Install a newer `.xpi` over your existing copy to keep settings, conversations and indexes. Plugin versions `0.3.46` and earlier need one manual upgrade. Later versions follow Zotero's automatic update setting. Browser extensions update through their respective stores.
 3. **Upgrading from runtime 0.3.60 or earlier** — Wait for the download and active tasks to finish. Restart your computer once and reopen Zotero. Newer runtimes switch automatically once active tasks finish.
 4. **If macOS blocks the runtime** — Apple has not notarized the native component. Check the download source and see [Apple's instructions](https://support.apple.com/en-us/102445).
@@ -160,7 +168,7 @@ If the title appears without supporting text, check that the PDF is available lo
 With an **API model**, open **Settings → Agent for Research → Web search**. Either option works on its own. For direct connections, see [web search with a client](#faq).
 
 1. **Browser extension** — For CNKI, Web of Science or a journal your institution subscribes to, install the [Chrome extension](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) or [Edge extension](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg) and sign in to the database in that browser. No TinyFish key is required.
-2. **TinyFish** — For public pages, [get an API key](https://agent.tinyfish.ai/api-keys), enter it, click **Save and test** and enable TinyFish. No browser extension is required.
+2. **TinyFish** — For public pages, [get an API key](https://agent.tinyfish.ai/api-keys), enter it, click **Save** and enable TinyFish. No browser extension is required.
 
 In chat, click the **globe** next to the capture button to enable web search. Name a database to search that site, or just give a research topic for a public search. Check the research log for pages the agent opened and follow citations to the source.
 
@@ -176,7 +184,7 @@ In chat, click the **globe** next to the capture button to enable web search. Na
 
 <p align="center">
   <a href="assets/screenshots/web-search-settings-en.png?raw=1">
-    <img src="assets/screenshots/web-search-settings-en.png" width="620" alt="Web search settings with Chrome and Edge extension links above the TinyFish switch, API key field and Save and test button" />
+    <img src="assets/screenshots/web-search-settings-en.png" width="620" alt="Web search settings with Chrome and Edge extension links above the TinyFish switch, API key field and Save button" />
   </a>
 </p>
 
@@ -233,7 +241,7 @@ If you cannot select the text in a PDF, use OCR to recognize scanned pages. PDFs
 ## FAQ
 
 <details>
-<summary><b>Can I still search the web for papers after connecting Codex, Antigravity, Claude Code or DeepSeek Harness?</b></summary>
+<summary><b>Can I still search the web for papers after connecting Codex, Antigravity, Claude Code, WorkBuddy or DeepSeek Harness?</b></summary>
 
 It depends on whether your client has the tools and permissions needed to search through a browser. If the client’s built-in web search is enabled, you can search public sources without setting up a browser MCP server.
 

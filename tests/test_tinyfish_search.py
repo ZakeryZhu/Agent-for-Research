@@ -191,6 +191,21 @@ def test_agent_search_and_conclusion_respect_permission_and_budget(
                             0,
                         )
                         return
+                    if search_results[0].get("fulltext_status") == "selection_required":
+                        # An unscoped first call must not issue an outbound request.
+                        if len(search_results) == 1:
+                            assert calls == []
+                            yield call(
+                                "search_online_papers",
+                                {
+                                    "query": query,
+                                    "domains": ["doi.org"],
+                                    "selection": "lookup",
+                                },
+                                "scoped",
+                            )
+                            return
+                        search_results = search_results[1:]
                     if fetch_status == 200 and search_status == 200:
                         last_tool = max(
                             i for i, m in enumerate(active) if m.type == "tool"

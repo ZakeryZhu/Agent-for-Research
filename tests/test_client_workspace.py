@@ -182,9 +182,7 @@ def test_client_reads_only_charge_delivered_spans(client_runtime, monkeypatch, k
         ),
     )["task_id"]
     assert finish(rt, tid)["status"] == "completed"
-    assert (
-        "next_offset" in observed[0] and "Do not use terminal commands" in observed[0]
-    )
+    assert observed == ["这两篇文献有什么差异"]
     assert rt.chat.detail(cid, tid)["references"][0]["chunk_id"] == CHUNK
 
 
@@ -300,7 +298,7 @@ def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
     rt, _ = client_runtime
     settings = client_settings.read(rt.directory)
     settings["clients"]["codex"].update(
-        model="configured", effort="medium", permission_mode="ask"
+        model="configured", effort="medium", permission_mode="user"
     )
     client_settings.save(rt.directory, settings)
     selections = []
@@ -308,6 +306,7 @@ def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
 
     def runner(turn):
         selections.append((turn.model, turn.effort))
+        assert turn.native_mode == "user"
         policies.append(turn.permissions)
         turn.on_session("official-session")
         return "ok"
@@ -322,7 +321,7 @@ def test_client_choices_are_scoped_to_one_request(client_runtime, monkeypatch):
         task = ask(rt, cid, **options)
         assert finish(rt, task)["status"] == "completed"
     assert selections == [("configured", "medium"), ("override", "low"), ("", "")]
-    assert all(p.mode == "ask" for p in policies)
+    assert all(p.mode == "forward" for p in policies)
     assert len({id(p) for p in policies}) == 3
     assert client_settings.read(rt.directory)["clients"]["codex"]["effort"] == "medium"
     with pytest.raises(ClientError):
@@ -399,6 +398,7 @@ def test_settings_validation_and_authenticated_routes(client_runtime):
             "claude",
             "antigravity",
             "deepseek",
+            "workbuddy",
         }
 
 
@@ -515,3 +515,207 @@ def test_desktop_release_warning_survives_history_and_does_not_replace_output(
     assert reply["client_run"]["cleanup_warning"] == DESKTOP_WARNING
     assert reply["client_run"]["model"] == "model"
     assert reply["text"] == "有效回答。"
+
+
+def test_client_fork_is_local_until_first_question(client_runtime, monkeypatch):
+    from zotero_research import client_history
+    from zotero_research.token_usage import conversation_usage
+
+    rt, _ = client_runtime
+    seen = []
+    inputs = [100, 200, 300, 400, 500]
+
+    def runner(turn):
+        index = len(seen)
+        seen.append((turn.session, turn.fork_from, turn.prompt, turn.cwd))
+        thread = turn.session or ("thread-B" if turn.fork_from else "thread-A")
+        turn.on_session(thread)
+        turn.save_turn(thread, f"turn-{index}")
+        total = [100, 300, 400, 800, 800][index]
+
+        def snap(n):
+            return dict(inputTokens=n, outputTokens=n // 10, cachedInputTokens=n // 5)
+
+        counted = turn.account_usage(
+            thread, dict(total=snap(total), last=snap(inputs[index]))
+        )
+        turn.on_tokens(
+            dict(
+                session="codex:" + thread,
+                usage=dict(
+                    input_tokens=counted["inputTokens"],
+                    output_tokens=counted["outputTokens"],
+                ),
+                cached_tokens=counted["cachedInputTokens"],
+            )
+        )
+        return f"reply-{index}"
+
+    monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
+    parent = rt.store.create_conversation()
+
+    def send(c):
+        t = finish(rt, ask(rt, c))
+        assert t["status"] == "completed", t
+
+    send(parent)
+    mid = rt.chat.conversation(parent)["messages"][-1]["id"]
+    send(parent)
+    child = rt.store.fork_conversation(parent, mid, "click", "分支")
+    assert (
+        len(seen) == 2 and conversation_usage(rt.store, child)["total_tokens"] is None
+    )
+    assert rt.chat.conversation(child)["messages"][-1]["text"] == "reply-0"
+    assert rt.chat.conversation(parent)["messages"][-1]["text"] == "reply-1"
+    send(child)
+    assert seen[-1][:2] == (None, ("thread-A", "turn-0"))
+    assert "reply-0" not in seen[-1][2] and seen[0][3] != seen[-1][3]
+    assert conversation_usage(rt.store, child)["input_tokens"] == 300
+    send(child)
+    assert seen[-1][:2] == ("thread-B", None)
+    assert conversation_usage(rt.store, child)["input_tokens"] == 700
+    assert conversation_usage(rt.store, child)["cached_tokens"] == 140
+    send(parent)
+    assert seen[-1][:2] == ("thread-A", None)
+    assert conversation_usage(rt.store, parent)["input_tokens"] == 800
+    anchor, legacy = client_history.branch_input(
+        rt.store, child, "changed", "new", True
+    )
+    assert (
+        not anchor
+        and "reply-0" in legacy
+        and "reply-1" not in legacy
+        and "reply-2" not in legacy
+    )
+
+
+@pytest.mark.parametrize(
+    "kind", ["codex", "antigravity", "workbuddy", "claude", "deepseek"]
+)
+def test_branch_fallback_delivers_prefix_only(client_runtime, monkeypatch, kind):
+    rt, _ = client_runtime
+    seen = []
+
+    def run(turn):
+        seen.append(turn)
+        turn.on_session(turn.session or ("original" if len(seen) == 1 else "child"))
+        return "answer-" + str(len(seen))
+
+    monkeypatch.setitem(client_workspace.RUNNERS, kind, run)
+
+    def send(c, q):
+        item = TaskInput(
+            question=q,
+            agent_backend=kind,
+            request_id=str(uuid.uuid4()),
+            scope={"mode": "all"},
+        )
+        assert finish(rt, rt.chat.start(c, item)["task_id"])["status"] == "completed"
+
+    parent = rt.store.create_conversation()
+    send(parent, "QUESTION_A")
+    anchor = rt.chat.conversation(parent)["messages"][-1]["id"]
+    send(parent, "QUESTION_B")
+    child = rt.store.fork_conversation(parent, anchor, "test", "Branch")
+    send(child, "QUESTION_C")
+    assert not seen[-1].session and not seen[-1].fork_from
+    assert "QUESTION_A" in seen[-1].prompt and "answer-1" in seen[-1].prompt
+    assert "QUESTION_B" not in seen[-1].prompt and "answer-2" not in seen[-1].prompt
+    assert seen[-1].prompt.endswith("QUESTION_C")
+    send(parent, "QUESTION_D")
+    assert seen[-1].session == "original" and "QUESTION_C" not in seen[-1].prompt
+
+
+@pytest.mark.parametrize("cancelled", [False, True])
+def test_hidden_codex_fork_restores_parent_before_sending(cancelled):
+    from zotero_research.codex_desktop import open_thread
+    from zotero_research.client_process import JsonProcess, cancelled_request
+
+    events = []
+    stopped = threading.Event()
+    proc = JsonProcess.__new__(JsonProcess)
+    proc.cancelled = stopped
+    proc.on_tick = proc.notification = proc.server_request = object()
+    hooks = (proc.on_tick, proc.notification, proc.server_request)
+    target = {"threadId": "parent"}
+
+    def request(method, params, **kw):
+        events.append(method)
+        if method == "server/diagnostics":
+            return {"process": {"id": 12}}
+        if method == "thread/read":
+            assert params["threadId"] == "parent"
+            return {
+                "thread": dict(
+                    id="parent",
+                    status={"type": "notLoaded"},
+                    path="home/archived_sessions/one.jsonl",
+                )
+            }
+        if method == "thread/unarchive":
+            assert params == target
+            return {}
+        if method == "thread/fork":
+            assert params["lastTurnId"] == "first" and params["threadId"] == "parent"
+            if cancelled:
+                stopped.set()
+                raise ClientCancelled()
+            return {
+                "thread": dict(id="fork", forkedFromId="parent", cwd=str(Path.cwd()))
+            }
+        if method == "thread/archive":
+            assert params == target and not proc.cancelled.is_set()
+            assert proc.server_request == cancelled_request and kw["timeout"] == 15
+            return {}
+        if method == "thread/turns/list":
+            assert params["threadId"] == "fork"
+            return {"data": [{"id": "first"}]}
+        raise AssertionError(method)
+
+    proc.request = request
+    turn = SimpleNamespace(
+        native_mode="follow",
+        mcp={},
+        cwd=Path.cwd(),
+        session=None,
+        fork_from=("parent", "first"),
+        archived_by_plugin=True,
+        ensure_active=lambda: None,
+    )
+    if cancelled:
+        with pytest.raises(ClientCancelled):
+            open_thread(proc, turn, {}, 12)
+    else:
+        assert open_thread(proc, turn, {}, 12)["thread"]["id"] == "fork"
+    assert events == [
+        "server/diagnostics",
+        "thread/read",
+        "thread/unarchive",
+        "thread/fork",
+        "thread/archive",
+    ] + ([] if cancelled else ["thread/turns/list"])
+    assert proc.cancelled is stopped and stopped.is_set() == cancelled
+    assert (proc.on_tick, proc.notification, proc.server_request) == hooks
+
+
+@pytest.mark.parametrize("owned", [True, False])
+def test_codex_fork_does_not_toggle_other_archives(owned):
+    from zotero_research.codex_desktop import _fork_source
+
+    events = []
+
+    def request(method, params):
+        events.append(method)
+        return {
+            "thread": dict(
+                id="source", status={"type": "idle"}, path="home/sessions/x.jsonl"
+            )
+        }
+
+    with _fork_source(
+        SimpleNamespace(request=request),
+        SimpleNamespace(archived_by_plugin=owned),
+        "source",
+    ):
+        events.append("fork")
+    assert events == (["thread/read"] if owned else []) + ["fork"]

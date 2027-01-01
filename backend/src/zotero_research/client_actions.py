@@ -247,7 +247,7 @@ def command_action(command: str) -> Action | None:
     return None
 
 
-def tool_action(name: str, args: dict) -> Action | None:
+def tool_action(name: str, args: dict, *, page_validator=None) -> Action | None:
     """Only the client's built-in, structured operations are eligible here."""
     if not isinstance(name, str) or not isinstance(args, dict):
         return None
@@ -285,9 +285,12 @@ def tool_action(name: str, args: dict) -> Action | None:
         {"Url"},
         {"URL"},
     ):
-        return _page(
-            args.get("url", args.get("Url", args.get("URL", ""))), name, fetch=True
-        )
+        url = args.get("url", args.get("Url", args.get("URL", "")))
+        if page_validator and isinstance(args.get("prompt", ""), str):
+            # A native, text-only fetch has no shell, browser or file arguments.
+            if page_validator(url):
+                return Action("读取公开网页", url, "", (name, urlsplit(url).netloc))
+        return _page(url, name, fetch=True)
     return None
 
 

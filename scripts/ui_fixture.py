@@ -14,6 +14,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "backend/src"))
 from zotero_research.settings import Settings
 
 
+class FixtureSettings(Settings):
+    """Keep inline model checks inside the loopback test fixture."""
+
+    @staticmethod
+    def _test_config(role, cfg):
+        if not cfg.get("model"):
+            return {"ok": False, "error": "fixture model missing"}
+        return {"ok": True, "seconds": 0, "usage": {"fixture": True}}
+
+
 class FixtureVault:
     """Ephemeral fake credentials: requests never leave this loopback fixture."""
 
@@ -177,6 +187,7 @@ class Fixture:
         for browser in ("Chrome", "Edge"):
             self.browser_bridge.register({"browser": browser, "tabs": []})
         self.cv = threading.Condition()
+        self.lock = threading.RLock()
         self.tasks = {}
         self.requests = []
         self.origin = {}
@@ -235,7 +246,7 @@ class Fixture:
             / ("fixture-settings-" + uuid.uuid4().hex)
         )
         directory.mkdir(parents=True)
-        self.settings_store = Settings(directory, NS, FixtureVault())
+        self.settings_store = FixtureSettings(directory, NS, FixtureVault())
         self.settings_store.tinyfish_vault = FixtureVault({})
         self.settings_store.mineru_vault = FixtureVault({})
         self.queues = {
@@ -255,6 +266,12 @@ class Fixture:
         self.settings_store.path.write_text(json.dumps(self.settings), "utf-8")
         self.settings = self.settings_store.public()
 
+    def controls(self):
+        return self.queues.copy()
+
+    def pause(self, stage, paused):
+        self.queues[stage + "_paused"] = paused
+
     def fresh_settings(self):
         directory = (
             Path(__file__).resolve().parents[1]
@@ -262,7 +279,7 @@ class Fixture:
             / ("fixture-fresh-settings-" + uuid.uuid4().hex)
         )
         directory.mkdir(parents=True)
-        self.settings_store = Settings(directory, NS, FixtureVault({}))
+        self.settings_store = FixtureSettings(directory, NS, FixtureVault({}))
         self.settings_store.tinyfish_vault = FixtureVault({})
         self.settings_store.mineru_vault = FixtureVault({})
         self.settings = self.settings_store.public()
@@ -686,6 +703,18 @@ class Handler(BaseHTTPRequestHandler):
             except ValueError as exc:
                 return self.json({"detail": str(exc)}, 422)
             return self.json(a.public_settings()["review_skill"])
+        if (
+            len(parts) == 4
+            and parts[:2] == ["settings", "roles"]
+            and parts[3] == "remove"
+            and self.command == "POST"
+        ):
+            try:
+                return self.json(
+                    a.settings_store.remove_processing_model(parts[2], body, a)
+                )
+            except ValueError as exc:
+                return self.json({"detail": str(exc)}, 422)
         if parts == ["settings", "rerank"] and self.command == "PUT":
             try:
                 return self.json(a.settings_store.save_rerank(body))

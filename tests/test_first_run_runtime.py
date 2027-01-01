@@ -100,5 +100,22 @@ def test_single_custom_platform_can_start_without_hidden_vendor_roles_or_vectors
         rt.settings.save(saved)
         assert rt.base_rag().config.embedding_model == "my-embedding-id"
         assert rt.base_rag().metadata.get_document_chunks("doc_test")
+
+        # A detached index remains readable, including after reopening Chroma.
+        rt.settings.bind_dimension(rt.settings.identity(rt.settings.read()), 2)
+        rag.collection.add(ids=["test-bound"], embeddings=[[1.0, 0.0]])
+        rt.settings.remove_processing_model(
+            "embedding", saved["roles"]["embedding"], rt.registry
+        )
+        assert rt.embedder(rt.settings.snapshot()) is None
+        assert rt.base_rag().collection.count() == 1
+        rt._rag = None
+        reopened = rt.base_rag()
+        assert reopened.collection.get(ids=["test-bound"])["ids"] == ["test-bound"]
+        assert reopened.metadata.get_document_chunks("doc_test")
+        assert reopened.embedding is None
+        rt.settings.save(saved)
+        assert rt.base_rag().collection.count() == 1
+        assert rt.embedder(rt.settings.snapshot()) is not None
     finally:
         rt.worker.close()

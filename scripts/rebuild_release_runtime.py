@@ -105,12 +105,23 @@ from zotero_research import VERSION
 from zotero_research.mcp_server import create_server
 from zotero_research.tool_client import ToolClient
 from zotero_research.client_adapters import RUNNERS
+from zotero_research import codex_host, codex_desktop
+from websocket import create_connection
+import zstandard, yaml, defusedxml.ElementTree
 from importlib.metadata import version
 from pathlib import Path
 from pypdf import PdfWriter,PdfReader
 assert version('mcp') == version('mcp-types') == '2.3.0'
+assert callable(create_connection) and callable(codex_host.connect)
+if sys.platform == 'win32':
+    try:
+        from distlib import scripts
+    except ImportError:
+        from pip._vendor.distlib import scripts
+    launcher = 't64-arm.exe' if platform.machine().lower() == 'arm64' else 't64.exe'
+    assert Path(scripts.__file__).with_name(launcher).is_file(), launcher
 create_server(ToolClient(root=Path(sys.argv[1])))
-assert set(RUNNERS) == {'codex', 'claude', 'antigravity','deepseek'}
+assert set(RUNNERS) == {'codex', 'claude', 'antigravity','deepseek','workbuddy'}
 w=PdfWriter();w.add_blank_page(120,180);w.encrypt('',algorithm='AES-256')
 b=io.BytesIO();w.write(b);r=PdfReader(b);out=PdfWriter();out.add_page(r.pages[0]);out.write(io.BytesIO())
 assert VERSION==sys.argv[2]
@@ -183,7 +194,7 @@ def build(which):
     # Replace only these packages inside the disposable extracted runtime.
     for p in list(site.iterdir()):
         if p.name in ("cryptography", "cffi", "pycparser") or p.name.startswith(
-            ("cryptography-", "cffi-", "pycparser-", "_cffi_backend.")
+            ("distlib-", "cryptography-", "cffi-", "pycparser-", "_cffi_backend.")
         ):
             assert p.resolve().is_relative_to(destination.resolve())
             if p.is_dir() and not p.is_symlink():
@@ -203,6 +214,7 @@ def build(which):
             str(site),
             *CRYPTO,
             *MCP,
+            *(["distlib==0.4.0"] if which == "win" else []),
         ],
         check=True,
     )
@@ -253,8 +265,13 @@ def build(which):
     if which == "mac":
         paths.append(contents / "Info.plist")
     for p in site.iterdir():
-        if p.name in ("cryptography", "cffi", "pycparser") or p.name.startswith(
-            ("cryptography-", "cffi-", "pycparser-", "_cffi_backend.")
+        if p.name in (
+            "distlib",
+            "cryptography",
+            "cffi",
+            "pycparser",
+        ) or p.name.startswith(
+            ("distlib-", "cryptography-", "cffi-", "pycparser-", "_cffi_backend.")
         ):
             paths.extend(
                 [p] if p.is_file() else [f for f in p.rglob("*") if f.is_file()]

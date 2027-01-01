@@ -70,6 +70,50 @@ def test_repair_failure_is_bounded_and_does_not_hide_warning_but_keep_claim(tmp_
     assert store.read_ids(tid) == [] and len(model.requests) == 3
 
 
+def test_citation_server_outage_keeps_original_draft_and_marks_it_pending(
+    tmp_path, monkeypatch
+):
+    import httpx
+    from openai import InternalServerError
+    from thesis_research.workspace import ChatWorkspace
+    from types import SimpleNamespace
+
+    def script(step, messages):
+        if step == 1:
+            return answer(f"草稿原文。第二处论点〔{CHUNK_ID}〕。")
+        raise InternalServerError(
+            "test",
+            response=httpx.Response(
+                503, request=httpx.Request("POST", "https://offline.invalid")
+            ),
+            body=None,
+        )
+
+    model = CapturedModel(script)
+    cfg, store, tid, agent = prepare(tmp_path, model)
+    monkeypatch.setattr(TaskSafety, "_wait_before_retry", lambda *a: None)
+    result = agent.run(tid, "核对")
+    assert len(model.requests) == 5
+    assert result["end_reason"] == "model_request_failed"
+    assert "草稿原文" in result["result"]
+    assert not store.read_ids(tid)
+    view = ChatWorkspace(SimpleNamespace(store=store))
+    monkeypatch.setattr(view, "_review_presentation", lambda *a: None)
+    row = dict(
+        role="assistant",
+        task_id=tid,
+        message_id=1,
+        stream_seq=1,
+        created_at="2026-01-01 00:00:00",
+        content=result["result"],
+    )
+    task = dict(result, task_id=tid, model="test", mode="AGENT")
+    shown = view._message(row, task)
+    assert shown["model_retry"]["citation_pending"]
+    assert "尚待核对" in shown["incomplete_notice"]
+    assert "草稿原文" in shown["text"]
+
+
 def save_quoted_turn(cfg, store, chat, rag, raw, visible):
     tid = store.create_task("前一轮综述", "AGENT", "test", cfg.agent_model, chat)
     store.add_conversation_message(chat, "user", "前一轮综述", task_id=tid)

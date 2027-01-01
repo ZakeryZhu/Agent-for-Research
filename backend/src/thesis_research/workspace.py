@@ -165,7 +165,16 @@ def streaming_body(text):
     return readable_body(ANSWER_LABEL.sub("", SOURCES.sub("", text))).strip()
 
 
+PERMISSION_NOTICE = "客户端权限已更改，本轮已中断。发送“继续”可按新权限接着处理。"
+
+
 def incomplete_notice(task, body):
+    if task and task.get("status") == "failed":
+        if task.get("end_reason") == "client_permission_changed":
+            return None if body == PERMISSION_NOTICE else PERMISSION_NOTICE
+        if task.get("end_reason") == "client_failed" and body:
+            return "客户端任务中断，回答未完成。"
+
     if (
         not task
         or task.get("status") != "budget_exhausted"
@@ -210,6 +219,12 @@ class ChatTurn:
     browser_binding: object | None = field(default=None, repr=False)
     online_routes: object | None = field(default=None, repr=False)
     custom_skill_prompt: str = field(default="", repr=False)
+    client_citations: Any = field(default=None, repr=False)
+    public_reading: Any = field(default=None, init=False, repr=False)
+    browser_verification: Any = field(default=None, init=False, repr=False)
+    citation_plan: dict | None = None
+    openalex_enabled: bool = False
+    openalex_key: str | None = field(default=None, repr=False)
 
     def on_delta(self, text, *, replace=False):
         self.partial = text if replace else self.partial + text
@@ -249,6 +264,7 @@ def utc_timestamp(value):
 
 REASONS = {
     "client_failed": "客户端任务未完成，请检查连接",
+    "client_permission_changed": "客户端权限已更改，本轮已中断。",
     "cancelled": "已停止",
     "interrupted": "回答未完成",
     "model_request_failed": "模型连接中断",
@@ -291,6 +307,17 @@ def status_text(task):
 def progress_text(event):
     details = event["details"]
     action = event["action"]
+    if action == "核对施引关系":
+        return f"通过 {details['index']} 新核实 {details['new']} 篇施引文献"
+    if action == "已核对施引名单":
+        return f"已核实 {details['count']} 篇施引文献"
+    if action in {"核对公开全文", "核对施引文献正文"}:
+        # Client MCP reads have a public site but no numbered online source.
+        if not details.get("source"):
+            return "正在读取和核对材料…"
+        return f"正在读取 {details['source']} 的原文…"
+    if action == "等待模型响应":
+        return f"模型正在处理，已等待 {details['seconds']} 秒…"
     if action == "等待网页操作":
         # Only surface the extension's own prompts, never text from a web page.
         message = details.get("message")
@@ -347,6 +374,12 @@ def progress_text(event):
         tool = details.get("tool")
         if tool in {"search", "search_in_document", "library_retrieve"}:
             return "正在检索相关文献…"
+        if tool == "trace_citations":
+            return "正在查询 OpenAlex 引文关系…"
+        if tool == "read_citation_context":
+            return "正在定位施引论文中的原句…"
+        if tool == "assess_citation":
+            return "正在逐字核对引文…"
         if tool == "search_online_papers":
             return "正在联网查找资料…"
         if tool == "paper_read":
@@ -363,6 +396,8 @@ def progress_text(event):
     if action == "继续生成长回答":
         return "正在接着生成回答…"
     if action == "模型连接重试":
+        if details.get("server_error"):
+            return f"模型服务暂时不可用（HTTP {details['http_status']}），{details['delay_seconds']} 秒后进行第 {details['attempt']}/{details['max_retries']} 次重试…"
         return f"模型连接中断，{details['delay_seconds']} 秒后进行第 {details['attempt']}/{details['max_retries']} 次重试…"
     if action == "模型限流等待":
         from .model_retries import rate_limit_text
@@ -387,6 +422,8 @@ def progress_text(event):
     if action == "模型连接恢复":
         return "模型连接已恢复，继续处理…"
     if action == "连接重试停止":
+        if details.get("server_error"):
+            return f"模型服务暂时不可用（HTTP {details['http_status']}）"
         return (
             "连接中断，已保留输出内容"
             if details["reason"] == "public_answer_started"
@@ -639,14 +676,80 @@ class ChatWorkspace:
             raise HTTPException(404, "任务不在此会话。")
         return task
 
-    def _message(self, row, task=None, refs=()):
+    def _message(self, row, task: dict | None = None, refs=()):
         user = row["role"] == "user"
         body = row["content"] if user else public_body(row["content"], refs)
         if not user and task and task.get("status") == "running":
             body = streaming_body(row["content"])
+        if (
+            not user
+            and task
+            and task.get("end_reason") == "client_failed"
+            and task.get("task_id")
+        ):
+            # Older versions stored this specific failure only in the status log.
+            with self.store.connect() as db:
+                last = db.execute(
+                    "SELECT details_json FROM task_events WHERE task_id=? AND action='客户端状态' ORDER BY rowid DESC LIMIT 1",
+                    (task["task_id"],),
+                ).fetchone()
+            if (
+                last
+                and json.loads(last[0]).get("text")
+                == "客户端授权设置已更改，请重新发起任务。"
+            ):
+                task = dict(task, end_reason="client_permission_changed")
         review = None if user else self._review_presentation(row["content"], task, refs)
         if review:
             body = review.text
+        retry = None
+        notice = incomplete_notice(task, body) if not user else None
+        if (
+            not user
+            and task
+            and task.get("status") == "failed"
+            and task.get("end_reason") == "model_request_failed"
+        ):
+            from .model_retries import model_failure_label
+
+            # Older turns stored only the SDK error type. Use the same public
+            # presentation for live events and history; never expose raw errors.
+            failure = (task.get("safety") or {}).get("model_failure") or {}
+            if not failure:
+                with self.store.connect() as db:
+                    last = db.execute(
+                        "SELECT details_json FROM task_events WHERE task_id=? "
+                        "AND action='交付未确认' ORDER BY event_id DESC LIMIT 1",
+                        (task["task_id"],),
+                    ).fetchone()
+                failure = json.loads(last[0]) if last else {}
+            if (
+                "citation_pending" not in failure
+                and body
+                and not body.startswith("研究提前结束")
+            ):
+                with self.store.connect() as db:
+                    call = db.execute(
+                        "SELECT details_json FROM task_events WHERE task_id=? "
+                        "AND action='模型调用' ORDER BY event_id DESC LIMIT 1",
+                        (task["task_id"],),
+                    ).fetchone()
+                if call and json.loads(call[0]).get("kind") == "citation_repair":
+                    failure = {**failure, "citation_pending": True}
+            label = model_failure_label(failure)
+            if not body or body.startswith(("研究提前结束（", "研究提前结束(")):
+                if "部分发现" in body:
+                    body = body.replace("model_request_failed", label, 1)
+                elif "已取得材料" in body:
+                    body = label + "。已取得材料，回答尚未完成。"
+                else:
+                    body = label + "。"
+            elif failure.get("citation_pending"):
+                notice = "模型请求中断，已保留回答草稿。引用尚待核对。"
+            else:
+                notice = "模型请求中断，已保留部分回答。"
+            if failure.get("http_status") not in (400, 401, 403, 404, 422):
+                retry = {"citation_pending": bool(failure.get("citation_pending"))}
         if (
             task
             and (task.get("task_kind") or task["mode"]) == "RAG"
@@ -664,7 +767,8 @@ class ChatWorkspace:
             if not user
             else None,
             citations=review.citations if review else [],
-            incomplete_notice=incomplete_notice(task, body) if not user else None,
+            incomplete_notice=notice,
+            **({"model_retry": retry} if retry is not None else {}),
             quote=json.loads(row["quote_json"]) if row.get("quote_json") else None,
             status=task["status"] if task else None,
             state_text=status_text(task) if task else None,
@@ -967,15 +1071,20 @@ class ChatWorkspace:
         )
 
         current_online = task_activity_papers(self.store, conversation, task_id)
-        online_excerpts = presentation_excerpts(
-            self.store,
-            conversation,
-            task_id,
-            {
-                source
-                for citation in (review.citations if review else [])
-                for source in citation["sources"]
-            },
+        online_excerpts = (
+            {}
+            if task.get("route_reason") == "openalex:index"
+            or any(event.get("action") == "引文查询范围" for event in task["events"])
+            else presentation_excerpts(
+                self.store,
+                conversation,
+                task_id,
+                {
+                    source
+                    for citation in (review.citations if review else [])
+                    for source in citation["sources"]
+                },
+            )
         )
         legacy_answer, unresolved_citations = _answer_display(task.get("result"), refs)
         if review:
@@ -1016,7 +1125,7 @@ class ChatWorkspace:
                         (
                             online_excerpts[s]
                             for s in citation["sources"]
-                            if online_excerpts[s]["excerpt"]
+                            if online_excerpts.get(s, {}).get("excerpt")
                         ),
                         {"excerpt": "", "excerpt_kind": "unavailable"},
                     )

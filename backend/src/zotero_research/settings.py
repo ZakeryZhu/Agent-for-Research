@@ -4,9 +4,9 @@ import copy
 import hashlib
 import json
 import threading
-import sys
 from urllib.parse import urlsplit
 
+from .vault import Vault
 from .paths import atomic_json
 from thesis_research.model_protocol import request_settings, resolve_protocol
 
@@ -59,7 +59,7 @@ def discovery_http_error(status):
         401: "服务商拒绝了此 API Key，请确认它来自当前所选平台，且完整、有效",
         402: "服务商要求检查账户余额或计费状态",
         403: "服务商拒绝访问，请检查此 Key 的权限及账户或地区限制",
-        404: "此 API 地址没有模型列表接口，请核对 Base URL；也可手动填写模型 ID",
+        404: "此 API 地址没有模型列表接口，请核对 Base URL",
         405: "此 API 地址不支持获取模型列表，请核对 Base URL",
         429: "服务商限制了请求频率或账户配额，请稍后重试并检查账户配额",
     }
@@ -280,92 +280,13 @@ def with_chat_models(data):
     return data
 
 
-class Vault:
-    def __init__(self, namespace, keyring_backend=None):
-        self.service = "ZoteroResearchAgent:" + namespace
-        self.session = {}
-        self.last_error = None
-        if keyring_backend is None:
-            try:
-                import keyring
-
-                # Do not accept chain, file or plaintext fallback backends.
-                if sys.platform == "linux":
-                    from contextlib import closing
-
-                    import secretstorage
-                    from keyring.backends.SecretService import Keyring
-
-                    # An initial settings read must not open a modal "create
-                    # keyring" prompt on a fresh desktop or a headless session.
-                    # Use an existing, unlocked default collection only.
-                    if Keyring.viable:
-                        with closing(secretstorage.dbus_init()) as bus:
-                            collection = secretstorage.get_collection_by_alias(
-                                bus, "default"
-                            )
-                            if not collection.is_locked():
-                                keyring_backend = Keyring()
-                                # SecretService reads this optional attribute dynamically.
-                                setattr(
-                                    keyring_backend,
-                                    "preferred_collection",
-                                    collection.collection_path,
-                                )
-                else:
-                    keyring_backend = keyring.get_keyring()
-                    trusted = (
-                        "keyring.backends.macOS"
-                        if sys.platform == "darwin"
-                        else "keyring.backends.Windows"
-                    )
-                    if type(keyring_backend).__module__ != trusted:
-                        keyring_backend = None
-            except Exception:
-                keyring_backend = None
-        self.backend = keyring_backend
-
-    def get(self, key):
-        self.last_error = None
-        if key in self.session:
-            return self.session[key]
-        try:
-            return (
-                self.backend.get_password(self.service, key) if self.backend else None
-            )
-        except Exception:
-            self.last_error = "系统钥匙串或凭据存储拒绝读取；请解锁并允许访问，或重新输入密钥并选择仅本次会话保存。"
-            return None
-
-    def put(self, key, secret, session_only=False):
-        if session_only:
-            self.session[key] = secret
-            return "session"
-        if not self.backend:
-            raise ValueError("系统凭据存储不可用；请明确勾选仅本次后端会话保存。")
-        try:
-            self.backend.set_password(self.service, key, secret)
-        except Exception:
-            raise ValueError("系统凭据保存失败；可明确选择仅本次会话保存。") from None
-        self.session.pop(key, None)
-        return "system"
-
-    def clear(self, key):
-        self.session.pop(key, None)
-        if self.backend:
-            try:
-                self.backend.delete_password(self.service, key)
-            except Exception:
-                if self.get(key) or self.last_error:
-                    raise ValueError("系统凭据清除失败") from None
-
-
 class Settings:
     def __init__(self, directory, namespace, vault=None):
         self.directory = directory
         self.path = directory / "settings.json"
         self.binding = directory / "embedding-index.json"
         self.vault = vault or Vault(namespace)
+        self.openalex_vault = Vault(namespace + ":openalex", self.vault.backend)
         self.tinyfish_vault = Vault(namespace + ":tinyfish", self.vault.backend)
         self.mineru_vault = Vault(namespace + ":mineru", self.vault.backend)
         self.lock = threading.RLock()
@@ -420,7 +341,9 @@ class Settings:
             )
         credential_error = None
         for conn in data["connections"]:
-            conn["has_key"] = bool(self.vault.get(conn["id"]))
+            length = len(self.vault.get(conn["id"]) or "")
+            conn["has_key"] = bool(length)
+            conn["key_length"] = length
             credential_error = credential_error or getattr(
                 self.vault, "last_error", None
             )
@@ -452,6 +375,7 @@ class Settings:
 
         data["external_clients"] = client_preferences(self.directory)
         data["tinyfish"] = self.tinyfish_status()
+        data["openalex"] = self.openalex_status()
         data["mineru"] = self.mineru_status()
         from thesis_research.review_skill import SKILL_PATH
 
@@ -470,6 +394,33 @@ class Settings:
             atomic_json(self.path, data)
             return self.public()["review_skill"]
 
+    def remove_processing_model(self, role, expected, registry):
+        """Detach only the selected role. Never clear a shared provider or its key."""
+        if role not in ("embedding", "rerank") or not isinstance(expected, dict):
+            raise ValueError("模型用途配置无效")
+        with registry.lock, self.lock:
+            data = self.read()
+            current = data["roles"][role]
+            if not current.get("model") or any(
+                expected.get(k) != current.get(k) for k in ("connection", "model")
+            ):
+                raise ValueError("当前模型已变更，请重新打开设置后再移除。")
+            data["roles"][role] = {"connection": "", "model": ""}
+            if role == "rerank":
+                data["rerank_enabled"] = False
+            # Holding the queue lock prevents new vector batches from starting
+            # during the save. Already submitted requests may finish normally.
+            pause = role == "embedding" and not registry.controls()["vector_paused"]
+            if pause:
+                registry.pause("vector", True)
+            try:
+                atomic_json(self.path, data)
+            except Exception:
+                if pause:
+                    registry.pause("vector", False)
+                raise
+            return data["roles"][role]
+
     def save_rerank(self, payload):
         enabled = payload.get("enabled")
         if type(enabled) is not bool:
@@ -484,9 +435,11 @@ class Settings:
 
     def mineru_status(self):
         with self.lock:
-            has_key = bool(self.mineru_vault.get("parse"))
+            length = len(self.mineru_vault.get("parse") or "")
+            has_key = bool(length)
             return {
                 "has_key": has_key,
+                "key_length": length,
                 "key_storage": (
                     "session" if "parse" in self.mineru_vault.session else "system"
                 )
@@ -519,12 +472,60 @@ class Settings:
                 self.mineru_vault.put("parse", key.strip(), session)
             return self.mineru_status()
 
+    def openalex_enabled(self):
+        return self.read().get("openalex_enabled", True) is True
+
+    def openalex_key(self):
+        return self.openalex_vault.get("index") if self.openalex_enabled() else None
+
+    def openalex_status(self):
+        with self.lock:
+            length = len(self.openalex_vault.get("index") or "")
+            has_key = bool(length)
+            storage = "session" if "index" in self.openalex_vault.session else "system"
+            return {
+                "enabled": self.openalex_enabled(),
+                "has_key": has_key,
+                "key_length": length,
+                "key_storage": storage if has_key else "none",
+            }
+
+    def save_openalex(self, payload):
+        key = payload.get("api_key", "")
+        if (
+            set(payload) - {"api_key", "clear", "enabled", "session_only"}
+            or any(
+                type(payload[k]) is not bool
+                for k in ("enabled", "clear", "session_only")
+                if k in payload
+            )
+            or not isinstance(key, str)
+            or len(key) > 1024
+            or any(not 33 <= ord(c) <= 126 for c in key.strip())
+            or (payload.get("clear") and key)
+        ):
+            raise ValueError("OpenAlex Key 配置无效")
+        with self.lock:
+            if payload.get("clear"):
+                self.openalex_vault.clear("index")
+            elif key.strip():
+                self.openalex_vault.put(
+                    "index", key.strip(), payload.get("session_only", False)
+                )
+            if "enabled" in payload:
+                data = self.read()
+                data["openalex_enabled"] = payload["enabled"]
+                atomic_json(self.path, data)
+            return self.openalex_status()
+
     def tinyfish_status(self):
         with self.lock:
-            has_key = bool(self.tinyfish_vault.get("search"))
+            length = len(self.tinyfish_vault.get("search") or "")
+            has_key = bool(length)
             storage = "session" if "search" in self.tinyfish_vault.session else "system"
             return {
                 "has_key": has_key,
+                "key_length": length,
                 "key_storage": storage if has_key else "none",
                 "enabled": self.read().get("tinyfish_enabled", True),
             }
@@ -575,6 +576,30 @@ class Settings:
         return test_connection(key)
 
     def save(self, payload):
+        choice = payload.get("test_chat_model") if isinstance(payload, dict) else None
+        role = payload.get("test_role") if isinstance(payload, dict) else None
+        if role is not None:
+            if (
+                role not in ("embedding", "rerank")
+                or choice is not None
+                or not isinstance(payload.get("roles"), dict)
+                or role not in payload["roles"]
+            ):
+                raise ValueError("模型用途配置无效")
+        elif choice is None:
+            return self._save(payload)
+        elif not isinstance(choice, str) or not choice:
+            raise ValueError("聊天模型 ID 缺失或重复")
+        # Probe the validated draft before changing either credentials or the
+        # active model. The network call runs outside the profile lock.
+        target = role or "main"
+        candidate = self._save(payload, choice, test_role=target)
+        result = self._test_config(target, candidate)
+        if not result["ok"]:
+            raise ValueError(result["error"])
+        return self._save(payload, choice, test_role=target, tested=candidate)
+
+    def _save(self, payload, test_choice=None, *, test_role=None, tested=None):
         with self.lock:
             if not isinstance(payload, dict) or not isinstance(
                 payload.get("roles"), dict
@@ -778,7 +803,12 @@ class Settings:
                 cleaned["chat_models"].append(selected)
             cleaned = with_chat_models(cleaned)
             identity = self.identity(cleaned)
-            if self.binding.exists():
+            # Only the explicit remove action can detach a bound model. Later
+            # saves of unrelated settings must also work while it is detached.
+            detached = (
+                not identity["model"] and not previous["roles"]["embedding"]["model"]
+            )
+            if self.binding.exists() and not detached:
                 bound = json.loads(self.binding.read_text("utf-8"))
                 if any(bound[k] != identity[k] for k in identity):
                     raise ValueError(
@@ -797,6 +827,32 @@ class Settings:
                     raise ValueError(
                         "更改已有连接的 API 地址或接口类型时，请填写新 API Key 或明确清除旧密钥。"
                     )
+            if test_role is not None:
+                if test_role == "main":
+                    choice = next(
+                        (m for m in cleaned["chat_models"] if m["id"] == test_choice),
+                        None,
+                    )
+                    if choice is None:
+                        raise ValueError("所选聊天模型不存在，请刷新模型列表后重试")
+                else:
+                    choice = cleaned["roles"][test_role]
+                    if not choice["connection"] or not choice["model"]:
+                        raise ValueError("模型用途配置无效")
+                item = next(i for i in items if i["id"] == choice["connection"])
+                key = (item.get("api_key") or "").strip() or self.vault.get(item["id"])
+                if not key or item.get("clear_key"):
+                    raise ValueError("此连接尚未配置密钥")
+                cfg = self.snapshot(
+                    model_choice=test_choice,
+                    _draft=(copy.deepcopy(cleaned), {item["id"]: key}),
+                )[test_role]
+                if tested is None:
+                    return cfg
+                if cfg != tested:
+                    if test_role != "main":
+                        raise ValueError("服务配置已改变，请重新获取模型列表。")
+                    raise ValueError("聊天模型的连接已变更，请刷新模型列表后重新发送")
             # Validate everything before touching credentials or configuration.
             for item, connection in zip(items, cleaned["connections"]):
                 if item.get("clear_key"):
@@ -828,15 +884,27 @@ class Settings:
             "model": role["model"],
         }
 
+    def index_identity(self):
+        """Open the stored collection with its original metadata, never its key."""
+        with self.lock:
+            identity = self.identity(self.read())
+            if not identity["model"] and self.binding.exists():
+                bound = json.loads(self.binding.read_text("utf-8"))
+                return {k: bound[k] for k in identity}
+            return identity
+
     def snapshot(
         self,
         model_choice=None,
         model=None,
         model_connection=None,
         reasoning_choice=None,
+        *,
+        _draft=None,
     ):
         with self.lock:
-            data = self.read()
+            data = self.read() if _draft is None else _draft[0]
+            key_for = self.vault.get if _draft is None else _draft[1].get
             connections = {c["id"]: c for c in data["connections"]}
             choice = None
             if model_choice is not None:
@@ -898,7 +966,7 @@ class Settings:
                 else:
                     roles[role] = connections[item["connection"]] | {
                         "model": item["model"],
-                        "key": self.vault.get(item["connection"]),
+                        "key": key_for(item["connection"]),
                     }
             if data.get("rerank_enabled") is False:
                 roles["rerank"]["enabled"] = False
@@ -1009,21 +1077,19 @@ class Settings:
                             or time.monotonic() - started > 20
                         ):
                             raise ModelDiscoveryError(
-                                "模型列表响应过大或超时，请手动填写模型 ID。"
+                                "模型列表响应过大或超时，请稍后重试。"
                             )
                         body.extend(chunk)
             result = json.loads(body)
             rows = result.get("data") if isinstance(result, dict) else None
             if not isinstance(rows, list):
-                raise ModelDiscoveryError("模型列表格式不兼容，请手动填写模型 ID。")
+                raise ModelDiscoveryError("模型列表格式不兼容，请核对服务地址。")
         except ModelDiscoveryError:
             raise
         except (json.JSONDecodeError, UnicodeDecodeError):
-            raise ValueError("模型列表格式不兼容，请手动填写模型 ID。") from None
+            raise ValueError("模型列表格式不兼容，请核对服务地址。") from None
         except Exception:
-            raise ValueError(
-                "无法获取模型列表，请检查连接或稍后重试，也可手动填写模型 ID。"
-            ) from None
+            raise ValueError("无法获取模型列表，请检查连接或稍后重试。") from None
         models = {}
         for row in rows:
             if not isinstance(row, dict):
@@ -1096,11 +1162,9 @@ class Settings:
             "truncated": len(ordered) > MODEL_LIST_LIMIT,
         }
         if provider == "openai_compatible":
-            answer["notice"] = (
-                "兼容接口可能返回全部模型；请确认所选模型支持当前用途。获取失败时也可手动填写模型 ID。"
-            )
+            answer["notice"] = "兼容接口可能返回全部模型，请确认所选模型支持当前用途。"
         elif not ordered:
-            answer["notice"] = "此连接未返回可用模型，请检查服务权限或手动填写模型 ID。"
+            answer["notice"] = "此连接未返回可用模型，请检查服务权限。"
         return answer
 
     def bind_dimension(self, identity, dimension):
@@ -1114,6 +1178,14 @@ class Settings:
             atomic_json(self.binding, value)
 
     def test_role(self, role, model_choice=None):
+        if role == "memory":
+            raise ValueError("独立 Memory 模型已停用；历史压缩跟随本次主模型")
+        if role not in DEFAULT["roles"]:
+            raise ValueError("unknown_role")
+        return self._test_config(role, self.snapshot(model_choice=model_choice)[role])
+
+    @staticmethod
+    def _test_config(role, cfg):
         import httpx
         import time
         from thesis_research.model_protocol import (
@@ -1123,11 +1195,6 @@ class Settings:
         )
         from thesis_research.rerank import parse_scores, reported_usage
 
-        if role == "memory":
-            raise ValueError("独立 Memory 模型已停用；历史压缩跟随本次主模型")
-        if role not in DEFAULT["roles"]:
-            raise ValueError("unknown_role")
-        cfg = self.snapshot(model_choice=model_choice)[role]
         if not cfg["key"]:
             raise ValueError("此连接尚未配置密钥")
         base = cfg["base_url"].rstrip("/")

@@ -2,7 +2,9 @@
 
 import json
 from .client_actions import command_preview, tool_action
+from .workbuddy_reads import public_page
 from .client_process import ClientError
+from .client_native import Forward
 from .client_permissions import (
     Ask,
     CHOICES,
@@ -112,7 +114,10 @@ def elicitation(ask: Ask, params: dict) -> dict:
 
 
 def codex_request(
-    message: dict, ask: Ask, items: dict, permissions: TurnPermissions | None = None
+    message: dict,
+    ask: Ask,
+    items: dict,
+    permissions: TurnPermissions | Forward | None = None,
 ) -> dict:
     policy = permissions or TurnPermissions()
     method, params = message.get("method", ""), message.get("params", {})
@@ -120,6 +125,22 @@ def codex_request(
         return {"error": {"code": -32602, "message": "Invalid client request"}}
     if requires_review(message):
         params = {**params, "requiresHumanApproval": True}
+    if policy.metadata_only:
+        if (
+            method == "mcpServer/elicitation/request"
+            and params.get("serverName") != "agent_for_research"
+        ):
+            return {"result": {"action": "decline", "content": None, "_meta": None}}
+        if method not in (
+            "mcpServer/elicitation/request",
+            "item/tool/requestUserInput",
+        ):
+            return {
+                "error": {
+                    "code": -32602,
+                    "message": "Only OpenAlex metadata is enabled for this turn.",
+                }
+            }
     if method == "item/tool/requestUserInput":
         approval = question_approval(params, policy, ask)
         if approval is not None:
@@ -238,7 +259,11 @@ def _claude_session_rule(request: dict, name: str) -> list[dict] | None:
 
 
 def claude_request(
-    message: dict, ask: Ask, permissions: TurnPermissions | None = None
+    message: dict,
+    ask: Ask,
+    permissions: TurnPermissions | Forward | None = None,
+    *,
+    workbuddy: bool = False,
 ) -> dict:
     policy = permissions or TurnPermissions()
     request = message.get("request", {})
@@ -280,6 +305,42 @@ def claude_request(
                     "message": "The user cancelled this question.",
                 }
             )
+        elif policy.mode == "forward":
+            offered = request.get(
+                "permission_suggestions", request.get("permissionSuggestions")
+            )
+            options = list(CHOICES)
+            if (
+                not workbuddy
+                and isinstance(offered, list)
+                and offered
+                and all(isinstance(rule, dict) for rule in offered)
+            ):
+                options.insert(
+                    1,
+                    {
+                        "id": "suggestion",
+                        "label": "应用客户端建议的权限规则",
+                        "target": summary(offered),
+                    },
+                )
+            choice = ask(
+                {
+                    "title": name,
+                    "action": request.get("description") or name,
+                    "detail": summary(arguments),
+                    "options": options,
+                }
+            )["option"]
+            if choice in ("allow", "suggestion"):
+                result = {"behavior": "allow", "updatedInput": arguments}
+                if choice == "suggestion":
+                    result["updatedPermissions"] = offered
+            else:
+                result = {
+                    "behavior": "deny",
+                    "message": "The user declined this action.",
+                }
         else:
             tool = (
                 literature_tool(name)
@@ -305,11 +366,41 @@ def claude_request(
                 or request.get("toolName", name) != name
                 or any(key in request for key in ("args", "rawInput", "arguments"))
             )
-            read = not restricted and verified_read(tool, arguments)
-            action = None if restricted else tool_action(name, arguments)
+            # WorkBuddy can defer an MCP call. Validate the exact inner target
+            # and parameters, but return the original envelope to the client.
+            target, params = name, arguments
+            if (
+                workbuddy
+                and name == "DeferExecuteTool"
+                and set(arguments) == {"toolName", "params"}
+                and isinstance(arguments["toolName"], str)
+                and arguments["toolName"].startswith("mcp__agent_for_research__")
+                and isinstance(arguments["params"], dict)
+            ):
+                target, params = arguments["toolName"], arguments["params"]
+                tool = literature_tool(target)
+                restricted = (
+                    restricted or requires_review(params) or _extra_server(params)
+                )
+            read = not restricted and verified_read(tool, params)
+            action = (
+                None
+                if restricted
+                else tool_action(
+                    name,
+                    arguments,
+                    page_validator=public_page
+                    if not workbuddy
+                    and policy.mode == "full"
+                    and not policy.metadata_only
+                    else None,
+                )
+            )
             prompt = {
-                "title": name,
-                "_operation": _operation("claude", name, arguments),
+                "title": target,
+                "_operation": _operation(
+                    "workbuddy" if workbuddy else "claude", target, params
+                ),
                 "action": command_preview(command)
                 or request.get("description")
                 or request.get("title")
@@ -317,7 +408,9 @@ def claude_request(
                 "detail": summary(arguments),
                 "options": CHOICES,
             }
-            session = _claude_session_rule(request, name) if read else None
+            session = (
+                _claude_session_rule(request, name) if read and not workbuddy else None
+            )
             if session:
                 prompt["options"] = [
                     CHOICES[0],
@@ -327,16 +420,28 @@ def claude_request(
                 prompt["scope_note"] = "本会话内，客户端可重复使用所示权限。"
             elif restricted or not (action or read):
                 prompt["scope_note"] = "此操作需要单独确认，不能授予会话权限。"
-            choice = policy.choose(
-                ask,
-                prompt,
-                read_once="allow" if read else None,
-                native_read=True,
-                action=action,
-                once="allow" if action else None,
-                context=("claude", name, summary(arguments.get("workdir")))
-                if action
-                else (),
+            choice = (
+                "reject"
+                if policy.metadata_only
+                and not tool
+                and name
+                not in {
+                    "ToolSearch",
+                    "ToolSearchTool",
+                    "DeferSearchTool",
+                    "SearchTools",
+                }
+                else policy.choose(
+                    ask,
+                    prompt,
+                    read_once="allow" if read else None,
+                    native_read=True,
+                    action=action,
+                    once="allow" if action else None,
+                    context=("claude", name, summary(arguments.get("workdir")))
+                    if action
+                    else (),
+                )
             )
             if choice == "session" and session:
                 result = {
@@ -353,6 +458,15 @@ def claude_request(
                 }
     elif subtype == "elicitation":
         result = elicitation(ask, request)
+    # WorkBuddy's stream client requires a boolean decision, unlike Claude.
+    if workbuddy and subtype == "can_use_tool" and result is not None:
+        if result.get("behavior") == "allow":
+            result = {"allowed": True, "updatedInput": result["updatedInput"]}
+        else:
+            result = {
+                "allowed": False,
+                "reason": result.get("message", "Permission denied"),
+            }
     envelope = {"request_id": message.get("request_id")}
     if result is None:
         envelope.update(subtype="error", error="Unsupported client request")
@@ -465,7 +579,10 @@ def _acp_options(options) -> tuple[list[dict], bool]:
 
 
 def acp_permission(
-    params: dict, ask: Ask, tool_calls: dict, permissions: TurnPermissions | None = None
+    params: dict,
+    ask: Ask,
+    tool_calls: dict,
+    permissions: TurnPermissions | Forward | None = None,
 ) -> dict:
     policy = permissions or TurnPermissions()
     call = params.get("toolCall")
@@ -476,6 +593,39 @@ def acp_permission(
     previous = tool_calls.get(call["toolCallId"], {}) if "toolCallId" in call else {}
     call = merge_acp_call(previous, call)
     target = call.get("args", call.get("rawInput"))
+    if policy.mode == "forward":
+        offered = params.get("options")
+        if (
+            not isinstance(offered, list)
+            or not offered
+            or any(
+                not isinstance(o, dict)
+                or not _text(o.get("optionId"))
+                or o.get("kind")
+                not in ("allow_once", "allow_always", "reject_once", "reject_always")
+                for o in offered
+            )
+            or len({o["optionId"] for o in offered}) != len(offered)
+        ):
+            return {"result": {"outcome": {"outcome": "cancelled"}}}
+        choices = {f"acp-{i}": o for i, o in enumerate(offered)}
+        options = [{**acp_choice(v), "id": k} for k, v in choices.items()]
+        options.append({"id": "cancel", "label": "取消"})
+        title = str(call.get("title") or call.get("name") or "客户端请求确认")
+        choice = ask(
+            {
+                "title": title,
+                "action": title,
+                "detail": summary(target or call),
+                "options": options,
+            }
+        )["option"]
+        outcome = (
+            {"outcome": "selected", "optionId": choices[choice]["optionId"]}
+            if choice in choices
+            else {"outcome": "cancelled"}
+        )
+        return {"result": {"outcome": outcome}}
     valid, safe_offer = _acp_options(params.get("options"))
     once = [o["optionId"] for o in valid if o.get("kind") == "allow_once"]
     consistent = (
@@ -503,6 +653,8 @@ def acp_permission(
         "fetch",
     )
     verified = inspectable and acp_literature_call(call)
+    if policy.metadata_only and not acp_literature_call(call):
+        return {"result": {"outcome": {"outcome": "cancelled"}}}
     read = verified and len(once) == 1
     title = str(call.get("title") or "客户端请求操作确认")
     # DSH sends title + rawInput on the preceding tool_call, then just the ID.
@@ -516,7 +668,13 @@ def acp_permission(
     )
     # Generic ACP titles cannot turn MCP calls into built-in web tools.
     action = (
-        tool_action(name, target)
+        tool_action(
+            name,
+            target,
+            page_validator=public_page
+            if policy.mode == "full" and not policy.metadata_only
+            else None,
+        )
         if inspectable
         and len(once) == 1
         and isinstance(target, dict)

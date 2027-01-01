@@ -74,7 +74,8 @@ def test_process_handover_preserves_token_and_chat(tmp_path):
         upgrade = {"expected_version": "0.3.61", "target_version": "0.3.62"}
         with pytest.raises(HTTPError) as rejected:
             request("/v1/update/prepare", upgrade)
-        assert rejected.value.code == 409 and old.poll() is None
+        with rejected.value as response:
+            assert response.code == 409 and old.poll() is None
         request(f"/v1/{namespace}/lifecycle", {"client_id": "one", "state": "closing"})
         assert request("/v1/update/prepare", upgrade)["state"] == "stopping"
         assert old.wait(30) == 0

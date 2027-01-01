@@ -557,14 +557,28 @@ async function runChecks() {
     );
     const section = root.querySelector('.zra-skill-import');
     check(
-      'Import comes first; no chat clutter before import',
-      section.firstElementChild.localName === 'button' &&
+      'Import is in the header and chat stays uncluttered',
+      section.firstElementChild.querySelector('.zra-import-skill') &&
+        section.querySelector('[role=tooltip]').hidden &&
         v.activeSkill.hidden &&
         v.skillChoices.hidden &&
         !section.querySelector('.zra-note, img')
     );
+    const skillHelp = section.querySelector('[role=tooltip]');
+    check(
+      'Numbered instructions show both slash variants',
+      skillHelp.querySelectorAll('ol > li').length === 3 &&
+        skillHelp.textContent.includes('/') &&
+        skillHelp.textContent.includes('／')
+    );
+    check(
+      'Old skill warning is absent',
+      !/本次提问发给所选模型|Check for secrets before importing/.test(
+        skillHelp.textContent
+      )
+    );
     a.skills.choose = async () => file;
-    section.querySelector('button').click();
+    section.querySelector('.zra-import-skill').click();
     await wait(() => section.querySelector('pre'), 'preview');
     check(
       'Preview as text, no script execution',
@@ -606,28 +620,47 @@ async function runChecks() {
       border: win.getComputedStyle(r).borderTopWidth
     }));
     check(
-      'Built-in and custom rows share a divider, name and switch only',
+      'Built-in and custom rows have a divider, no badges and aligned switches',
       rowsUI.length === 2 &&
         switches.length === 2 &&
         custom.checked &&
-        !section.querySelector('.zra-skill-list :is(button,img,p),.zra-note') &&
+        ![...rowsUI].some((row) => row.querySelector('.zra-skill-badge')) &&
         parseFloat(report.geometry.skills[1].border) > 0 &&
-        rowsUI[1].querySelector('h3').textContent === 'Compare methods' &&
+        rowsUI[1].querySelector('.zra-integration-name').textContent ===
+          'Compare methods' &&
         rowsUI[0].querySelector('label').getBoundingClientRect().right ===
           rowsUI[1].querySelector('label').getBoundingClientRect().right
     );
     check(
-      'Both kinds of skill use the smaller font',
+      'Both kinds of skill use the same font size',
       [...rowsUI].every(
-        (r) => win.getComputedStyle(r.querySelector('h3')).fontSize === '14px'
+        (r) =>
+          win.getComputedStyle(r.querySelector('.zra-integration-name'))
+            .fontSize === '15px'
       )
+    );
+    const expand = rowsUI[1].querySelector('.zra-skill-toggle');
+    const preview = rowsUI[1].querySelector('pre');
+    expand.click();
+    await wait(() => !preview.hidden, 'expand imported skill');
+    check(
+      'Preview uses plain text and does not change the switch',
+      preview.textContent.includes('<script>') &&
+        !preview.querySelector('script') &&
+        custom.checked
+    );
+    expand.click();
+    await wait(() => preview.hidden, 'collapse imported skill');
+    check(
+      'Collapsed preview does not retain duplicated text',
+      !preview.textContent && custom.checked
     );
     check(
       'Labels for imported and built-in skills and their launcher match the app language',
       rowsUI[0].querySelector('h3').textContent ===
         label('文献综述写作', 'Literature review writing') &&
-        section.firstElementChild.textContent ===
-          label('导入技能', 'Import skill') &&
+        section.querySelector('.zra-import-skill').textContent ===
+          label('+ 导入技能', '+ Import skill') &&
         v.skillChoices.getAttribute('aria-label') ===
           label('本次提问使用的技能', 'Skill for this question') &&
         v.input.title ===

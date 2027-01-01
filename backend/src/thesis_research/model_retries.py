@@ -6,12 +6,13 @@ import time
 from datetime import timezone
 from email.utils import parsedate_to_datetime
 import httpx
-from openai import APIConnectionError
+from openai import APIConnectionError, InternalServerError
 
 
 # Five retries in addition to the initial request. The SDK keeps max_retries=0
 # so each physical attempt is visible to the task's time/call/usage accounting.
 CONNECTION_RETRY_DELAYS = (1, 2, 4, 8, 16)
+SERVER_RETRY_DELAYS = (1, 2, 4)
 HTTP_TRANSPORT_ERRORS = (
     httpx.NetworkError,
     httpx.TimeoutException,
@@ -24,6 +25,29 @@ CONNECTION_ERRORS = (
     *HTTP_TRANSPORT_ERRORS,
 )
 RATE_LIMIT_RETRY_DELAYS = (5, 10, 20, 40, 60)
+
+
+def server_diagnostics(error):
+    # LangChain's OpenAIAPIError also inherits InternalServerError. Never
+    # include raw provider payloads, prompt text or HTTP headers in events.
+    if not isinstance(error, InternalServerError):
+        return {}
+    status = error.status_code
+    return {
+        "http_status": status,
+        "server_error": True,
+        "retryable": status in {500, 502, 503, 504, 507, 520, 521, 522, 523, 524, 529},
+    }
+
+
+def model_failure_label(details):
+    if details.get("server_error") or details.get("error_type") == "OpenAIAPIError":
+        return "模型服务暂时不可用"
+    if details.get("http_status") in (401, 403):
+        return "模型访问被拒绝，请检查 API Key 和模型权限"
+    if details.get("http_status") in (400, 404, 422):
+        return "模型服务未接受请求，请检查模型和接口设置"
+    return "模型请求未完成"
 
 
 def safe_provider_message(value):
