@@ -20,7 +20,8 @@ from .browser_sites import (
     requested_domains,
     site_domain,
 )
-from .fulltext_links import direct_pdf_url
+from .fulltext_links import direct_pdf_url, source_pdf_url
+from . import public_pdf
 
 
 ENTRIES = {
@@ -32,9 +33,13 @@ ENTRIES = {
 class BrowserRoutes:
     """Freeze browser authorization per task; lease each site's tab when used."""
 
+    wos_copy_enabled: bool
+    wos_copy_key: str | None
+
     def __init__(self, bridge, question):
         self.bridge = bridge
         self.requested = requested_domains(question)
+        self.read_limits = public_pdf.site_limits(question)
         self.requested_urls = {
             url.rstrip("。，；,;").rstrip("/")
             for url in re.findall(r"https://[^\s<>\]）)]+", question)
@@ -152,6 +157,23 @@ class BrowserRoutes:
                 error = exc
         raise ValueError(f"{SITES.get(domain, domain)}网页暂不可用：{error}")
 
+    def replace_error_page(self, domain, binding, check):
+        """Recover a broken Chrome document once, in its original session."""
+        previous = "failed-entry:" + domain
+        if (
+            domain != "webofscience.com"
+            or previous in self.bindings
+            or self.bindings.get(domain) is not binding
+            or self.requested_urls
+        ):
+            return False
+        check()
+        self.bindings[previous] = binding
+        self.bindings[domain] = self.bridge.open_tab(
+            binding.sid, ENTRIES[domain], check
+        )
+        return True
+
     def close(self, *, return_to_app=False):
         returned = False
         for binding in self.bindings.values():
@@ -188,6 +210,11 @@ class AutoOnlinePaperReader(BrowserPaperReader):
     def __init__(self, key, routes, check, tokenizer, notify=None, on_route=None):
         OnlinePaperReader.__init__(self, key, [], check, tokenizer)
         self.routes = routes
+        self.citation_contexts: dict[str, list[str]] = {}
+        self._retried_citation_pdfs: set[str] = set()
+        self.index_only = not key and not getattr(routes, "sessions", [])
+        self._public_attempts = set()
+        self.read_limits = getattr(routes, "read_limits", ())
         self.notify = notify or (lambda text: None)
         self.on_route = on_route or (lambda route: None)
         self.binding = None
@@ -196,6 +223,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         self.public_search_error = None
         self.public_fetch_error = None
         self.public_search_state = (None, 0)
+        self._metadata_checked_sources = set()
         self.source_bindings = {}
         self.url_bindings = {}
         names = [
@@ -212,6 +240,8 @@ class AutoOnlinePaperReader(BrowserPaperReader):
             "只有用户要求扩展，或实际结果不足以满足本轮要求时，才说明缺口并调整检索词；旧网页标题不是本轮检索要求。"
             "知网域名 cnki.net，Web of Science/WoS 域名 webofscience.com。"
             "维基百科/Wikipedia 域名 wikipedia.org，使用 domain_type=web 在该域名下搜索真实词条网址。"
+            "ResearchGate 域名 researchgate.net，arXiv 域名 arxiv.org。指定检索来源时必须先在指定范围找到论文。"
+            "浏览器检索到的论文优先通过原浏览器读取正文或 PDF，失败后才核对同篇公开副本。题录、目录或下载成功均不代表已经读完。"
             "通用网页、百科、官网说明使用 domain_type=web；学术论文使用 research_paper。"
             "用户只说网站名称而未给网址时，自行按主题和域名搜索，不要求用户提供网址，不猜造文章网址。"
             "指定网站在已授权浏览器中打开时，优先在该网站实际检索，使用当前浏览器的访问权限；无需用户先打开某一篇论文。"
@@ -265,7 +295,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         binding = self.source_bindings.get(
             paper.get("source")
         ) or self.url_bindings.get(_canonical_url(paper["url"]))
-        if binding is None and direct_pdf_url(paper["url"]):
+        if binding is None and source_pdf_url(paper, paper["url"]):
             binding = self.routes.public_search(self.check)
         if binding is None:
             return self._browser(site_domain(paper["url"]), paper["url"])
@@ -290,6 +320,16 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                 "domains": list(domains),
                 **({"domain_type": domain_type} if domain_type else {}),
             }
+        )
+
+    def _browser_first(self, paper):
+        if not paper:
+            return False
+        domain = site_domain(paper.get("url", ""))
+        return (
+            super()._browser_first(paper)
+            or paper.get("source") in self.source_bindings
+            or (domain in self.routes.requested and self._use_browser(domain))
         )
 
     def _use_browser(self, domain, domain_type="research_paper"):
@@ -336,7 +376,22 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         if domain and self._use_browser(domain, domain_type):
             self._browser(domain)
             try:
-                return BrowserPaperReader.search(self, query, domains, page)
+                try:
+                    return BrowserPaperReader.search(self, query, domains, page)
+                except ValueError as exc:
+                    # A browser error document has no usable search form.
+                    # Never replay pagination, a challenge or a download.
+                    if (
+                        page != 1
+                        or str(exc) != "Frame with ID 0 is showing error page"
+                        or not self.routes.replace_error_page(
+                            domain, self.binding, self.check
+                        )
+                    ):
+                        raise
+                    self._audit("检索页加载失败，重开同站检索页", "", site=domain)
+                    self._browser(domain)
+                    return BrowserPaperReader.search(self, query, domains, page)
             finally:
                 self.site_pages[domain] = (self.search_query, self.search_page)
         if self.public_search_error or not self.key and self.routes.sessions:
@@ -390,7 +445,28 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         )
         if source:
             self.papers[source]["transport"] = "local_browser"
-        return BrowserPaperReader.open_source(self, url, source, location, link_page)
+        try:
+            return BrowserPaperReader.open_source(
+                self, url, source, location, link_page
+            )
+        except ValueError as exc:
+            # One retry of the identical PDF for a transient browser network error.
+            # Never repeat a login, CAPTCHA, denied operation or title mismatch.
+            paper = self.papers.get(source) or {}
+            if (
+                str(exc) != "Failed to fetch"
+                or not self.openalex_enabled
+                or not paper.get("openalex_id")
+                or url != paper.get("pdf_url")
+                or source in self._retried_citation_pdfs
+            ):
+                raise
+            self._retried_citation_pdfs.add(source)
+            self.check()
+            self.notify("浏览器读取 PDF 时连接失败，正在重试同一篇文献…")
+            return BrowserPaperReader.open_source(
+                self, url, source, location, link_page
+            )
 
     def _public_open_source(self, url, source, location, link_page):
         if not self.key and self.routes.sessions:
@@ -471,9 +547,26 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                 p
                 for p in self.papers.values()
                 if _canonical_url(p.get("url", "")) == _canonical_url(url)
+                or (
+                    p.get("pdf_url")
+                    and _canonical_url(p["pdf_url"]) == _canonical_url(url)
+                )
             ),
             {},
         )
+        if not public_pdf.permitted(url, self.read_limits):
+            raise ValueError("只可在用户限定的网站内阅读。")
+        if not location and link_page == 1 and self._try_public_first(paper, url):
+            self.open_requests += 1
+            return dict(
+                url=paper["read_url"],
+                candidates=self._catalogue_entries([paper]),
+                links=[],
+                link_count=0,
+                next_link_page=None,
+                availability="article_body",
+                status="已直接取得公开 PDF 并核对题名，请按来源编号读取正文。",
+            )
         if direct_pdf_url(url) or _canonical_url(url) in self.url_bindings:
             self._source_browser(paper or {"url": url})
             return BrowserPaperReader.open_source(
@@ -513,6 +606,17 @@ class AutoOnlinePaperReader(BrowserPaperReader):
 
     def _load(self, source):
         paper = self.papers.get(source)
+        if self._has_readable_copy(paper) or self._try_public_first(paper):
+            return OnlinePaperReader._load(self, source)
+        if self.index_only:
+            if not paper or not paper.get("openalex_id"):
+                raise ValueError("请使用本轮在线目录里的实际〔网N〕编号。")
+            if not paper.get("sections"):
+                from .citation_pdf import read_public_pdf
+
+                read_public_pdf(paper, self.check)
+                self.pages.pop(source, None)
+            return OnlinePaperReader._load(self, source)
         if paper and (
             paper.get("transport") == "local_browser"
             or self._use_browser(
@@ -528,33 +632,19 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                     paper["fetch_checked"] = False
                     self.pages.pop(source, None)
             self._source_browser(paper)
-            self._read_already_open_body(source)
-            if not hasattr(self, "_metadata_checked_sources"):
-                self._metadata_checked_sources = set()
-            missing_metadata = (
-                not paper.get("authors") or not paper.get("year")
-            ) and source not in self._metadata_checked_sources
-            if (
-                not paper.get("fetch_checked")
-                or missing_metadata
-                or (
-                    paper.get("extractor_version", 0) < EXTRACTOR_VERSION
-                    and paper.get("fetch_diagnostics")
-                )
-            ):
-                self._metadata_checked_sources.add(source)
-                self.open_source(paper["url"], source)
-                paper.update(fetch_checked=True, extractor_version=EXTRACTOR_VERSION)
-            return BrowserPaperReader._load(self, source)
+            return super()._load(source)
         if (
             paper
-            and not self.key
             and self.routes.sessions
+            and (
+                not self.key or (paper.get("openalex_id") and not paper.get("sections"))
+            )
             and not paper.get("fetch_checked")
         ):
             self._browser_fetch(paper["url"], source, 0, 1)
+            self._metadata_checked_sources.add(source)
             paper.update(fetch_checked=True, extractor_version=EXTRACTOR_VERSION)
-            return BrowserPaperReader._load(self, source)
+            return super()._load(source)
         if paper and not paper.get("fetch_checked"):
             self._cloud([site_domain(paper.get("url", ""))])
         try:
@@ -564,10 +654,36 @@ class AutoOnlinePaperReader(BrowserPaperReader):
                 raise
             self.public_fetch_error = exc
             self._browser_fetch(paper["url"], source, 0, 1)
+            self._metadata_checked_sources.add(source)
             # Build read receipts from the actual browser response. An access
             # barrier or an empty response still cannot count as read text.
             paper.update(fetch_checked=True, extractor_version=EXTRACTOR_VERSION)
-            return BrowserPaperReader._load(self, source)
+            return super()._load(source)
+
+    def _load_source(self, source):
+        paper = self.papers[source]
+        if source in self._metadata_checked_sources:
+            return super()._load_source(source)
+        self._read_already_open_body(source)
+        if (
+            paper.get("pdf_url")
+            and paper["pdf_url"] != paper.get("url")
+            and self._try_indexed_pdf(paper)
+        ):
+            return OnlinePaperReader._load(self, source)
+        missing_metadata = not paper.get("authors") or not paper.get("year")
+        if (
+            not paper.get("fetch_checked")
+            or missing_metadata
+            or (
+                paper.get("extractor_version", 0) < EXTRACTOR_VERSION
+                and paper.get("fetch_diagnostics")
+            )
+        ):
+            self._metadata_checked_sources.add(source)
+            self.open_source(paper["url"], source)
+            paper.update(fetch_checked=True, extractor_version=EXTRACTOR_VERSION)
+        return super()._load_source(source)
 
     def _read_already_open_body(self, source):
         """Reuse a reader the user already unlocked, without copying its login state."""
@@ -587,6 +703,8 @@ class AutoOnlinePaperReader(BrowserPaperReader):
         if self.binding is None:
             return
         for tab in self.routes.tabs:
+            if not public_pdf.permitted(tab["url"], self.read_limits):
+                continue
             if tab["session"] != self.binding.sid or tab["id"] == self.binding.tab_id:
                 continue
             if title not in normal(tab.get("title", "")) or not re.search(
@@ -597,6 +715,7 @@ class AutoOnlinePaperReader(BrowserPaperReader):
             try:
                 other = self.routes.bridge.bind(tab["session"], tab["id"])
                 page = other.request("snapshot", self.check)
+                page = self._settle_reader(page, other, source)
                 # A trial/gated page stays unread. Normal fallback asks for verification.
                 if page.get("status") in {
                     "needs_user",

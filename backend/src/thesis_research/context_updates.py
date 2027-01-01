@@ -34,8 +34,8 @@ def coverage_notice(safety, question, messages):
             for r in payload.get("items", [])
             if r.get("document_id") and r.get("text")
         )
-        if message.name == "read_online_paper" and (payload.get("passage") or {}).get(
-            "text"
+        if message.name == "read_online_paper" and (
+            payload.get("full_reading") or (payload.get("passage") or {}).get("text")
         ):
             docs.add("online:" + payload.get("source", ""))
     if not docs:

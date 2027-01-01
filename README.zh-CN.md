@@ -26,7 +26,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.74/zotero-research-agent-0.3.57.xpi"><b>下载 Zotero 插件（.xpi）</b></a> ·
+  <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.129/zotero-research-agent-0.3.58.xpi"><b>下载 Zotero 插件（.xpi）</b></a> ·
   <a href="#快速安装">安装</a> ·
   <a href="#功能速览">功能速览</a> ·
   <a href="#证据与数据流向">证据流向</a> ·
@@ -48,6 +48,14 @@ https://github.com/user-attachments/assets/3af0e1d0-09f1-4d62-b986-f9ed8c60cc86
 <p align="center">
   <a href="README.md"><b>English</b></a> &nbsp;·&nbsp; <b>简体中文</b>
 </p>
+
+## 0.3.58 更新与修复
+
+- **分支到新聊天**。点击回复旁的分支图标，从这条回复继续提问。新聊天继承到该回复为止的上下文，后续消息留在原会话。API 模型和本地客户端均可使用。
+- **在 Zotero 中处理 Codex 请求**。聊天栏里可以看进度、回答追问、同意或拒绝授权，也能停止任务。连接使用 Codex 桌面端，浏览器工具能否使用取决于客户端配置和网站权限。
+- **本地客户端与自动重连**。新增 WorkBuddy，客户端可分别选择授权档位。重启后插件会自动检测并尝试重连本地组件。
+- **文献检索与引文核对**。增加 OpenAlex 检索和可用全文读取工具，改进 DOI 链接和施引文献定位。能否读取全文取决于来源是否提供正文及你的访问权限。
+- **聊天与设置界面**。提供 12 种背景，首次使用默认纯白。修复窄栏中发送键跑到左侧的问题。五个设置导航新增图标，空间不足时自动隐藏。获取模型后点「添加」即可测试并保存。
 
 ## 功能速览
 
@@ -85,25 +93,25 @@ https://github.com/user-attachments/assets/3af0e1d0-09f1-4d62-b986-f9ed8c60cc86
 | Windows x64 | 64 位 Zotero 8–11、Windows PowerShell、.NET Framework 4.8 或更高版本 |
 | macOS 15 及以上 | Apple 芯片，原生 `arm64` 版 Zotero 8–11 |
 
-1. [**下载 Zotero 插件（.xpi）**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.74/zotero-research-agent-0.3.57.xpi)。在 Zotero 打开「工具 → 插件」，点右上角齿轮，选择「从文件安装插件…」，选中下载的文件。
+1. [**下载 Zotero 插件（.xpi）**](https://github.com/ZakeryZhu/Agent-for-Research/releases/download/v0.3.129/zotero-research-agent-0.3.58.xpi)。在 Zotero 打开「工具 → 插件」，点右上角齿轮，选择「从文件安装插件…」，选中下载的文件。
 2. **保持 Zotero 开启**，等待插件自动下载并校验本地运行组件。首次安装预留约 2 GB，OCR 资源和文献索引另占空间。运行组件连接后即可开始对话。
 3. 进入 **设置 → Agent for Research → 模型服务**，按下表选择一种接入方式。
 
 | 接入方式 | 怎么连接 |
 | --- | --- |
-| **客户端直连** | 展开 Codex、Claude Code、Antigravity 或 DeepSeek Harness。缺少命令行工具时点「一键安装 CLI」。按提示登录，点「保存并连接」。可分别设置工具权限。 |
-| **模型 API** | 选择服务商，填入 API Key，勾选模型后点「添加并测试所选模型」。测试会发出一个简短请求，服务商可能收取费用。 |
+| **本地客户端** | 展开 Codex、Claude Code、Antigravity、WorkBuddy 或 DeepSeek Harness。按对应卡片的安装说明准备客户端。按提示登录，点「保存」。可分别设置工具权限。 |
+| **模型 API** | 选择服务商，填入 API Key，点「模型获取」，在所需模型旁点「添加」。测试会发出一个简短请求，服务商可能收取费用。 |
 
 回到聊天框选择刚连接的客户端或模型。打开一篇本地 PDF，按提示授权文献读取，将范围切到当前 PDF。可以先问一个能回到原文核对的问题。
 
 > 作者最重要的结论是什么？找出直接支持它的实验，解释实验条件，并给出可以点开的原文引用。
 
-[模型配置](docs/MODEL_SETUP.md) · [客户端登录与权限](docs/MCP_AND_CLI.md) · [发行说明与校验值](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.74)
+[模型配置](docs/MODEL_SETUP.md) · [客户端登录与权限](docs/MCP_AND_CLI.md) · [发行说明与校验值](https://github.com/ZakeryZhu/Agent-for-Research/releases/tag/v0.3.129)
 
 <details>
 <summary><b>版本对应、覆盖升级与 macOS 首次启动</b></summary>
 
-1. **版本对应**　发行版 **v0.3.74** 包含 Zotero 插件 **0.3.57** 和本地运行组件 **0.3.74**。可选的浏览器扩展为 **0.2.11**。
+1. **版本对应**　发行版 **v0.3.129** 包含 Zotero 插件 **0.3.58** 和本地运行组件 **0.3.129**。可选的浏览器扩展为 **0.2.11**。
 2. **覆盖升级**　从文件安装新版 `.xpi` 可保留设置、对话和索引。插件 `0.3.46` 及更早版本需先手动覆盖一次，后续更新遵循 Zotero 的自动更新设置。浏览器扩展由各自的应用商店更新。
 3. **从运行组件 0.3.60 或更早版本升级**　等下载完成并结束当前任务后，重启一次电脑，再打开 Zotero。后续版本会等任务结束后自动切换。
 4. **macOS 提示无法打开**　本地运行组件尚未经过 Apple 公证。请先核对下载来源，参阅 [Apple 官方说明](https://support.apple.com/zh-cn/102445)。
@@ -154,7 +162,7 @@ https://github.com/user-attachments/assets/3af0e1d0-09f1-4d62-b986-f9ed8c60cc86
 使用 **模型 API** 时，在「设置 → Agent for Research → 联网检索」中选择检索方式。两种方式可以单独使用。直连客户端的用户请看[客户端联网检索说明](#常见问题)。
 
 1. **浏览器插件**　要查知网、Web of Science 或学校订阅的期刊，安装 [Chrome 插件](https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil) 或 [Edge 插件](https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg)，在对应浏览器登录数据库。无需 TinyFish 密钥。
-2. **TinyFish**　要查公开网页，点 [获取 API Key](https://agent.tinyfish.ai/api-keys)，填入密钥，点「保存并测试」并启用 TinyFish。无需安装浏览器插件。
+2. **TinyFish**　要查公开网页，点 [获取 API Key](https://agent.tinyfish.ai/api-keys)，填入密钥，点「保存」并启用 TinyFish。无需安装浏览器插件。
 
 回到聊天框，点截图按钮旁的 **地球图标** 开启联网检索。要查特定数据库，在提问里写明站点名称。只想找公开资料时，直接描述研究方向即可。研究日志会列出 Agent 打开的页面，点引用可以核对原文。
 
@@ -170,7 +178,7 @@ https://github.com/user-attachments/assets/3af0e1d0-09f1-4d62-b986-f9ed8c60cc86
 
 <p align="center">
   <a href="assets/screenshots/web-search-settings-zh-CN.png?raw=1">
-    <img src="assets/screenshots/web-search-settings-zh-CN.png" width="620" alt="联网检索设置，上方是 Chrome 和 Edge 插件入口，下方是 TinyFish 开关、API Key 输入框及保存并测试按钮" />
+    <img src="assets/screenshots/web-search-settings-zh-CN.png" width="620" alt="联网检索设置，上方是 Chrome 和 Edge 插件入口，下方是 TinyFish 开关、API Key 输入框及保存按钮" />
   </a>
 </p>
 
@@ -227,7 +235,7 @@ https://github.com/user-attachments/assets/3af0e1d0-09f1-4d62-b986-f9ed8c60cc86
 ## 常见问题
 
 <details>
-<summary><b>连接 Codex、Antigravity、Claude Code 或 DeepSeek Harness 后，还能联网检索文献吗？</b></summary>
+<summary><b>连接 Codex、Antigravity、Claude Code、WorkBuddy 或 DeepSeek Harness 后，还能联网检索文献吗？</b></summary>
 
 取决于客户端自身是否已配置浏览器检索所需的工具和权限。如果客户端已启用内置联网搜索，检索公开资料时无需另行配置浏览器 MCP。
 

@@ -180,7 +180,7 @@ class BrowserBridge:
                 ),
             }
 
-    def bind(self, sid, tab_id):
+    def bind(self, sid, tab_id, *, lease=None):
         with self.lock:
             session = self._authorized_session(sid)
             tab = next((t for t in session["tabs"] if t["id"] == tab_id), None)
@@ -189,7 +189,7 @@ class BrowserBridge:
             key = (sid, tab_id)
             if key in self.leases:
                 raise ValueError("此网页正在执行另一项研究，请等待结束或选择另一个网页")
-            lease = uuid4().hex
+            lease = lease or uuid4().hex
             self.leases[key] = lease
             return BrowserBinding(
                 self, sid, tab_id, lease, session["browser"], copy.deepcopy(tab)
@@ -273,23 +273,36 @@ class BrowserBridge:
     def open_tab(self, sid, url, check):
         """Open a task-selected website without another per-page authorization."""
         url = safe_url(url)
-        result = self.request(sid, {"action": "create_tab", "url": url}, check)
-        if result.get("error"):
-            raise ValueError(result["error"])
-        tab = result.get("tab", {})
-        if (
-            type(tab.get("id")) is not int
-            or tab["id"] < 0
-            or safe_url(tab.get("url")) != url
-        ):
-            raise ValueError("浏览器没有返回请求的网页")
-        with self.lock:
-            session = self._session(sid)
-            session["tabs"] = [t for t in session["tabs"] if t["id"] != tab["id"]]
-            session["tabs"].append(
-                {"id": tab["id"], "url": url, "title": str(tab.get("title", ""))[:200]}
+        # A cancellation can happen after Chrome creates a tab but before
+        # the first navigation. Give creation and cleanup the same owner.
+        lease = uuid4().hex
+        try:
+            result = self.request(
+                sid, {"action": "create_tab", "url": url, "lease_id": lease}, check
             )
-            return self.bind(sid, tab["id"])
+            if result.get("error"):
+                raise ValueError(result["error"])
+            tab = result.get("tab", {})
+            if (
+                type(tab.get("id")) is not int
+                or tab["id"] < 0
+                or safe_url(tab.get("url")) != url
+            ):
+                raise ValueError("浏览器没有返回请求的网页")
+            with self.lock:
+                session = self._session(sid)
+                session["tabs"] = [t for t in session["tabs"] if t["id"] != tab["id"]]
+                session["tabs"].append(
+                    {
+                        "id": tab["id"],
+                        "url": url,
+                        "title": str(tab.get("title", ""))[:200],
+                    }
+                )
+                return self.bind(sid, tab["id"], lease=lease)
+        except BaseException:
+            finish_tabs(self, sid, lease)
+            raise
 
     def request(self, sid, command, check, *, timeout=COMMAND_TIMEOUT_SECONDS):
         check()
@@ -329,7 +342,16 @@ class BrowserBridge:
         finally:
             with self.lock:
                 self.pending.pop(ident, None)
-                if item["sent"] and not item["event"].is_set() and sid in self.sessions:
+                if command["action"] == "finish_research":
+                    # Native hosts poll asynchronously. Leave an unclaimed finish
+                    # for their next poll, never cancel one already in flight.
+                    if not item["sent"] and sid in self.sessions:
+                        self.controls.append(
+                            {"session": sid, "command": item["command"]}
+                        )
+                elif (
+                    item["sent"] and not item["event"].is_set() and sid in self.sessions
+                ):
                     self.controls.append(
                         {
                             "session": sid,
@@ -346,11 +368,38 @@ class BrowserBridge:
                     )
 
 
+def finish_tabs(bridge, sid, lease):
+    """The original extension is the sole authority on which tabs it may close."""
+    try:
+        response = bridge.request(
+            sid,
+            {"action": "finish_research", "lease_id": lease},
+            lambda: None,
+            timeout=0.8,
+        )
+    except (ValueError, ConnectionError, TimeoutError):
+        return {}
+    return response if isinstance(response, dict) else {}
+
+
 class BrowserBinding:
     def __init__(self, bridge, sid, tab_id, lease, browser, tab):
         self.bridge, self.sid, self.tab_id, self.lease = bridge, sid, tab_id, lease
         self.browser, self.tab = browser, tab
         self.closed = False
+
+    def current_tab(self):
+        """Only the tab covered by this live lease. Ignore the initial cached title."""
+        with self.bridge.lock:
+            if (
+                self.closed
+                or self.bridge.leases.get((self.sid, self.tab_id)) != self.lease
+            ):
+                return {}
+            session = self.bridge._authorized_session(self.sid)
+            return next(
+                (dict(t) for t in session["tabs"] if t["id"] == self.tab_id), {}
+            )
 
     def describe(self):
         return {
@@ -397,18 +446,10 @@ class BrowserBinding:
     def close(self, *, return_to_app=False):
         if self.closed:
             return False
-        returned = False
-        if return_to_app:
-            try:
-                result = self.bridge.request(
-                    self.sid,
-                    {"action": "finish_research", "lease_id": self.lease},
-                    lambda: None,
-                    timeout=0.8,
-                )
-                returned = result.get("minimized", 0) > 0
-            except (ValueError, ConnectionError):
-                pass  # a disconnected/older extension must not delay task completion
+        self.cleanup = (
+            finish_tabs(self.bridge, self.sid, self.lease) if return_to_app else {}
+        )
+        returned = bool(self.cleanup.get("minimized"))
         with self.bridge.lock:
             self.closed = True
             if self.bridge.leases.get((self.sid, self.tab_id)) == self.lease:

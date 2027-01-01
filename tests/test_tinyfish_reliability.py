@@ -237,6 +237,7 @@ def test_disabled_tinyfish_keeps_key_and_can_test_without_reenabling(
         assert response.json() == {
             "enabled": False,
             "has_key": True,
+            "key_length": len("synthetic-secret"),
             "key_storage": "session" if session_only else "system",
         }
         assert settings.tinyfish_key() is None and not calls

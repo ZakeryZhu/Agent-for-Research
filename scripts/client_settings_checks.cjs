@@ -6,7 +6,12 @@ const { parseHTML } = require('linkedom');
 
 const { window } = parseHTML('<html><body><main></main></body></html>');
 const context = vm.createContext({ Zotero: { launchURL() {} } });
-for (const file of ['i18n.js', 'client-settings.js', 'controller.js']) {
+for (const file of [
+  'i18n.js',
+  'settings-ui.js',
+  'client-settings.js',
+  'controller.js'
+]) {
   vm.runInContext(
     fs.readFileSync(path.join(__dirname, '../plugin', file), 'utf8'),
     context
@@ -20,20 +25,23 @@ app.settings = {
   external_clients: {
     default: 'codex',
     clients: Object.fromEntries(
-      ['codex', 'claude', 'antigravity', 'deepseek'].map((kind) => [
-        kind,
-        {
-          name: kind,
-          enabled: true,
-          executable: '',
-          model: '',
-          permission_mode: 'native',
-          detected: null,
-          login_supported: true,
-          model_options_supported: true,
-          installed: false
-        }
-      ])
+      ['codex', 'claude', 'antigravity', 'deepseek', 'workbuddy'].map(
+        (kind) => [
+          kind,
+          {
+            name: kind,
+            enabled: true,
+            show_thread: true,
+            executable: '',
+            model: '',
+            permission_mode: 'native',
+            detected: null,
+            login_supported: true,
+            model_options_supported: true,
+            installed: false
+          }
+        ]
+      )
     )
   }
 };
@@ -74,15 +82,61 @@ const saveApi = app.api;
 app.settings.external_clients.clients.antigravity.missing_hint = 'Install agy';
 context.ZRAClientSettings.render(app, window, root);
 assert.equal(
-  root.querySelector('[data-client="antigravity"] [data-status]').textContent,
+  root.querySelector(
+    '[data-client="antigravity"] [data-field=client-executable]'
+  ).title,
   'Install agy'
 );
 assert.equal(
-  root.querySelector('[data-client="codex"] [data-status]').textContent,
+  root.querySelector('[data-client="codex"] [data-field=client-executable]')
+    .title,
   '尚未找到客户端，请先安装。'
 );
-assert.equal(root.querySelectorAll('[data-client]').length, 4);
-assert.equal(app.chatModelChoices().length, 4);
+assert.equal(root.querySelectorAll('[data-client]').length, 5);
+assert.ok(!root.textContent.includes('在聊天菜单中启用'));
+for (const el of root.querySelectorAll('[data-client]')) {
+  const inputs = el.querySelectorAll('input[type=checkbox]');
+  assert.equal(inputs.length, 1);
+  assert.equal(inputs[0].dataset.field, el.dataset.client + '-show-thread');
+  assert.equal(inputs[0].checked, true);
+  assert.equal(inputs[0].getAttribute('role'), 'switch');
+  assert.ok(inputs[0].closest('.zra-client-visibility'));
+  assert.deepEqual(
+    [...el.querySelectorAll('.zra-client-field select')].map(
+      (field) => field.dataset.field
+    ),
+    ['client-model-select', 'client-effort', 'client-permission']
+  );
+  assert.equal(
+    el.querySelector('.zra-client-field-name label').textContent,
+    '默认模型'
+  );
+  assert.ok(el.querySelector('.zra-client-field [role=tooltip] ol > li'));
+  assert.ok(el.querySelector('.zra-client-visibility .zra-help-trigger'));
+  const visibility = el.querySelector('.zra-client-visibility');
+  assert.equal(
+    visibility.querySelector('.zra-client-field-name label').textContent,
+    '在客户端显示 Zotero 会话'
+  );
+  const steps = [...visibility.querySelectorAll('[role=tooltip] li')];
+  assert.equal(steps.length, 2);
+  assert.match(steps[0].textContent, /^开启后/);
+  assert.match(steps[1].textContent, /^关闭后/);
+  assert.ok(!visibility.textContent.includes('归档'));
+  if (el.dataset.client === 'codex') {
+    assert.ok(steps[0].textContent.includes('最近聊天'));
+    assert.ok(steps[1].textContent.includes('隐藏'));
+  }
+  assert.ok(
+    el
+      .querySelector('.zra-client-links button')
+      .textContent.includes('安装说明')
+  );
+  assert.equal(el.querySelector('.zra-client-footer .zra-help'), null);
+  assert.ok(el.querySelector('.zra-client-footer .zra-client-path summary'));
+  assert.ok(el.querySelector('.zra-client-footer [data-action=check-client]'));
+}
+assert.equal(app.chatModelChoices().length, 5);
 assert.equal(app.chatModelChoices()[0].backend, 'codex');
 assert.equal(
   app.chatModelTitle(app.chatModelChoices()[0]),
@@ -90,11 +144,23 @@ assert.equal(
 );
 
 assert.equal(root.querySelector('[data-field="default-client"]'), null);
-assert.ok(root.textContent.includes('登陆Agent客户端，保存并连接'));
+const clientHelp = root.querySelector(
+  '.zra-client-settings .zra-section-header [role=tooltip]'
+);
+assert.ok(
+  clientHelp.hidden && clientHelp.textContent.includes('登录本地 Agent 客户端')
+);
+assert.ok(
+  [...root.querySelectorAll('.zra-client-card')].every(
+    (card) =>
+      !card.querySelector('[data-status]').textContent &&
+      card.querySelector('.zra-settings-badge').textContent === '未检测到 CLI'
+  )
+);
 app.modelChoice = 'client:codex';
 const card = root.querySelector('[data-client="codex"]');
 const permissionSelector = '[data-field="client-permission"]';
-assert.equal(root.querySelectorAll(permissionSelector).length, 4);
+assert.equal(root.querySelectorAll(permissionSelector).length, 5);
 const permission = card.querySelector(permissionSelector);
 assert.equal(permission.value, 'native');
 assert.deepEqual(
@@ -161,7 +227,7 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
     'Claude Code · opus · 强度未报告'
   );
   assert.equal(app.modelChoice, 'client:codex');
-  assert.equal(root.querySelectorAll('[data-action="login-client"]').length, 4);
+  assert.equal(root.querySelectorAll('[data-action="login-client"]').length, 5);
   const claude = root.querySelector('[data-client="claude"]');
   assert.equal(claude.querySelector('details').hasAttribute('open'), false);
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -210,6 +276,7 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
     ['claude/check', 'POST']
   ]);
   assert.equal(active.querySelector('[data-status]').textContent, 'Connected');
+  assert.equal(signIn.textContent, '重新登录');
   signIn.click();
   await tick();
   assert.equal(history.length, 5);
@@ -272,10 +339,12 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   await tick();
   assert.equal(
     calls.filter((call) => call.method === 'PUT').at(-1).body.default,
-    'api'
+    'codex'
   );
-  assert.equal(app.settings.external_clients.clients.codex.enabled, false);
-  assert.equal(app.settings.external_clients.default, 'api');
+  assert.equal(app.settings.external_clients.clients.codex.enabled, true);
+  assert.equal(app.settings.external_clients.clients.codex.show_thread, false);
+  assert.equal(app.chatModelChoices().filter((item) => item.backend).length, 5);
+  assert.equal(app.settings.external_clients.default, 'codex');
   // Installation is opt-in and separate from the settings save and sign-in flows.
   const agy = app.settings.external_clients.clients.antigravity;
   agy.install = { version: '1.2.3', size: 98000000 };
@@ -304,7 +373,7 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   Object.defineProperty(unsavedMode, 'value', { value: 'ask', writable: true });
   modelField.value = 'unsaved-model';
   assert.equal(install.hidden, false);
-  assert.ok(agyCard.textContent.includes('1.2.3 · 98 MB'));
+  assert.ok(install.title.includes('1.2.3 · 98 MB'));
   assert.equal(
     agyCard.querySelector('[data-action="login-client"]').hidden,
     true
@@ -361,8 +430,8 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   delete app.settings.external_clients.clients.claude.permission_mode;
   root.replaceChildren();
   context.ZRAClientSettings.render(app, window, root);
-  assert.equal(root.querySelectorAll(permissionSelector).length, 3);
-  assert.equal(app.settings.external_clients.default, 'api');
+  assert.equal(root.querySelectorAll(permissionSelector).length, 4);
+  assert.equal(app.settings.external_clients.default, 'codex');
   assert.ok(app.settings.external_clients.clients.antigravity.installed);
   // A modern service exposes exactly three choices. A legacy value remains
   // selected until its owner deliberately switches to a different policy.
@@ -381,11 +450,116 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
     }
     return response;
   };
+  // A real mode value, including the client's spelling, must survive the UI.
+  const direct = {
+    codex: ['user', 'auto_review', 'danger-full-access'],
+    claude: [
+      'default',
+      'acceptEdits',
+      'plan',
+      'auto',
+      'dontAsk',
+      'bypassPermissions'
+    ],
+    antigravity: ['request-review', 'turbo'],
+    deepseek: ['read-only', 'workspace-write', 'danger-full-access'],
+    workbuddy: ['default-sandbox', 'fullAccess']
+  };
+  const backupClients = app.settings.external_clients;
+  const backupApi = app.api;
+  const nextModes = {
+    codex: 'auto_review',
+    claude: 'plan',
+    antigravity: 'turbo',
+    deepseek: 'read-only',
+    workbuddy: 'fullAccess'
+  };
+  const posted = [];
+  app.settings.external_clients = JSON.parse(JSON.stringify(backupClients));
+  for (const [kind, values] of Object.entries(direct)) {
+    Object.assign(app.settings.external_clients.clients[kind], {
+      permission_mode: 'follow',
+      permission_revision: 5,
+      permission_policy_version: 3,
+      permission_modes: ['follow', ...values],
+      ...(kind === 'deepseek' && {
+        permission_mode: 'workspace-write',
+        permission_modes: values,
+        desktop_permission_revision: 'profile1'
+      })
+    });
+  }
+  root.replaceChildren();
+  context.ZRAClientSettings.render(app, window, root);
+  for (const [kind, values] of Object.entries(direct)) {
+    const control = root
+      .querySelector('[data-client="' + kind + '"]')
+      .querySelector(permissionSelector);
+    assert.deepEqual(
+      [...control.children].map((o) => o.value),
+      kind === 'deepseek' ? values : ['follow', ...values]
+    );
+    assert.equal(
+      control.value,
+      kind === 'deepseek' ? 'workspace-write' : 'follow'
+    );
+    if (kind === 'deepseek') {
+      assert.deepEqual(
+        [...control.children].map((o) => o.textContent),
+        ['仅可查看', '工作区内修改', '完全权限']
+      );
+    }
+    assert.ok(
+      [...control.children].every(
+        (o) => o.textContent.trim() && !o.textContent.includes('undefined')
+      )
+    );
+    Object.defineProperty(control, 'value', {
+      value: nextModes[kind],
+      writable: true
+    });
+    control.dispatchEvent(new window.Event('change'));
+  }
+  const confirmed = [];
+  app.confirmProcessing = (title, msg) => {
+    assert.ok(msg.trim());
+    confirmed.push(title);
+    return true;
+  };
+  app.api = async (url, method, body) => {
+    if (method === 'PUT') {
+      posted.push(body.clients);
+      return app.settings.external_clients;
+    }
+    return { ready: true, models: [] };
+  };
+  const saveDirect = root.querySelector(
+    '[data-client="codex"] [data-action="check-client"]'
+  );
+  saveDirect.click();
+  for (let i = 0; i < 24 && (!posted.length || saveDirect.disabled); i++)
+    await tick();
+  assert.equal(posted.length, 1);
+  assert.equal(confirmed.length, 2);
+  assert.equal(posted[0].deepseek.change_desktop_default, true);
+  assert.equal(posted[0].deepseek.desktop_permission_revision, 'profile1');
+  for (const [kind, value] of Object.entries(nextModes)) {
+    assert.equal(posted[0][kind].permission_mode, value);
+    assert.equal(posted[0][kind].expected_permission_revision, 5);
+    assert.equal(
+      !!posted[0][kind].confirm_full_access,
+      ['antigravity', 'workbuddy'].includes(kind)
+    );
+  }
+  app.api = backupApi;
+  app.settings.external_clients = backupClients;
+
   const requested = {
     codex: 'task',
     claude: 'ask',
     antigravity: 'native',
-    deepseek: 'auto'
+    deepseek: 'auto',
+    workbuddy: 'ask'
   };
   for (const [kind, row] of Object.entries(
     app.settings.external_clients.clients
@@ -398,9 +572,9 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   }
   root.replaceChildren();
   context.ZRAClientSettings.render(app, window, root);
-  assert.ok(root.textContent.includes('客户端交给插件审批的请求'));
-  assert.ok(root.textContent.includes('客户端和系统要求本人确认'));
-  assert.ok(root.textContent.includes('重新发起该客户端正在运行的任务'));
+  assert.ok(!root.textContent.includes('客户端交给插件审批的请求'));
+  assert.ok(!root.textContent.includes('客户端和系统要求本人确认'));
+  assert.ok(!root.textContent.includes('重新发起该客户端正在运行的任务'));
   const controls = {};
   for (const [kind, mode] of Object.entries(requested)) {
     const panel = root.querySelector('[data-client="' + kind + '"]');
@@ -435,12 +609,25 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
     return confirmations.length !== 1;
   };
   calls.length = 0;
+  const permissionSteps = (kind) =>
+    [
+      ...root.querySelectorAll(
+        '[data-client="' + kind + '"] .zra-client-field [role=tooltip] li p'
+      )
+    ]
+      .filter((p) => !p.hidden)
+      .map((p) => p.textContent);
+  assert.equal(permissionSteps('claude').length, 2);
   choose('codex', 'auto');
-  assert.ok(root.textContent.includes('自动批准已授权文献的只读操作'));
+  assert.equal(permissionSteps('codex').length, 3);
+  assert.ok(permissionSteps('codex')[1].includes('浏览器和 Zotero'));
   choose('deepseek', 'full');
-  assert.ok(root.textContent.includes('写入、其他命令及敏感操作仍需确认'));
+  assert.equal(permissionSteps('deepseek').length, 3);
+  assert.ok(permissionSteps('deepseek')[1].includes('检索命令'));
+  assert.ok(permissionSteps('deepseek')[2].includes('修改或删除文件'));
   await saveModes();
   assert.equal(controls.deepseek.value, 'auto');
+  assert.deepEqual(permissionSteps('deepseek'), permissionSteps('codex'));
   assert.equal(calls.length, 0);
   choose('deepseek', 'full');
   await saveModes();
@@ -474,18 +661,24 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   await saveModes(stale.querySelector('[data-action="check-client"]'));
   assert.equal(calls[0].body.clients.deepseek.expected_permission_revision, 2);
   assert.ok(stale.textContent.includes(conflict));
-  assert.equal(app.settings.external_clients.clients.deepseek.enabled, false);
+  assert.equal(app.settings.external_clients.clients.deepseek.enabled, true);
+  assert.equal(
+    app.settings.external_clients.clients.deepseek.show_thread,
+    false
+  );
   calls.length = 0;
   app.confirmProcessing = () => false;
-  on.checked = true;
+  for (const el of root.querySelectorAll('[data-client]'))
+    el.querySelector('input[type=checkbox]').checked = false;
   await saveModes();
-  assert.equal(on.checked, false);
-  assert.equal(calls.length, 0);
-  app.confirmProcessing = () => true;
-  on.checked = true;
-  await saveModes();
-  assert.equal(calls[0].body.clients.deepseek.confirm_full_access, true);
+  for (const row of Object.values(calls[0].body.clients)) {
+    assert.equal(row.enabled, true);
+    assert.equal(row.show_thread, false);
+    assert.equal(row.confirm_full_access, undefined);
+  }
   assert.equal(calls[0].body.clients.deepseek.expected_permission_revision, 3);
+  assert.equal(app.chatModelChoices().filter((item) => item.backend).length, 5);
+  app.confirmProcessing = () => true;
   // A legacy runtime accepts the same "full" value but can grant arbitrary
   // writes. Never present the narrower policy or its confirmation in that case.
   app.api = saveApi;
@@ -525,7 +718,18 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.ok(root.textContent.includes('Ask for approval'));
   assert.ok(root.textContent.includes('Approve for me'));
   assert.ok(root.textContent.includes('Full access'));
-  assert.ok(root.textContent.includes('Writes, other commands'));
+  assert.ok(root.textContent.includes('editing or deleting files'));
+  assert.ok(root.textContent.includes('Codex Recents'));
+  assert.equal(
+    root.querySelectorAll('.zra-client-visibility .zra-client-field-name label')
+      .length,
+    5
+  );
+  for (const label of root.querySelectorAll(
+    '.zra-client-visibility .zra-client-field-name label'
+  ))
+    assert.equal(label.textContent, 'Show Zotero conversations in this client');
+  assert.equal(root.querySelector('.zra-client-links .zra-help'), null);
   assert.doesNotMatch(root.textContent, /[\u4e00-\u9fff]/u);
   const codex = app.settings.external_clients.clients.codex;
   codex.permission_revision = 7;
@@ -572,6 +776,124 @@ card.querySelector('[data-field="client-model"]').value = 'native-model';
   assert.ok(
     clientCard.textContent.includes('Browser control permission revoked.')
   );
+  vm.runInContext(
+    fs.readFileSync(path.join(__dirname, '../plugin/chat-view.js'), 'utf8'),
+    context
+  );
+  const doc = window.document;
+  const el = (tag = 'div') => doc.createElement(tag);
+  const view = Object.assign(Object.create(context.ZRAChatView.prototype), {
+    doc,
+    win: { getSelection: () => null },
+    details: new Map(),
+    el,
+    app: { safeHTML: (_, node, html) => (node.innerHTML = html) },
+    restoreGroup() {},
+    restoreBody() {},
+    watchBody() {}
+  });
+  const text = '请点击“登录 WorkBuddy”完成直连授权，桌面端登录不会自动同步。';
+  for (const locale of ['en-US', 'zh-CN']) {
+    context.ZRAI18n.init(locale, locale);
+    for (const status of ['failed', 'completed']) {
+      for (const html of ['', '<p>' + text + '</p>']) {
+        const row = {
+          body: el(),
+          meta: el(),
+          hint: el(),
+          incomplete: el(),
+          quoted: el(),
+          stamp: el()
+        };
+        view.updateItem(row, { role: 'assistant', status, html, text });
+        if (status === 'failed' && locale === 'en-US')
+          assert.match(row.body.textContent, /^Click “Sign in to WorkBuddy”/);
+        else assert.equal(row.body.textContent, text);
+      }
+    }
+  }
+  // Neither a modern nor a legacy server needs a separate Codex routing switch.
+  assert.equal(
+    root.querySelector('[data-field="codex-desktop-connection"]'),
+    null
+  );
+  const desktopApp = Object.create(app);
+  desktopApp.settings = {
+    external_clients: {
+      default: 'codex',
+      clients: {
+        codex: {
+          name: 'Codex',
+          enabled: true,
+          executable: '',
+          show_thread: false,
+          desktop_connection: false,
+          desktop_epoch: 4,
+          permission_mode: 'danger-full-access',
+          permission_modes: [
+            'follow',
+            'user',
+            'auto_review',
+            'danger-full-access'
+          ],
+          permission_policy_version: 3,
+          permission_revision: 9
+        },
+        claude: {
+          name: 'Claude Code',
+          enabled: true,
+          show_thread: true,
+          executable: ''
+        }
+      }
+    }
+  };
+  const desktopWrites = [];
+  desktopApp.confirmProcessing = () =>
+    assert.fail('No new full access request');
+  desktopApp.api = async (url, method, body) => {
+    if (method !== 'PUT') return { ready: true, message: 'Connected' };
+    desktopWrites.push(body.clients);
+    const { clients } = desktopApp.settings.external_clients;
+    return {
+      default: 'codex',
+      clients: {
+        ...clients,
+        codex: {
+          ...clients.codex,
+          ...body.clients.codex,
+          permission_revision: clients.codex.permission_revision + 1
+        }
+      }
+    };
+  };
+  for (const enabled of [true, false]) {
+    context.ZRAI18n.init(enabled ? 'en-US' : 'zh-CN');
+    const panel = window.document.createElement('div');
+    root.append(panel);
+    context.ZRAClientSettings.render(desktopApp, window, panel);
+    const field = panel.querySelector(
+      '[data-field="codex-desktop-connection"]'
+    );
+    assert.equal(panel.querySelectorAll('input[type=checkbox]').length, 2);
+    assert.equal(field, null);
+    for (const btn of panel.querySelectorAll('[data-action="check-client"]'))
+      assert.equal(btn.textContent, enabled ? 'Save' : '保存');
+    panel
+      .querySelector('[data-client="codex"] [data-action="check-client"]')
+      .click();
+    await tick();
+    const saved = desktopWrites.at(-1);
+    assert.ok(!('desktop_connection' in saved.codex));
+    assert.equal(saved.codex.show_thread, false);
+    assert.equal(saved.codex.expected_permission_revision, enabled ? 9 : 10);
+    assert.equal(saved.codex.permission_mode, 'danger-full-access');
+    assert.ok(!('confirm_full_access' in saved.codex));
+    assert.ok(!('desktop_epoch' in saved.codex));
+    assert.ok(!('desktop_connection' in saved.claude));
+    panel.remove();
+  }
+  assert.equal(desktopWrites.length, 2);
   console.log(
     'PASS: client settings, native paths, model choices, install/retry/check and sign-in'
   );

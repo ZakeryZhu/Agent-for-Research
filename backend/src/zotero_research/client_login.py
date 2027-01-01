@@ -8,6 +8,7 @@ import uuid
 
 from .client_process import ClientError, client_environment
 from .client_settings import executable, read
+from .workbuddy import SignIn
 
 LOGIN_ARGS = {
     "codex": ("login",),
@@ -20,7 +21,7 @@ LOGIN_ARGS = {
 class Login:
     namespace: str
     id: str
-    process: subprocess.Popen
+    process: subprocess.Popen | SignIn
     timer: threading.Timer
     state: str = "pending"
 
@@ -67,8 +68,8 @@ class ClientLogins:
                 except OSError:
                     raise ClientError("无法启动登录，请检查客户端安装。") from None
                 return {"state": "opened", "id": ""}
-            raise ClientError("请打开 DeepSeek Harness 完成登录，然后保存并连接。")
-        if kind not in LOGIN_ARGS:
+            raise ClientError("请打开 DeepSeek Harness 完成登录，然后点击“保存”。")
+        if kind not in LOGIN_ARGS and kind != "workbuddy":
             raise ClientError("不支持的客户端。")
         with self.lock:
             current = self.jobs.get(kind)
@@ -82,14 +83,18 @@ class ClientLogins:
             cwd = directory / "client-workspaces/check"
             try:
                 cwd.mkdir(parents=True, exist_ok=True)
-                process = subprocess.Popen(
-                    [command, *LOGIN_ARGS[kind]],
-                    cwd=cwd,
-                    env=client_environment(),
-                    stdin=subprocess.DEVNULL,
-                    stdout=subprocess.DEVNULL,
-                    stderr=subprocess.DEVNULL,
-                    creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                process = (
+                    SignIn(command, cwd)
+                    if kind == "workbuddy"
+                    else subprocess.Popen(
+                        [command, *LOGIN_ARGS[kind]],
+                        cwd=cwd,
+                        env=client_environment(),
+                        stdin=subprocess.DEVNULL,
+                        stdout=subprocess.DEVNULL,
+                        stderr=subprocess.DEVNULL,
+                        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
+                    )
                 )
             except OSError:
                 raise ClientError("无法启动登录，请检查客户端安装。") from None

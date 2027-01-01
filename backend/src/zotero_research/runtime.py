@@ -140,8 +140,8 @@ class ProfileRuntime:
 
     def base_rag(self):
         with self.rag_lock:
-            role = self.settings.snapshot()["embedding"]
             if self._rag is None:
+                role = self.settings.index_identity()
                 data = self.directory / "corpus"
                 self._rag = RAGService(
                     RAGConfig(
@@ -155,7 +155,14 @@ class ProfileRuntime:
                         api_key=None,
                     )
                 )
-            elif (self._rag.config.embedding_model, self._rag.config.api_base) != (
+                return self._rag
+
+            # Detaching affects new requests, not the open collection. A final
+            # in-flight batch can still bind its dimension after the switch is off.
+            role = self.settings.identity(self.settings.read())
+            if not role["model"]:
+                return self._rag
+            if (self._rag.config.embedding_model, self._rag.config.api_base) != (
                 role["model"],
                 role["base_url"],
             ):
@@ -294,6 +301,15 @@ class HistoryFacade:
 
     def get_task(self, task_id):
         task = self.store.get_task(task_id)
+        if task and task.get("route_reason") == "openalex:index":
+            return task | dict(
+                safety={},
+                read_chunk_ids=[],
+                references=[],
+                evidence=[],
+                messages=[],
+                events=self.store.events(task_id),
+            )
         if task and (task.get("route_reason") or "").startswith("client:"):
             from .client_workspace import task_detail
 
@@ -317,13 +333,52 @@ class PluginWorkspace(ChatWorkspace):
         self.start_lock = threading.Lock()
         self.client_requests = ClientRequests()
 
+    def _message(self, row, task=None, refs=()):
+        shown = super()._message(row, task, refs)
+        if task and isinstance(shown.get("model_retry"), dict):
+            saved = self.runtime.registry.task_scope(task["task_id"]) or {}
+            selection = saved.get("selection") or {}
+            if not selection or (task.get("route_reason") or "").startswith("client:"):
+                shown.pop("model_retry")
+            else:
+                retry = shown["model_retry"]
+                assert isinstance(retry, dict)
+                retry.update(
+                    selection={
+                        k: selection[k]
+                        for k in ("mode", "collections", "source_ids")
+                        if k in selection
+                    },
+                    online=bool(saved.get("retry_online")),
+                    skill=saved.get("retry_skill"),
+                )
+        return shown
+
     def _events(self, conversation, task_id):
         from .token_usage import conversation_usage
 
         previous = None
+        last_verification = None
         last_usage = None
         next_usage = 0.0
         for event in super()._events(conversation, task_id):
+            with self.lock:
+                gate = getattr(self.jobs.get(task_id), "browser_verification", None)
+            verification = gate.current() if gate else None
+            if verification != last_verification:
+                last_verification = verification
+                yield (
+                    "data: "
+                    + json.dumps(
+                        dict(
+                            type="browser_verification",
+                            conversation_id=conversation,
+                            task_id=task_id,
+                            request=verification,
+                        )
+                    )
+                    + "\n\n"
+                )
             pending = self.client_requests.current(task_id)
             if pending != previous:
                 previous = pending
@@ -428,7 +483,17 @@ class PluginWorkspace(ChatWorkspace):
                 "created": False,
                 "scope": saved.get("coverage", {}),
             }
-        if getattr(request, "agent_backend", "api") != "api":
+        from .continuity import plan_for, record_plan
+
+        direct = getattr(request, "agent_backend", "api") != "api"
+        plan = (
+            plan_for(self.store, conversation, request.question)
+            if not direct and getattr(request, "online_search", False)
+            else None
+        )
+        if plan and not plan["recall"] and not self.runtime.settings.openalex_enabled():
+            raise HTTPException(422, "请先在联网检索设置中启用 OpenAlex 引文追踪。")
+        if direct:
             from .client_workspace import start
 
             return start(self, conversation, request)
@@ -450,26 +515,48 @@ class PluginWorkspace(ChatWorkspace):
             ModelCapacity.from_config(research_config(self.runtime.directory, roles))
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from None
+        from thesis_research.lineage import api_trace_allowed
+
+        use_index = bool(
+            getattr(request, "online_search", False)
+            and (plan or api_trace_allowed(request.question))
+            and self.runtime.settings.openalex_enabled()
+        )
         online_search_key = None
         browser_binding = None
         online_routes = None
         browser_requested = bool(
-            getattr(request, "online_search", False)
+            not plan
+            and getattr(request, "online_search", False)
             and getattr(request, "browser_session", None)
         )
-        if getattr(request, "online_search", False) and not browser_requested:
+        if (
+            not plan
+            and getattr(request, "online_search", False)
+            and not browser_requested
+        ):
             from .online_routing import BrowserRoutes
 
             online_routes = BrowserRoutes(self.runtime.browsers, request.question)
+            # A WoS search is not a citation task. Allow only DOI lookups for
+            # selected WoS records, without exposing citation tools to the model.
+            if (
+                online_routes.sessions
+                and "webofscience.com" in online_routes.requested
+                and not online_routes.read_limits
+                and self.runtime.settings.openalex_enabled()
+            ):
+                online_routes.wos_copy_enabled = True
+                online_routes.wos_copy_key = self.runtime.settings.openalex_key()
             online_search_key = self.runtime.settings.tinyfish_key()
-            if not online_search_key and not online_routes.sessions:
+            if not online_search_key and not online_routes.sessions and not use_index:
                 raise HTTPException(
                     422,
                     "请先授权连接 Chrome / Edge 浏览器，或在设置中启用 TinyFish 并保存 Key。",
                 )
         scope = (
             self.runtime.registry.snapshot(request.scope, allow_online_only=True)
-            if online_routes or browser_requested
+            if online_routes or browser_requested or plan
             else self.runtime.registry.snapshot(request.scope)
         )
         scope["coverage"]["native_status"] = getattr(
@@ -518,6 +605,10 @@ class PluginWorkspace(ChatWorkspace):
             browser_binding.close()
         if created:
             scope["task_id"] = tid
+            scope["retry_online"] = bool(getattr(request, "online_search", False))
+            scope["retry_skill"] = getattr(
+                getattr(request, "custom_skill", None), "name", None
+            )
             self.runtime.registry.save_scope(tid, scope)
             self.store.record_event(
                 tid,
@@ -553,16 +644,26 @@ class PluginWorkspace(ChatWorkspace):
                 },
             )
             skill = getattr(request, "custom_skill", None)
+            record_plan(self.store, tid, plan)
             turn = ChatTurn(
                 tid,
                 mid,
                 quote,
                 self.store,
+                openalex_enabled=use_index,
+                citation_plan=plan,
+                openalex_key=self.runtime.settings.openalex_key()
+                if use_index
+                else None,
                 online_search_key=online_search_key,
                 browser_binding=browser_binding,
                 online_routes=online_routes,
                 custom_skill_prompt=skill.prompt() if skill else "",
             )
+            if browser_binding or online_routes is not None:
+                from .browser_verification import Verification
+
+                turn.browser_verification = Verification(turn.cancelled)
             if browser_binding:
                 self.store.record_event(
                     tid, "浏览器", "本轮浏览器连接", browser_binding.describe()
@@ -575,7 +676,8 @@ class PluginWorkspace(ChatWorkspace):
                 try:
                     service = self.runtime.service(roles, scope)
                     if (
-                        not online_search_key
+                        not plan
+                        and not online_search_key
                         and not browser_binding
                         and not online_routes
                         and scope["selection"]["mode"] == "attachments"
@@ -643,6 +745,24 @@ class PluginWorkspace(ChatWorkspace):
                         if online_routes:
                             returned = (
                                 online_routes.close(return_to_app=True) or returned
+                            )
+                        bindings = ([browser_binding] if browser_binding else []) + (
+                            list(online_routes.bindings.values())
+                            if online_routes
+                            else []
+                        )
+                        for binding in bindings:
+                            ack = getattr(binding, "cleanup", {})
+                            self.store.record_event(
+                                tid,
+                                "浏览器",
+                                "临时标签页清理",
+                                {
+                                    "confirmed": type(ack.get("closed")) is int,
+                                    "closed": ack.get("closed")
+                                    if type(ack.get("closed")) is int
+                                    else None,
+                                },
                             )
                         if returned:
                             self.store.record_event(

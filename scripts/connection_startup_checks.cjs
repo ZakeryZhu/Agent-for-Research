@@ -88,7 +88,75 @@ async function check({
     assert.equal(app.conversations.length, 1);
   }
 }
+async function checkRetry() {
+  const timers = new Map();
+  const delays = [];
+  const win = {
+    setTimeout(fn, delay) {
+      const id = delays.push(delay);
+      timers.set(id, fn);
+      return id;
+    },
+    clearTimeout: (id) => timers.delete(id)
+  };
+  const context = { Zotero: { getMainWindow: () => win }, zraT: (s) => s };
+  vm.createContext(context);
+  vm.runInContext(source, context);
+  const app = context.ZRA;
+  let consent = false;
+  let ready = false;
+  const calls = [];
+  app.runtimeStatus = () => {};
+  app.getPref = (key) => key === 'launchConsent' && consent;
+  app.connectBackend = async (launch, recovery) => {
+    calls.push([launch, recovery]);
+    if (!ready) throw Error('not ready');
+    app.lifecycleLost = false;
+    return true;
+  };
+  app.autoConnect();
+  app.scheduleReconnect(Error('offline'));
+  assert.equal(calls.length + timers.size, 0);
+  consent = true;
+  app.autoConnect();
+  const first = app.connectionTask;
+  assert.equal(first, app.connect(true));
+  await assert.rejects(first, /not ready/);
+  assert.deepEqual(calls, [[true, false]]);
+  async function tick() {
+    app.scheduleReconnect(Error('repeated heartbeat'));
+    assert.equal(timers.size, 1);
+    const [[id, retry]] = timers.entries();
+    timers.delete(id);
+    retry();
+    if (ready) await app.connectionTask;
+    else await assert.rejects(app.connectionTask, /not ready/);
+  }
+  for (let i = 0; i < 5; i++) await tick();
+  assert.deepEqual(delays, [2000, 4000, 8000, 16000, 30000, 30000]);
+  ready = true;
+  await tick();
+  assert.deepEqual(calls.at(-1), [true, true]);
+  assert.equal(timers.size, 0);
+  assert.equal(app.reconnectAttempts, 0);
+  app.scheduleReconnect(Error('lost'));
+  assert.equal(delays.at(-1), 2000);
+  app.scheduleReconnect({
+    code: 'unsupported_backend',
+    message: 'incompatible'
+  });
+  app.autoConnect();
+  assert.equal(timers.size, 0);
+  assert.equal(calls.length, 7);
+  app.reconnectBlocked = false;
+  app.destroyed = true;
+  app.autoConnect();
+  app.scheduleReconnect(Error('closed'));
+  assert.equal(timers.size, 0);
+  assert.equal(calls.length, 7);
+}
 (async () => {
+  await checkRetry();
   await check();
   await check({ failedHeartbeat: true });
   await check({ closeDuringLoad: true });

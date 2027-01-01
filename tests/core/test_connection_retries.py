@@ -199,6 +199,60 @@ def test_non_connection_api_failures_are_not_retried(tmp_path, clock, error, sta
     assert safety.state()["model_calls"] == 1 and not clock.waits
 
 
+@pytest.mark.parametrize(
+    "status,failures", [(500, 1), (502, 2), (503, 3), (504, 4), (501, 1)]
+)
+def test_server_retry_real_sdk_keeps_original_inputs(tmp_path, clock, status, failures):
+    from openai import InternalServerError
+
+    _, store, task, safety = setup(tmp_path)
+    attempts = []
+
+    def transport(request):
+        attempts.append(json.loads(request.content))
+        if len(attempts) <= failures:
+            return httpx.Response(
+                status,
+                request=request,
+                json={"error": {"message": "private-payload"}},
+                headers={"Retry-After": "2"} if status == 502 else {},
+            )
+        return response(
+            request, [], [dict(text="RESEARCH_COMPLETE: recovered", finish="stop")]
+        )
+
+    with httpx.Client(transport=httpx.MockTransport(transport)) as client:
+        model = ChatOpenAI(
+            model="test",
+            api_key="offline",
+            base_url="https://offline.invalid/v1",
+            http_client=client,
+            streaming=True,
+            max_retries=0,
+        )
+        if failures > 3 or status == 501:
+            with pytest.raises(InternalServerError):
+                safety.invoke(model, [HumanMessage(content="question")])
+        else:
+            assert (
+                "recovered"
+                in safety.invoke(model, [HumanMessage(content="question")]).content
+            )
+    retries = 0 if status == 501 else min(failures, 3)
+    assert len(attempts) == 1 + retries == safety.state()["model_calls"]
+    assert all(body == attempts[0] for body in attempts)
+    assert sum(clock.waits) == pytest.approx(
+        4 if status == 502 else sum((1, 2, 4)[:retries])
+    )
+    events = store.events(task)
+    assert "private-payload" not in json.dumps(events)
+    waits = [e for e in events if e["action"] == "模型连接重试"]
+    assert len(waits) == retries
+    assert all(
+        str(status) in progress_text(e) and "/3" in progress_text(e) for e in waits
+    )
+
+
 def test_cancel_during_backoff_does_not_send_next_request(tmp_path, clock, monkeypatch):
     _, _, task, safety = setup(tmp_path)
     cancelled = threading.Event()

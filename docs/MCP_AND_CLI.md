@@ -14,7 +14,7 @@ Both directions are available:
 
 ## Ask a client from Zotero
 
-1. Open **Settings → Model services → Direct client connection** and expand a client.
+1. Open **Settings → Model services → Local clients** and expand a client.
    If the plugin cannot find the CLI on Apple Silicon macOS or x64 Windows, click
    **Install CLI**. Check the version and download size on the card first.
    The plugin downloads only the selected package, verifies its pinned digest,
@@ -30,7 +30,7 @@ Both directions are available:
    authorization in your browser. The plugin rechecks the connection automatically.
    You can cancel a pending sign-in. It expires after five minutes.
 3. If detection fails, open **Advanced settings**, enter the absolute path and
-   click **Save and check connection** before signing in. On Windows select the
+   click **Save** before signing in. On Windows select the
    native `.exe`, without command-line arguments. On macOS GUI apps may not inherit
    your shell PATH; common user/Homebrew locations are also checked.
    Checking the connection does not send a model prompt.
@@ -40,10 +40,10 @@ Both directions are available:
    installation by itself may lack the `agy` command required for ACP.
    A manually specified path always takes precedence. Clear it to resume
    automatic detection.
-4. Under **Model services → Direct client connection**, choose **Client default**
+4. Under **Model services → Local clients**, choose **Client default**
    or pick a model and reasoning effort in settings.
    Save the settings to change your defaults. In the chat model menu you can
-   override them for the current conversation. Use **Save and check connection**
+   override them for the current conversation. Use **Save**
    to refresh a client's options. A custom model ID can still be entered in
    **Advanced settings**.
 
@@ -56,7 +56,7 @@ levels or it exposes no effort control, select the model directly.
 
 DeepSeek Harness also connects through ACP. The official desktop installation is
 detected on Windows and macOS. Its login button opens the desktop app, where you
-sign in using the client's own account flow, then return to **Save and connect**.
+sign in using the client's own account flow, then return to **Save**.
 Its model menu can include both account and API routes. Billing follows the
 selected Harness provider. The integration does not copy credentials between apps.
 The optional [standalone DeepSeek CLI](https://pypi.org/project/deepseek-harness-runtime-bin/)
@@ -108,116 +108,15 @@ workflow and its toggle remain available for API-mode conversations.
 
 ### Tool permissions
 
-Choose **Tool permissions** for each client, then **Save and connect**. The
-choice stays on this computer across conversations and restarts. It governs
-requests that Codex, Claude Code, Antigravity or DeepSeek Harness forward to
-Zotero. The plugin cannot intercept actions that a client executes on its own.
-The client's own restrictions and operating system prompts still apply.
+Open **Model services → Local clients**, choose the client's permission mode and click **Save**. Available modes depend on the installed client. Follow the client default unless you want to change access for your work. Full access can allow file and command operations outside the library.
 
-| Setting | What Zotero can approve automatically |
-| --- | --- |
-| Ask for approval (default) | Nothing. Review each new request. |
-| Approve for me | Validated reads of authorized literature, recognized native web search and page reading tools, and browser or Zotero process status checks. |
-| Full access | The preceding actions plus recognized, narrowly defined commands to open search or article pages, check HTTPS headers and access a specific website. |
-
-Search terms and URLs go to the relevant service. Keep private material out of
-queries. Enabling Full access, re-enabling a client with that setting,
-or changing its executable in this mode requires confirmation.
-
-**Personal approval** applies to granting control of an application or desktop,
-sign-in and verification, broader permissions, user questions, changes to
-files, uploads, purchases, publishing, general scripts, requests marked for
-human review, and operations with missing or conflicting details. For example,
-access to one website does not grant control of the whole Chrome window.
-
-**Codex Computer Use** can request control of Chrome or Edge. This covers the
-entire browser, including signed-in tabs. If Codex identifies the application
-and offers these options, you can choose how long access lasts.
-
-- **Allow once** answers only this request. The next request may appear immediately.
-- **Allow for this session** uses the session offered by Codex.
-- **Always allow** remembers that browser for this client executable in the
-  current Zotero profile. Each matching app request is checked locally. This
-  leaves Codex's global settings alone. Under **Model services → Direct client
-  connection → Codex**, choose **Revoke control** beside that browser to
-  remove the grant. Disabling the client, changing its permission mode or
-  changing its executable setting also clears remembered browser access.
-
-The plugin still asks about requests marked for human review and requests
-with missing, conflicting, or broader scope. Browser access can include
-actions the client performs without sending a separate approval to Zotero.
-Once you decline an operation, the plugin blocks retries of that operation
-for the rest of the turn. Persistent retries after a denial can end the turn.
-Questions that need your input are separate.
-
-Changing a client's permissions, disabling it or switching its executable ends
-its active turns. Start a new turn to continue. Past messages stay in Zotero.
-A stopped task, expired request or disconnected client cannot use a late reply.
-Older profiles can keep **Follow client** or **Task permissions**. Their
-shortcuts are still subject to mandatory review and scope checks.
+Codex uses the desktop app. WorkBuddy uses the locally installed client. Browser access, operating system prompts, sign-in and site verification remain subject to their own permissions. Zotero shows requests that a client forwards. Actions a client performs independently may have no corresponding Zotero prompt.
 
 ### 哪些操作需要本人确认
 
-四个客户端分别设置「工具授权」，点「保存并连接」后生效。这里只管理客户端交给
-Zotero 审批的请求。客户端自行执行的操作受它自己的设置约束，系统授权仍由系统处理。
+在「模型服务 → 本地客户端」里展开对应客户端，选择工具授权档位并点「保存」。选项随客户端而异。完全访问可能允许操作文库以外的文件和命令，请按需选择。
 
-| 设置 | 插件可自动批准的操作 |
-| --- | --- |
-| 请求批准（默认） | 每个新请求都由你决定。 |
-| 帮我批准 | 在已授权的文献范围内查库、读取正文和引文，使用可核实的原生网页检索和阅读工具，以及查询浏览器或 Zotero 的运行状态。 |
-| 完全访问 | 在上一档基础上，允许受限的检索命令、链接响应头查询和范围明确的单个网站访问。 |
-
-检索词和网址会发送给相应服务，请避免在检索词中包含私人资料。开启高级档、
-重新启用保留该档位的客户端，或在该档位更换程序路径，都要本人确认。
-
-**以下请求需要你决定**
-
-- 授予浏览器或桌面控制权、登录、验证、扩大权限、回答客户端问题。
-- 修改或删除文件、上传资料、购买、发布、执行通用脚本。
-- 客户端指定人工审批，或缺少操作对象、参数相互矛盾等无法核实范围的请求。
-
-例如，允许访问知网某个站点，和允许客户端控制整个 Chrome 窗口是两项不同的权限。
-Codex 的电脑操作工具申请控制 Chrome 或 Edge 时，权限覆盖整个浏览器，包括已登录的
-页面。客户端明确提供相应选项且插件能核实应用身份时，你可以选择授权期限。
-
-- **允许本次** 只回答这一次申请，下一步操作仍可能再次询问。
-- **允许本会话** 由 Codex 管理会话有效期。
-- **始终允许** 在当前 Zotero 配置里记住这个客户端程序对该浏览器的授权。
-  插件会逐次核对请求，不改变 Codex 的全局设置。进入 **模型服务 → 客户端直连 →
-  Codex**，点击对应浏览器的 **撤销控制权限** 即可取消。停用客户端、切换授权档位
-  或修改程序路径，也会清除已记住的浏览器权限。
-
-客户端标记为必须本人确认的请求、范围不明或扩大的请求仍需单独确认。
-客户端在浏览器内执行的操作并不一定会逐项交给 Zotero 审批。
-
-同一轮拒绝后，相同操作再次申请会被拦下，持续重试会结束本轮。选择「允许本次」
-没有次数限制。需要填写信息的问题单独处理。
-
-停用客户端、更改其授权档位或更换程序路径，会结束该客户端的在途任务。
-聊天记录保留，重新提问后使用新权限。任务停止、请求过期或客户端断线后，旧回答
-不能继续授权。旧配置的「跟随客户端」和「便捷模式」仍保留，须遵守人工审批和范围限制。
-
-Client questions and remaining permission requests appear inside the Zotero composer.
-Expand **View action details** to inspect an action before deciding.
-Users can select an offered answer, type their own answer, accept or reject an
-action, or cancel the question. Nothing is approved by the presence of a card:
-the response must target the live conversation, task and request. Stopping a task
-also cancels its pending interaction. Codex requestUserInput, Claude
-AskUserQuestion, native action approvals, and ACP/MCP form elicitation are
-supported when the client exposes those protocols. Resumed Codex sessions receive
-an explicit host-instruction update through the official protocol, so an older
-literature-only instruction cannot silently survive the upgrade. Native tool availability
-still depends on the chosen client's version, configuration and account.
-
-Each reverse-mode tool call rechecks the live authorization and the task's original
-source versions. Newly added documents are not silently added to an ongoing task.
-Read receipts preserve the delivered character spans for citation previews. A
-resumed session can retain previously audited citations, subject to a fresh
-scope/version/hash check; it does not count those sources as freshly read.
-
-Windows and macOS share these adapters and have CI coverage. The packaged backend
-currently targets Windows x64 and Apple Silicon with macOS 15+. Source installation
-and a compatible Python 3.12 environment are separate from packaged platform support.
+Codex 通过桌面端连接。客户端转交的审批和追问可在 Zotero 中处理。客户端自行执行的操作可能不会逐项提示。登录、操作系统授权及网站人机验证仍需按对应提示处理。
 
 ## Install and prepare
 

@@ -74,6 +74,23 @@ CREATE TABLE IF NOT EXISTS conversation_messages (
   source_chunk_ids_json TEXT NOT NULL DEFAULT '[]',
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS conversation_forks (
+  conversation_id TEXT PRIMARY KEY REFERENCES conversations ON DELETE CASCADE,
+  parent_id TEXT NOT NULL REFERENCES conversations,
+  message_id INTEGER NOT NULL REFERENCES conversation_messages,
+  request_id TEXT NOT NULL,
+  UNIQUE(parent_id,request_id)
+);
+CREATE TABLE IF NOT EXISTS inherited_messages (
+  conversation_id TEXT NOT NULL REFERENCES conversation_forks ON DELETE CASCADE,
+  message_id INTEGER NOT NULL REFERENCES conversation_messages,
+  context_json TEXT,
+  PRIMARY KEY(conversation_id,message_id)
+);
+CREATE VIEW IF NOT EXISTS inherited_tasks AS
+  SELECT h.conversation_id,m.task_id,h.message_id
+    FROM inherited_messages h JOIN conversation_messages m USING(message_id)
+    WHERE m.role='assistant' AND m.task_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS task_events (
   event_id INTEGER PRIMARY KEY AUTOINCREMENT,
   task_id TEXT NOT NULL REFERENCES research_tasks(task_id) ON DELETE CASCADE,
@@ -335,6 +352,59 @@ class ResearchStore:
             )
         return conversation_id
 
+    def fork_conversation(self, parent, message_id, request_id, prefix):
+        """Snapshot membership, not the tasks. Archives retain the referenced messages."""
+        with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            prior = db.execute(
+                "SELECT conversation_id,message_id FROM conversation_forks WHERE parent_id=? AND request_id=?",
+                (parent, request_id),
+            ).fetchone()
+            if prior:
+                if prior[1] != message_id:
+                    raise ValueError("分支请求与所选回答不匹配。")
+                return prior[0]
+            source = db.execute(
+                """SELECT c.title FROM conversations c
+                JOIN conversation_messages m ON m.message_id=?
+                JOIN research_tasks t ON m.task_id=t.task_id
+                WHERE c.conversation_id=? AND c.archived_at IS NULL
+                AND (m.conversation_id=c.conversation_id OR EXISTS (
+                    SELECT 1 FROM inherited_messages h WHERE h.conversation_id=c.conversation_id
+                    AND h.message_id=m.message_id))
+                AND m.role='assistant' AND t.status='completed' AND length(trim(m.content))>0""",
+                (message_id, parent),
+            ).fetchone()
+            if not source:
+                raise ValueError("请选择当前会话中已完成的回答。")
+            cid = f"conv_{uuid.uuid4().hex[:16]}"
+            title = f"{prefix} · {source[0]}"[:150]
+            db.execute(
+                "INSERT INTO conversations(conversation_id,title) VALUES(?,?)",
+                (cid, title),
+            )
+            db.execute(
+                "INSERT INTO conversation_forks VALUES(?,?,?,?)",
+                (cid, parent, message_id, request_id),
+            )
+            db.execute(
+                """INSERT INTO inherited_messages(conversation_id,message_id,context_json)
+                SELECT ?,message_id,NULL FROM conversation_messages WHERE conversation_id=? AND message_id<=?
+                UNION ALL SELECT ?,message_id,context_json FROM inherited_messages WHERE conversation_id=? AND message_id<=?""",
+                (cid, parent, message_id, cid, parent, message_id),
+            )
+        return cid
+
+    def history_owner(self, conversation, task):
+        """Read-only drill-down. Stop/approve/stream still require an owned task."""
+        with self.connect() as db:
+            row = db.execute(
+                """SELECT t.conversation_id FROM inherited_tasks h JOIN research_tasks t USING(task_id)
+                WHERE h.conversation_id=? AND h.task_id=? AND t.status!='running'""",
+                (conversation, task),
+            ).fetchone()
+        return row[0] if row else conversation
+
     def get_conversation(self, conversation_id: str) -> dict[str, Any] | None:
         with self.connect() as conn:
             row = conn.execute(
@@ -412,8 +482,9 @@ class ResearchStore:
     def conversation_messages(self, conversation_id: str) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT * FROM conversation_messages WHERE conversation_id=? ORDER BY message_id",
-                (conversation_id,),
+                """SELECT * FROM conversation_messages WHERE conversation_id=? OR message_id IN
+                (SELECT message_id FROM inherited_messages WHERE conversation_id=?) ORDER BY message_id""",
+                (conversation_id, conversation_id),
             ).fetchall()
         return [
             dict(row) | {"source_chunk_ids": json.loads(row["source_chunk_ids_json"])}
@@ -560,10 +631,11 @@ class ResearchStore:
     def conversation_tasks(self, conversation_id: str) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
-                """SELECT t.* FROM research_tasks t WHERE t.conversation_id=?
+                """SELECT t.* FROM research_tasks t WHERE t.conversation_id=? OR t.task_id IN
+                (SELECT task_id FROM inherited_tasks WHERE conversation_id=?)
                 ORDER BY (SELECT MIN(m.message_id) FROM conversation_messages m
                           WHERE m.task_id=t.task_id AND m.role='user'),t.created_at,t.task_id""",
-                (conversation_id,),
+                (conversation_id, conversation_id),
             ).fetchall()
         return [dict(row) for row in rows]
 

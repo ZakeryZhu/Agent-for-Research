@@ -113,6 +113,55 @@ def test_search_read_and_cite_preserve_evidence_without_model_calls(literature):
         tools.call("citation_get", {"chunk_id": "doc_mcp_fixture_chunk_nonexistent"})
 
 
+@pytest.mark.parametrize(
+    "fields,expected",
+    [
+        ({"DOI": "10.1177/1461445606061881"}, "10.1177/1461445606061881"),
+        ({"doi": "10.1000/Legacy"}, "10.1000/Legacy"),
+        (
+            {"DOI": " 10.48550/arXiv.1706.03762 ", "doi": "old"},
+            "10.48550/arXiv.1706.03762",
+        ),
+        ({"DOI": "  ", "doi": "10.1000/Fallback"}, "10.1000/Fallback"),
+        ({"DOI": None, "doi": " "}, None),
+        ({}, None),
+    ],
+)
+def test_citation_get_doi_from_synced_metadata(literature, fields, expected):
+    rt, record, _ = literature
+    rt.registry.reconcile([record | fields])
+    tools = ResearchTools(rt)
+    for args in ({"document_id": "doc_mcp_fixture"}, {"chunk_id": "mcp_chunk_0"}):
+        citation = tools.call("citation_get", args)
+        metadata = citation["records"][0]["metadata"]
+        assert "DOI" not in metadata
+        assert "path" not in metadata
+        if expected is None:
+            assert "doi" not in metadata
+        else:
+            assert metadata["doi"] == expected
+
+
+def test_citation_doi_survives_chat_compaction(literature):
+    from zotero_research.client_results import INLINE_BYTES, inline_json, inline_result
+
+    rt, record, _ = literature
+    doi = "10.48550/arXiv.1706.03762"
+    # At the inline limit the authors fit alone but leave no room for the DOI.
+    authors = [f"Researcher {i:04d} A" for i in range(287)]
+    rt.registry.reconcile([record | {"DOI": doi, "authors": authors}])
+    tools = ResearchTools(rt)
+    for args in ({"document_id": "doc_mcp_fixture"}, {"chunk_id": "mcp_chunk_0"}):
+        citation = tools.call("citation_get", args)
+        assert citation["records"][0]["metadata"]["authors"] == authors
+        page = inline_result("citation_get", citation, 0)
+        assert page["metadata_truncated"] and page["record_count"] == 1
+        assert len(inline_json(page).encode()) <= INLINE_BYTES
+        assert page["records"][0]["metadata"]["doi"] == doi
+        assert page["records"][0]["source"]["document_id"] == "doc_mcp_fixture"
+        assert not page["independently_verified"]
+
+
 def test_revoked_sources_and_other_profiles_cannot_be_read(literature):
     rt, _, _ = literature
     tools = ResearchTools(rt)

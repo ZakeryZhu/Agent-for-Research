@@ -11,20 +11,28 @@ import sys
 
 from .paths import atomic_json, home_path
 from .client_packages import package_for
-from .client_permissions import LEGACY_MODES, MODES
+from .client_native import choices, selected, FULL, FOLLOW
 from .client_process import ClientError
+from . import deepseek_defaults as dsh
+
+
+class PermissionChanged(ClientError):
+    """The turn's original permission scope must no longer be used."""
+
 
 CLIENTS = {
     "codex": "Codex",
     "claude": "Claude Code",
     "antigravity": "Antigravity",
     "deepseek": "DeepSeek Harness",
+    "workbuddy": "WorkBuddy",
 }
 COMMANDS = {
     "codex": "codex",
     "claude": "claude",
     "antigravity": "agy",
     "deepseek": "dsh",
+    "workbuddy": "workbuddy",
 }
 
 
@@ -67,6 +75,10 @@ def _mac_fallbacks(kind: str) -> Iterator[Path]:
 
 
 def missing_hint(kind: str, override: str) -> str | None:
+    if kind == "workbuddy":
+        from .workbuddy_install import MISSING
+
+        return MISSING
     if sys.platform == "darwin" and kind == "antigravity" and not override:
         # The desktop application and its helpers cannot serve `agy acp`.
         for root in (Path("/Applications"), Path.home() / "Applications"):
@@ -105,6 +117,10 @@ def executable(kind: str, override: str = "") -> str | None:
         if found:
             candidates.append(Path(found))
         user = Path.home()
+        if kind == "workbuddy":
+            from .workbuddy_install import candidates as wb_candidates
+
+            candidates.extend(wb_candidates())
         if kind == "deepseek":
             from .client_harness import candidates as harness_candidates
 
@@ -154,6 +170,11 @@ def executable(kind: str, override: str = "") -> str | None:
     extra = _mac_fallbacks(kind) if sys.platform == "darwin" and not override else ()
     managed = _managed_candidates(kind) if not override else ()
     for path in chain(candidates, extra, managed):
+        if kind == "workbuddy":
+            from .workbuddy_install import bundle
+
+            if not bundle(path):
+                continue
         if path.is_file() and (
             (kind == "deepseek" and path.suffix == ".js" and shutil.which("node"))
             or (
@@ -177,48 +198,70 @@ BROWSER_APPS = {
 def read(directory: Path) -> dict:
     path = directory / "clients.json"
     data = json.loads(path.read_text("utf-8")) if path.exists() else {}
-    return {
-        "default": data.get("default", "api"),
-        "clients": {
-            kind: {
-                "enabled": True,
-                "executable": "",
-                "model": "",
-                "effort": "",
-                "permission_revision": 0,
-                "permission_mode": "native"
-                if kind in data.get("clients", {})
-                else "ask",
-                **data.get("clients", {}).get(kind, {}),
-            }
-            for kind in CLIENTS
-        },
-    }
+    previous = data.get("clients", {})
+    result = {}
+    for kind in CLIENTS:
+        cfg = {
+            "executable": "",
+            "model": "",
+            "effort": "",
+            "permission_revision": 0,
+            "permission_mode": FOLLOW,
+            "show_thread": True,
+            **previous.get(kind, {}),
+        }
+        if kind == "codex":
+            # Legacy flags must not resurrect the retired standalone route.
+            cfg["desktop_connection"] = True
+            cfg.setdefault("desktop_epoch", 0)
+            if type(cfg["desktop_epoch"]) is not int or cfg["desktop_epoch"] < 0:
+                raise ClientError("客户端设置无效。")
+        if cfg.get("enabled") is False:
+            # Restore the menu entry, never an older disabled client's grants.
+            cfg.pop("browser_grants", None)
+            cfg["permission_mode"] = "ask"
+            cfg["permission_revision"] += 1
+            if kind == "codex":
+                cfg["desktop_epoch"] += 1
+        cfg["enabled"] = True
+        if type(cfg["show_thread"]) is not bool:
+            raise ClientError("客户端设置无效。")
+        raw_mode = cfg["permission_mode"]
+        if raw_mode == "auto" and cfg.get("permission_policy_version") != 3:
+            raw_mode = "native"
+        cfg["permission_mode"] = selected(kind, raw_mode)
+        result[kind] = cfg
+    return {"default": data.get("default", "api"), "clients": result}
 
 
 def public(directory: Path) -> dict:
     data = read(directory)
     for kind, cfg in data["clients"].items():
         found = executable(kind, cfg["executable"])
-        grants = cfg.pop("browser_grants", {})
-        cfg["allowed_browsers"] = {
-            app: name
-            for app, name in BROWSER_APPS.items()
-            if isinstance(grants, dict) and app in grants
-        }
+        cfg.pop("browser_grants", None)
         if not found and (hint := missing_hint(kind, cfg["executable"])):
             cfg["missing_hint"] = hint
         if not found and not cfg["executable"] and (package := package_for(kind)):
             cfg["install"] = {"version": package.version, "size": package.size}
         cfg.update(
             name=CLIENTS[kind],
-            permission_modes=list(MODES),
-            permission_policy_version=2,
+            permission_modes=list(choices(kind)),
+            permission_policy_version=3,
             detected=found,
             installed=bool(found),
             login_supported=not is_harness_runtime(kind, found),
             model_options_supported=True,
         )
+        if kind == "deepseek" and dsh.supported(found):
+            try:
+                mode, revision = dsh.current()
+                cfg.update(
+                    permission_mode=mode,
+                    permission_modes=list(dsh.MODES_DSH),
+                    desktop_permission_revision=revision,
+                )
+            except ClientError as exc:
+                cfg.update(desktop_permission_error=str(exc))
     return data
 
 
@@ -243,7 +286,9 @@ def check_scope(directory: Path, kind: str, expected: tuple):
             return
     except (OSError, KeyError, TypeError, ValueError):
         pass
-    raise ClientError("客户端授权设置已更改，请重新发起任务。")
+    raise PermissionChanged(
+        "客户端权限已更改，本轮已中断。发送“继续”可按新权限接着处理。"
+    )
 
 
 def browser_access(
@@ -254,7 +299,9 @@ def browser_access(
     data = read(directory)
     cfg = data["clients"][kind]
     if not cfg["enabled"] or app not in BROWSER_APPS:
-        raise ClientError("客户端授权设置已更改，请重新发起任务。")
+        raise PermissionChanged(
+            "客户端权限已更改，本轮已中断。发送“继续”可按新权限接着处理。"
+        )
     grants = cfg.setdefault("browser_grants", {})
     if not isinstance(grants, dict):
         raise ClientError("客户端设置无效。")
@@ -276,6 +323,7 @@ def save(directory: Path, payload: dict) -> dict:
         raise ClientError("客户端设置无效。")
     result: dict = {"default": default, "clients": {}}
     previous = prior["clients"]
+    sync = None
     for kind in CLIENTS:
         old = previous[kind]
         item = payload["clients"].get(kind, {})
@@ -285,15 +333,35 @@ def save(directory: Path, payload: dict) -> dict:
         expected = item.get("expected_permission_revision", revision)
         if type(expected) is not int or revision != expected:
             raise ClientError("客户端授权设置已在其他窗口更改，请重新打开设置。")
+        revoke_legacy = item.get("enabled") is False
         cfg: dict = {
-            "enabled": item.get("enabled", old["enabled"]),
+            "enabled": True,
             "permission_revision": revision,
         }
         # An older XPI may update model settings without sending this field.
         mode = item.get("permission_mode", previous[kind]["permission_mode"])
-        if mode not in MODES + LEGACY_MODES:
-            raise ClientError("客户端授权偏好无效。")
+        if kind == "deepseek" and item.get("desktop_permission_revision") is not None:
+            if not dsh.supported(executable(kind, old["executable"])):
+                raise ClientError(dsh.STALE)
+            if item.get("change_desktop_default") is True:
+                sync = (
+                    mode,
+                    item["desktop_permission_revision"],
+                    item.get("confirm_full_access"),
+                )
+            # The local permission revision identifies an existing session.
+            # Changing only the desktop default must not invalidate that binding.
+            mode = old["permission_mode"]
+        if mode not in choices(kind):
+            raise ClientError("请使用新版插件提供的原生权限选项。")
+        if revoke_legacy:
+            mode = selected(kind, "ask")
+        cfg["permission_policy_version"] = 3
         cfg["permission_mode"] = mode
+        visible = item.get("show_thread", old["show_thread"])
+        if type(visible) is not bool:
+            raise ClientError("客户端设置无效。")
+        cfg["show_thread"] = visible
         for field, limit in (("executable", 2048), ("model", 180), ("effort", 64)):
             value = item.get(field, old[field])
             if (
@@ -309,11 +377,10 @@ def save(directory: Path, payload: dict) -> dict:
                 "未找到可执行文件，请选择客户端程序本身，不要填写命令行参数。"
             )
         if (
-            mode == "full"
+            mode in FULL
             and (
-                previous[kind]["permission_mode"] != "full"
+                previous[kind]["permission_mode"] != mode
                 or previous[kind]["executable"] != cfg["executable"]
-                or (cfg["enabled"] and not old["enabled"])
             )
             and item.get("confirm_full_access") is not True
         ):
@@ -330,15 +397,41 @@ def save(directory: Path, payload: dict) -> dict:
             ):
                 raise ClientError("客户端授权设置已在其他窗口更改，请重新打开设置。")
             del grants[revoke]
-        changed = permission_scope(cfg) != permission_scope(old)
+        changed = revoke_legacy or permission_scope(cfg) != permission_scope(old)
         if grants and not changed:
             cfg["browser_grants"] = grants
+        if kind == "codex":
+            if type(item.get("desktop_connection", True)) is not bool:
+                raise ClientError("客户端设置无效。")
+            cfg["desktop_connection"] = True
+            # A mode change interrupts the active turn but keeps its desktop chat.
+            # Only the backend advances this counter, never a submitted form.
+            retire_chat = (
+                revoke_legacy
+                or revoke is not None
+                or cfg["executable"] != old["executable"]
+                or visible != old["show_thread"]
+            )
+            cfg["desktop_epoch"] = old["desktop_epoch"] + int(retire_chat)
         if changed or revoke is not None:
             cfg["permission_revision"] += 1
         result["clients"][kind] = cfg
-    if default != "api" and not result["clients"][default]["enabled"]:
-        raise ClientError("默认客户端必须处于启用状态。")
-    atomic_json(directory / "clients.json", result)
+    with dsh.lock:
+        changed_default = dsh.update(*sync) if sync else None
+        try:
+            atomic_json(directory / "clients.json", result)
+        except BaseException:
+            dsh.rollback(changed_default)
+            raise
+    from .client_links import release
+
+    for kind, old in previous.items():
+        new = result["clients"][kind]
+        if (
+            permission_scope(old) != permission_scope(new)
+            or old.get("show_thread") != new["show_thread"]
+        ):
+            release(directory, kind)
     return public(directory)
 
 

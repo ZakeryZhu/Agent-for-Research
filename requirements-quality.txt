@@ -3,3 +3,5 @@ ruff==0.17.6
 import-linter==2.17
 grimp==3.20
 vulture==2.16
+# Pyright checks the Windows launcher even on Linux.
+distlib==0.4.0

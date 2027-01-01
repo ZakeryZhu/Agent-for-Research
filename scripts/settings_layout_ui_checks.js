@@ -137,9 +137,13 @@ async function runChecks() {
       tab('models').tabIndex === 0 && tab('interface').tabIndex === -1
     );
     check(
-      'Every tab has a vector icon and Web search uses its concise localized name',
-      [...root.querySelectorAll('[role=tab]')].every((node) =>
-        node.querySelector('svg[aria-hidden=true] path')
+      'All tabs have text labels and Web search uses its concise localized name',
+      [...root.querySelectorAll('[role=tab]')].every(
+        (node) =>
+          node.querySelector('span')?.textContent &&
+          node
+            .querySelector('svg[aria-hidden=true][focusable=false] path')
+            ?.getTotalLength() > 0
       ) && tab('online').textContent === (en ? 'Web search' : '联网检索')
     );
     const api = root.querySelector('.zra-service-settings');
@@ -148,27 +152,25 @@ async function runChecks() {
     check(
       'Saved BigModel defaults follow the UI language across settings and chat',
       glm.querySelector('.zra-card-heading strong').textContent === glmLabel &&
-        glm.querySelector('.zra-provider-trigger').textContent === glmLabel &&
-        glm.querySelector('[data-provider=zhipu]').textContent === glmLabel &&
-        glm.querySelector('[data-field=name]').value === glmLabel &&
+        !glm.querySelector('.zra-provider') &&
+        glm.querySelector('.zra-service-extra [data-field=name]').value ===
+          glmLabel &&
         app.chatModelTitle(glmModel).includes(glmLabel)
     );
     check(
       'Model summaries distinguish one model from multiple models',
-      glm.querySelector('.zra-card-caption').textContent ===
-        (en ? '1 model added' : '已添加 1 个模型') + ' · glm-5.3-flash' &&
-        api
-          .querySelector('[data-connection-id=sf] .zra-card-caption')
-          .textContent.startsWith(en ? '2 models added' : '已添加 2 个模型')
+      glm.querySelector('.zra-card-caption').textContent === 'glm-5.3-flash' &&
+        api.querySelector('[data-connection-id=sf] .zra-card-caption')
+          .textContent === (en ? '2 models configured' : '已配置 2 个模型')
     );
     const kimi = api.querySelector('[data-connection-id=kimi-legacy]');
     const kimiTitle = kimi.querySelector('.zra-card-heading strong');
     check(
       'Known Moonshot endpoint replaces the generic legacy title',
       kimiTitle.textContent === 'Moonshot (Kimi)' &&
-        !kimi.querySelector('.zra-settings-badge').hidden
+        !kimi.querySelector('.zra-settings-badge')
     );
-    const alias = kimi.querySelector('[data-field=name]');
+    const alias = kimi.querySelector('.zra-service-extra [data-field=name]');
     alias.value = 'My Kimi';
     alias.dispatchEvent(new win.Event('input', { bubbles: true }));
     check(
@@ -177,15 +179,12 @@ async function runChecks() {
     );
     alias.value = '自定义服务';
     alias.dispatchEvent(new win.Event('input', { bubbles: true }));
-    const menu = api.querySelector('.zra-provider');
-    const trigger = menu.querySelector('button');
-    const provider = menu.querySelector('select');
     const key = api.querySelector('[data-field=api_key]');
     check(
-      'API and four direct clients are in Model services',
+      'API and five direct clients are in Model services',
       root.querySelectorAll(
         '#zra-panel-models details.zra-client-card:not([open])'
-      ).length === 4 && !root.querySelector('[data-action=save-clients]')
+      ).length === 5 && !root.querySelector('[data-action=save-clients]')
     );
     const clientIcons = [
       ...root.querySelectorAll('.zra-client-card summary img')
@@ -195,9 +194,16 @@ async function runChecks() {
       'client icons'
     );
     check(
-      'All four clients show bundled vector brand icons',
-      clientIcons.length === 4 &&
-        clientIcons.every((icon) => icon.src.endsWith('.svg'))
+      'All five clients show the corresponding bundled brand icons',
+      clientIcons.length === 5 &&
+        clientIcons.every((icon) => {
+          const id = icon.closest('[data-client]').dataset.client;
+          return icon.src.endsWith(
+            '/' +
+              id +
+              (['deepseek', 'workbuddy'].includes(id) ? '.png' : '.svg')
+          );
+        })
     );
     check(
       'Redundant descriptions are absent',
@@ -220,7 +226,7 @@ async function runChecks() {
     const fetch = card.querySelector('[data-action=fetch-models]');
     const search = card.querySelector('[data-field=model-search]');
     const apply = card.querySelector('[data-action=apply-model-selection]');
-    const rects = [trigger, key, fetch, search].map((node) =>
+    const rects = [key, fetch, search].map((node) =>
       node.getBoundingClientRect()
     );
     report.serviceGeometry = rects.map((r) => r.toJSON());
@@ -230,19 +236,34 @@ async function runChecks() {
     });
     await screenshot('settings-models.png');
     check(
-      'Fetch and add actions are grouped with the search field',
-      fetch.previousElementSibling === search &&
-        fetch.nextElementSibling === apply &&
-        Math.abs(rects[2].top - rects[3].top) < 1 &&
-        rects.every((r) => Math.abs(r.height - rects[0].height) < 1)
+      'Saved provider has one key field and a left-aligned Fetch models action',
+      !card.querySelector('.zra-provider') &&
+        !apply &&
+        fetch.nextElementSibling === search &&
+        Math.abs(rects[1].top - rects[2].top) < 1 &&
+        rects[0].width >= rects[2].width
     );
     check(
       'Model list is collapsed and has no default or per-model test actions',
-      !api.querySelector('.zra-model-manager').open &&
+      !api.querySelector('.zra-model-manager, [data-manual-model]') &&
+        !!api.querySelector('[data-action=edit-chat-model]') &&
         !api.querySelector(
           '[data-action=default-chat-model],[data-action=test-chat-model]'
         )
     );
+    const addConnection = api.querySelector('[data-action=add-connection]');
+    const beforeAdd = api.querySelectorAll('.zra-service-card').length;
+    addConnection.click();
+    await wait(
+      () => api.querySelectorAll('.zra-service-card').length === beforeAdd + 1,
+      'create one editable provider'
+    );
+    const draft = [...api.querySelectorAll('.zra-service-card')].at(-1);
+    check('Adding a provider opens an editable card', draft.open);
+    const menu = draft.querySelector('.zra-provider');
+    const trigger = menu.querySelector('button');
+    const provider = menu.querySelector('select');
+    const draftKey = draft.querySelector('[data-field=api_key]');
     trigger.click();
     const options = [...menu.querySelectorAll('[data-provider]')];
     await wait(
@@ -259,22 +280,22 @@ async function runChecks() {
         trigger.getAttribute('aria-expanded') === 'true'
     );
     await screenshot('settings-providers.png');
-    key.value = 'fixture-draft';
+    draftKey.value = 'fixture-draft';
     options.find((o) => o.dataset.provider === 'gemini').click();
     await wait(() => provider.value === 'gemini', 'selection');
     check(
       'Provider selection loads its URL and clears the prior key',
-      api.querySelector('[data-field=base_url]').value ===
+      draft.querySelector('[data-field=base_url]').value ===
         'https://generativelanguage.googleapis.com/v1beta/openai' &&
-        !key.value &&
+        !draftKey.value &&
         trigger.textContent === 'Google Gemini' &&
         trigger.getAttribute('aria-expanded') === 'false'
     );
-    key.value = 'fixture-unsaved-draft';
-    summary.click();
+    draftKey.value = 'fixture-unsaved-draft';
+    draft.querySelector('summary').click();
     check(
       'Collapsing a provider retains its in-progress key',
-      !card.open && key.value === 'fixture-unsaved-draft'
+      !draft.open && draftKey.value === 'fixture-unsaved-draft'
     );
     await pick('interface');
     const field = (name) => root.querySelector('[data-field=' + name + ']');
@@ -286,7 +307,11 @@ async function runChecks() {
     check(
       'Appearance shows language, three themes and colors, font and 14 sizes',
       root.querySelectorAll('#zra-ui-language input').length === 3 &&
-        field('interface-theme').options.length === 3 &&
+        root.querySelectorAll('[data-field=interface-theme][type=radio]')
+          .length === 3 &&
+        root.querySelectorAll('.zra-appearance-row').length === 6 &&
+        root.querySelectorAll('[data-field=chat-background]').length === 12 &&
+        !root.querySelector('#zra-panel-interface .zra-help') &&
         root.querySelectorAll('input[type=color]').length === 3 &&
         field('interface-font').options.length === 20 &&
         field('chat-font-size').options.length === 14
@@ -302,8 +327,60 @@ async function runChecks() {
     );
     // Include the first pixel past each layout breakpoint plus the pane padding.
     const widths = [
-      290, 320, 355, 400, 437, 475, 550, 555, 600, 640, 700, 705, 740, 920
+      290, 320, 355, 400, 437, 440, 441, 475, 550, 555, 600, 620, 621, 640, 650,
+      651, 700, 705, 740, 920
     ];
+    check(
+      'Five distinct navigation icons',
+      new Set(buttons.map((n) => n.querySelector('path').getAttribute('d')))
+        .size === 5
+    );
+    win.resizeTo(Math.max(win.outerWidth, 1080), win.outerHeight);
+    await sleep(180);
+    for (const theme of ['dark', 'light']) {
+      root
+        .querySelector('[data-field=interface-theme][value=' + theme + ']')
+        .click();
+      for (const width of [320, 550, 700, 800]) {
+        root.style.width = width + 'px';
+        const visible = width > (en ? 620 : 440);
+        check(
+          'Navigation icon layout ' + theme + ' ' + width,
+          buttons.every((button) => {
+            const icon = button.querySelector('svg');
+            const rect = icon.getBoundingClientRect();
+            const label = button.querySelector('span').getBoundingClientRect();
+            const style = win.getComputedStyle(icon);
+            return visible
+              ? rect.width === 16 &&
+                  rect.height === 16 &&
+                  Math.abs(label.left - rect.right - 6) < 1 &&
+                  style.stroke === win.getComputedStyle(button).color &&
+                  style.pointerEvents === 'none'
+              : !rect.width && !rect.height;
+          })
+        );
+        if (width === 800 || (theme === 'light' && width === 320))
+          await screenshot('nav-' + theme + '-' + width + '.png');
+      }
+    }
+    for (const button of buttons.slice(1).concat(buttons[0])) {
+      const icon = button.querySelector('svg').getBoundingClientRect();
+      const target = win.document.elementFromPoint(icon.x + 8, icon.y + 8);
+      check('Icon hit target ' + button.dataset.settingsTab, target === button);
+      target.click();
+      await wait(
+        () => button.getAttribute('aria-selected') === 'true',
+        button.dataset.settingsTab
+      );
+      check(
+        'Click selects one panel ' + button.dataset.settingsTab,
+        button.getAttribute('aria-selected') === 'true' &&
+          !win.document.getElementById(button.getAttribute('aria-controls'))
+            .hidden &&
+          root.querySelectorAll('[role=tabpanel]:not([hidden])').length === 1
+      );
+    }
     report.navigation = [];
     for (const { value } of field('interface-font').options) {
       change('interface-font', value);
@@ -313,7 +390,8 @@ async function runChecks() {
           const label = button.querySelector('span');
           const lineHeight = parseFloat(win.getComputedStyle(label).lineHeight);
           return (
-            label.scrollHeight > lineHeight + 1 ||
+            label.getBoundingClientRect().height >
+              lineHeight * (en ? 1 : 2) + 1 ||
             label.scrollWidth > label.clientWidth + 1 ||
             button.scrollWidth > button.clientWidth + 1
           );
@@ -332,10 +410,9 @@ async function runChecks() {
       }
     }
     check(
-      'Every font keeps complete, single-line tab labels at all pane widths',
+      'Labels fit at all widths and English tab names stay on one line',
       !report.navigation.length
     );
-    win.resizeTo(Math.max(win.outerWidth, 1080), win.outerHeight);
     root.style.width = '740px';
     change('interface-font', 'verdana');
     await screenshot('settings-verdana.png');
@@ -343,7 +420,15 @@ async function runChecks() {
     change('interface-font', initialFont);
     app.show(main);
     const view = app.views.get(main);
-    change('interface-theme', 'dark');
+    check(
+      'New profiles start with white chat backgrounds',
+      root.querySelector('[data-field=chat-background]:checked').value ===
+        'white' &&
+        view.box.dataset.chatBackground === 'white' &&
+        main.getComputedStyle(view.box).backgroundColor === 'rgb(255, 255, 255)'
+    );
+    root.querySelector('[data-field=chat-background][value=mist]').click();
+    root.querySelector('[data-field=interface-theme][value=dark]').click();
     change('interface-background', '#222329', 'input');
     change('interface-foreground', '#f7f6f5', 'input');
     change('interface-accent', '#4a7eff', 'input');
@@ -357,6 +442,122 @@ async function runChecks() {
         /Georgia/.test(view.box.style.getPropertyValue('--interface-font')) &&
         view.box.style.getPropertyValue('--zra-text-size') === '24px'
     );
+    const backgrounds = [
+      ...root.querySelectorAll('[data-field=chat-background]')
+    ];
+    const fills = new Set(),
+      effortFills = new Set();
+    const messages = ['user', 'assistant'].map((role, i) => {
+      const row = view.createItem({ role, id: 70100 + i });
+      row.body.textContent = 'Sample';
+      view.flow.append(row.article);
+      return row;
+    });
+    const sidebar = main.document.getElementById('zra-sidebar');
+    const previousWidth = sidebar.style.width;
+    for (const width of [320, 360, 400, 460]) {
+      sidebar.style.width = width + 'px';
+      const tools = view.send.parentElement;
+      const bar = tools.getBoundingClientRect();
+      const send = view.send.getBoundingClientRect();
+      check(
+        'Send stays at the bottom right at ' + width + ' px',
+        Math.abs(send.right - bar.right) < 1 &&
+          Math.abs(send.bottom - bar.bottom) < 1 &&
+          send.width === 30 &&
+          send.height === 30 &&
+          [...tools.children].every(
+            (el) =>
+              el === view.send || el.getBoundingClientRect().right <= send.left
+          )
+      );
+    }
+    sidebar.style.width = previousWidth;
+    const progress = view.progress;
+    view.flow.append(progress);
+    progress.hidden = false;
+    for (const radio of backgrounds) {
+      radio.click();
+      const style = main.getComputedStyle(view.box);
+      const glass = radio.value !== 'white';
+      check(
+        'Live chat background ' + radio.value,
+        radio.checked &&
+          app.getPref('chatBackground', 'white') === radio.value &&
+          root.style.getPropertyValue('--paper') === '#222329' &&
+          (glass
+            ? style.backgroundImage.includes('radial-gradient') &&
+              view.box.style.getPropertyValue('--paper') === '#222329'
+            : style.backgroundImage === 'none' &&
+              style.backgroundColor === 'rgb(255, 255, 255)' &&
+              style.color === 'rgb(34, 34, 34)')
+      );
+      check(
+        'No gray panel behind either message with ' + radio.value,
+        messages.every((row) =>
+          [row.article, row.body].every((el) => {
+            const paint = main.getComputedStyle(el);
+            return (
+              paint.backgroundColor === 'rgba(0, 0, 0, 0)' &&
+              paint.backgroundImage === 'none' &&
+              paint.boxShadow === 'none'
+            );
+          })
+        )
+      );
+      const panel = main.getComputedStyle(progress);
+      const toggle = main.getComputedStyle(view.progressToggle);
+      check(
+        'Progress follows the chat background ' + radio.value,
+        glass
+          ? panel.backgroundImage.includes('linear-gradient') &&
+              panel.backdropFilter.includes('blur(') &&
+              toggle.backgroundColor === 'rgba(0, 0, 0, 0)'
+          : panel.backgroundImage === 'none' && panel.backdropFilter === 'none'
+      );
+      const sendStyle = main.getComputedStyle(view.send);
+      check(
+        'Borderless glass send button ' + radio.value,
+        sendStyle.backdropFilter.includes('blur(') &&
+          sendStyle.borderTopWidth === '0px' &&
+          sendStyle.boxShadow !== 'none' &&
+          sendStyle.color === style.color &&
+          sendStyle.backgroundImage.includes('radial-gradient') &&
+          sendStyle.backgroundImage.includes('linear-gradient') &&
+          main.getComputedStyle(view.send, '::before').pointerEvents ===
+            'none' &&
+          main
+            .getComputedStyle(view.send, '::before')
+            .backgroundImage.includes('radial-gradient')
+      );
+      const rim = main.getComputedStyle(view.composer, '::before');
+      check(
+        'Composer outline follows the background ' + radio.value,
+        glass
+          ? rim.backgroundImage.includes('linear-gradient') &&
+              rim.maskComposite === 'exclude' &&
+              rim.pointerEvents === 'none'
+          : rim.content === 'none'
+      );
+      fills.add(style.backgroundImage);
+      const effort = main.getComputedStyle(view.effortChoices);
+      check(
+        'Reasoning background follows ' + radio.value,
+        glass
+          ? effort.backgroundImage.includes('radial-gradient')
+          : effort.backgroundImage === 'none' &&
+              effort.backgroundColor === 'rgb(255, 255, 255)'
+      );
+      effortFills.add(effort.backgroundImage);
+    }
+    check(
+      'Each preset has a distinct background',
+      fills.size === backgrounds.length &&
+        effortFills.size === backgrounds.length
+    );
+    progress.hidden = true;
+    progress.remove();
+    messages.forEach((row) => row.article.remove());
     change('interface-font', 'yahei');
     check(
       'A named Chinese font updates the settings and chat',
@@ -373,28 +574,33 @@ async function runChecks() {
           .getPropertyValue('--interface-font')
           .startsWith("'Times New Roman'")
     );
-    root.querySelector('.zra-appearance-reset').click();
-    await wait(() => field('interface-theme').value === 'light', 'reset');
     check(
-      'Reset restores default appearance',
+      'No reset action appears in the appearance panel',
+      !root.querySelector('.zra-appearance-reset') &&
+        !/恢复默认外观|重置外观|Reset appearance/i.test(root.textContent)
+    );
+    root.querySelector('[data-field=interface-theme][value=light]').click();
+    change('interface-font', 'system');
+    change('chat-font-size', '17');
+    root.querySelector('[data-field=chat-background][value=white]').click();
+    check(
+      'Individual appearance controls remain usable',
       root.style.getPropertyValue('--paper') === '#ffffff' &&
         view.font.value === '17' &&
-        app.getPref('interfaceColor-accent') === ''
+        app.getPref('interfaceFont') === 'system' &&
+        view.box.dataset.chatBackground === 'white'
     );
     await screenshot('settings-appearance.png');
     await pick('models');
-    summary.click();
+    draft.querySelector('summary').click();
     check(
       'Tabs preserve unsaved inputs',
-      provider.value === 'gemini' && key.value === 'fixture-unsaved-draft'
+      provider.value === 'gemini' && draftKey.value === 'fixture-unsaved-draft'
     );
-    trigger.click();
-    await wait(
-      () => trigger.getAttribute('aria-expanded') === 'true',
-      'reopen'
+    check(
+      'Chosen provider leaves one card with no duplicate selector',
+      !draft.querySelector('.zra-provider-field')
     );
-    options.find((o) => o.dataset.provider === 'deepseek').click();
-    await wait(() => provider.value === 'deepseek', 'restore selection');
     const client = root.querySelector('.zra-client-card');
     client.querySelector('summary').click();
     check(
@@ -403,14 +609,6 @@ async function runChecks() {
         client.querySelectorAll('[data-action=check-client]').length === 1
     );
     client.querySelector('summary').click();
-    const addConnection = api.querySelector('[data-action=add-connection]');
-    addConnection.click();
-    await wait(
-      () => api.querySelectorAll('.zra-service-card').length > 1,
-      'add provider'
-    );
-    const draft = [...api.querySelectorAll('.zra-service-card')].at(-1);
-    check('Adding a provider opens an editable card', draft.open);
     draft.querySelector('[data-action=remove-connection]').click();
     await wait(() => !draft.isConnected, 'remove provider draft');
     for (const width of [320, 550, 700]) {
@@ -423,6 +621,18 @@ async function runChecks() {
         'skills'
       ]) {
         await pick(id);
+        if (id === 'models' || id === 'skills') {
+          const titles = [...root.querySelectorAll('h2')].filter(
+            (el) => el.getBoundingClientRect().width
+          );
+          check(
+            id + ' headings use black on light backgrounds',
+            titles.length === (id === 'skills' ? 1 : 2) &&
+              titles.every(
+                (el) => win.getComputedStyle(el).color === 'rgb(0, 0, 0)'
+              )
+          );
+        }
         check(
           id + ' fits ' + width + ' px',
           root.scrollWidth <= root.clientWidth + 1
@@ -433,11 +643,13 @@ async function runChecks() {
       const tabs = [...root.querySelectorAll('[role=tab]')];
       const [first] = tabs.map((node) => node.getBoundingClientRect());
       check(
-        'All tabs have equal dimensions at ' + width + ' px',
+        'Tab heights match and non-English columns stay equal at ' +
+          width +
+          ' px',
         tabs.every((node) => {
           const rect = node.getBoundingClientRect();
           return (
-            Math.abs(rect.width - first.width) <= 1 &&
+            (en || Math.abs(rect.width - first.width) <= 1) &&
             Math.abs(rect.height - first.height) <= 1 &&
             node.scrollHeight <= node.clientHeight + 1
           );
@@ -454,13 +666,12 @@ async function runChecks() {
         ? channels.slice(0, 3).map((n) => n * 255)
         : channels.slice(0, 3);
       check(
-        'Selected tab is light gray with normal font weight at ' +
+        'Selected tab has a white face, colored inset ring and bold label at ' +
           width +
           ' px',
-        gray.every((n) => n >= 210 && n <= 247) &&
-          Math.max(...gray) - Math.min(...gray) < 1 &&
-          Number.parseFloat(selected.borderBottomWidth) >= 1 &&
-          selected.fontWeight === '400'
+        gray.every((n) => n >= 253) &&
+          selected.boxShadow.includes('inset') &&
+          Number(selected.fontWeight) >= 600
       );
     }
     check(

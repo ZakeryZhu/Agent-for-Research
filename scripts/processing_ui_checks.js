@@ -141,9 +141,9 @@ async function runChecks() {
     );
     check(
       'Processing roles have requested order',
-      [...processing.querySelectorAll(':scope > fieldset')]
+      [...processing.querySelectorAll('.zra-processing-list > fieldset')]
         .map((n) => n.dataset.role)
-        .join(',') === 'rerank,embedding,ocr'
+        .join(',') === 'ocr,embedding,rerank'
     );
     check(
       'Old global save controls and automatic PDF blurb removed',
@@ -168,6 +168,51 @@ async function runChecks() {
       save = root.querySelector('[data-action=save-mineru]'),
       ocr = root.querySelector('[data-action=toggle-ocr]'),
       vector = root.querySelector('[data-action=toggle-vector]');
+    const ocrHeading = ocr.closest('.zra-processing-heading');
+    const modes = ocrHeading.querySelector('.zra-ocr-modes');
+    const ocrWidth = root.style.width;
+    for (const width of [320, 570, 700]) {
+      root.style.width = width + 'px';
+      await frame();
+      const y = (node) => {
+        const r = node.getBoundingClientRect();
+        return r.top + r.height / 2;
+      };
+      const narrow = width === 320;
+      for (const row of processing.querySelectorAll(
+        '.zra-processing-heading'
+      )) {
+        const title = row.querySelector('h3').getBoundingClientRect();
+        const help = row
+          .querySelector('.zra-help-trigger')
+          .getBoundingClientRect();
+        const toggle = row
+          .querySelector('[role=switch]')
+          .getBoundingClientRect();
+        check(
+          'Help remains at the top right of ' +
+            row.querySelector('h3').textContent +
+            ' ' +
+            width,
+          help.width > 0 &&
+            help.left >= title.right - 1 &&
+            help.top < title.top + 8 &&
+            help.right < toggle.left
+        );
+      }
+      check(
+        'OCR title, mode and switch fit ' + width + 'px',
+        ocrHeading.scrollWidth <= ocrHeading.clientWidth + 1 &&
+          (narrow
+            ? modes.getBoundingClientRect().top >=
+              ocr.getBoundingClientRect().bottom - 1
+            : [ocrHeading.querySelector('h3'), ocr].every(
+                (el) => Math.abs(y(el) - y(modes)) < 3
+              ))
+      );
+    }
+    root.style.width = ocrWidth;
+    await frame();
     const rerank = root.querySelector('[data-role=rerank]');
     const rerankSwitch = rerank.querySelector('[data-action=toggle-rerank]');
     const choose = rerank.querySelector('[data-action=choose-role-model]');
@@ -189,15 +234,39 @@ async function runChecks() {
         vector.getAttribute('aria-checked') === 'true' &&
         ocr.getAttribute('aria-checked') === 'false'
     );
-    await click(choose);
+    for (const role of ['embedding', 'rerank']) {
+      const field = processing.querySelector('[data-role=' + role + ']');
+      const help = field.querySelector('.zra-help-trigger'),
+        tip = field.querySelector('[role=tooltip]');
+      check(role + ' help initially hidden', tip.hidden);
+      await click(help);
+      check(
+        role + ' help includes provider setup, model selection and test',
+        !tip.hidden &&
+          [
+            english ? 'Fetch models' : '模型获取',
+            english ? 'Add' : '添加',
+            english ? 'test passes' : '测试通过'
+          ].every((s) => tip.textContent.includes(s))
+      );
+      await click(help);
+      check(
+        role + ' closes help independently',
+        tip.hidden && !field.querySelector('.zra-manual-model')
+      );
+    }
     check(
-      'Choose model keeps the existing provider and search picker',
-      choose.textContent === (english ? 'Choose model' : '选择模型') &&
+      'Provider and search are visible and model rows own the add action',
+      !choose &&
         !picker.hidden &&
         picker.querySelector('[data-field=connection]').value === 'sf' &&
-        picker.querySelector('[data-field=model-search]')
+        picker.querySelector('[data-field=model-search]') &&
+        picker.querySelector('[data-action=fetch-models]') &&
+        !processing.querySelector(
+          '[data-action=test-embedding],[data-action=test-rerank],[data-action=apply-model-selection]'
+        ) &&
+        !processing.querySelector('.zra-processing-status')
     );
-    await click(picker.querySelector('[data-action=close-model-picker]'));
     const beforeToggle = await a.api(a.path('/settings'));
     await click(rerankSwitch);
     await wait(
@@ -215,17 +284,12 @@ async function runChecks() {
         (await requests('/settings/rerank')).at(-1).body.enabled === false &&
         (await requests('/index/control')).length === 0
     );
-    await click(rerank.querySelector('[data-action=test-rerank]'));
-    await wait(
-      () =>
-        !rerankSwitch.disabled &&
-        rerank.querySelector('[data-status=rerank]').dataset.kind === 'success',
-      'test while paused'
-    );
     check(
-      'Save and test can verify the saved role while rerank stays paused',
+      'The paused model stays visible with no extra test request',
       rerankSwitch.getAttribute('aria-checked') === 'false' &&
-        (await requests('/settings/test/rerank')).length === 1
+        rerank.querySelector('.zra-role-model').title ===
+          paused.roles.rerank.model &&
+        (await requests('/settings/test/rerank')).length === 0
     );
     await click(rerankSwitch);
     await wait(
@@ -242,9 +306,7 @@ async function runChecks() {
     key.value = 'synthetic-mineru-key';
     key.dispatchEvent(new win.Event('input', { bubbles: true }));
     const reveal = root.querySelector('[data-action=reveal-mineru-key]');
-    await click(reveal);
-    check('The eye reveals only an unsaved entry', key.type === 'text');
-    await click(reveal);
+    check('No eye on the masked key', !reveal && key.type === 'password');
     await click(save);
     await wait(() => !save.disabled, 'key saved');
     check(
@@ -253,8 +315,8 @@ async function runChecks() {
         (await requests('/index/ocr-control')).length === 0 &&
         prompts.length === 0 &&
         key.type === 'password' &&
-        !key.value &&
-        reveal.hidden
+        key.value === '•'.repeat('synthetic-mineru-key'.length) &&
+        !root.querySelector('.zra-mineru-settings .zra-settings-badge')
     );
     await click(ocr);
     await wait(() => !ocr.disabled, 'declined');
@@ -312,36 +374,43 @@ async function runChecks() {
     );
     await click(ocr);
     await wait(() => !ocr.disabled, 'local pause');
-    const models = root.querySelector('.zra-model-catalog');
+    const models = root.querySelector('.zra-service-settings');
     await click(root.querySelector('[role=tab][data-settings-tab=models]'));
-    const manager = models.querySelector('.zra-model-manager');
-    manager.open = true;
+    check(
+      'No second model manager',
+      !models.querySelector('.zra-model-manager')
+    );
     const selected = models.querySelector(
       '[data-chat-model-id=alternate-fixture]'
     );
-    selected.querySelector('.zra-model-edit').open = true;
+    selected.closest('.zra-service-card').open = true;
+    const edit = models.querySelector('[aria-controls="' + selected.id + '"]');
+    await click(edit);
+    check('Clicking the model opens its own editor', !selected.hidden);
     const saveModel = selected.querySelector('[data-action=save-chat-model]');
     const modelStatus = selected.querySelector('[data-status=chat-model]');
     check(
       'Model management retains save and remove without a second test button',
       saveModel &&
-        selected.querySelector('[data-action=remove-chat-model]') &&
+        edit.parentElement.querySelector('[data-action=remove-chat-model]') &&
+        !selected.querySelector('[data-action=remove-chat-model]') &&
         !selected.querySelector(
           '[data-action=test-chat-model],[data-action=default-chat-model]'
         )
     );
+    const beforeSave = (await requests('/settings')).length;
     await click(saveModel);
-    await wait(
-      () => !saveModel.disabled && !!modelStatus.textContent,
-      'model edits saved'
+    await wait(() => !saveModel.disabled, 'model edits saved');
+    check(
+      'Save is committed without a success banner',
+      (await requests('/settings')).length > beforeSave &&
+        !modelStatus.textContent
     );
     check(
       'Saving edits keeps the existing fallback and stays in the model row',
       a.settings.default_model_choice === originalDefault &&
         connection.dataset.connected === 'true' &&
-        modelStatus.textContent.includes(
-          english ? 'Model settings saved' : '模型设置已保存'
-        )
+        !modelStatus.textContent
     );
     const originalConnect = a.connect;
     try {
@@ -354,10 +423,7 @@ async function runChecks() {
       check(
         'Runtime retry failure updates only its own status',
         connectionStatus.textContent ===
-          'synthetic runtime reconnect failure' &&
-          modelStatus.textContent.includes(
-            english ? 'Model settings saved' : '模型设置已保存'
-          )
+          'synthetic runtime reconnect failure' && !modelStatus.textContent
       );
     } finally {
       a.connect = originalConnect;
@@ -396,6 +462,40 @@ async function runChecks() {
       );
     }
     await capture('processing-settings.png');
+    for (const role of ['embedding', 'rerank']) {
+      const field = processing.querySelector('[data-role=' + role + ']');
+      const remove = field.querySelector('[data-action=remove-role-model]');
+      const prior = await a.api(a.path('/settings'));
+      const peer = role === 'embedding' ? 'rerank' : 'embedding';
+      check(
+        role + ' has a named remove action',
+        remove?.textContent === '×' &&
+          remove.getAttribute('aria-label').includes(prior.roles[role].model)
+      );
+      await click(remove);
+      await wait(() => !remove.disabled, 'remove ' + role);
+      const next = await a.api(a.path('/settings'));
+      check(
+        role + ' removal is scoped to the selected model',
+        !next.roles[role].model &&
+          !next.roles[role].connection &&
+          !field.querySelector('.zra-role-model') &&
+          field.querySelector('[role=switch]').getAttribute('aria-checked') ===
+            'false' &&
+          next.connections.find((c) => c.id === 'sf').has_key &&
+          JSON.stringify(next.roles[peer]) ===
+            JSON.stringify(prior.roles[peer]) &&
+          JSON.stringify(next.chat_models) === JSON.stringify(prior.chat_models)
+      );
+      check(
+        role + ' sends only the expected role identity',
+        Object.keys(
+          (await requests('/settings/roles/' + role + '/remove')).at(-1).body
+        )
+          .sort()
+          .join(',') === 'connection,model'
+      );
+    }
     cloud.click();
     root.querySelector('.zra-ocr-settings').scrollIntoView();
     await frame();

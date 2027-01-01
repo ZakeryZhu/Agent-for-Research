@@ -31,7 +31,14 @@ CATALOGUE_ABSTRACT_TOKENS = 260
 ONLINE_READ_TOOL = "read_online_paper"
 ONLINE_SEARCH_TOOL = "search_online_papers"
 ONLINE_OPEN_TOOL = "open_online_source"
-ONLINE_TOOLS = {ONLINE_READ_TOOL, ONLINE_SEARCH_TOOL, ONLINE_OPEN_TOOL}
+ONLINE_TOOLS = {
+    ONLINE_READ_TOOL,
+    ONLINE_SEARCH_TOOL,
+    ONLINE_OPEN_TOOL,
+    "trace_citations",
+    "read_citation_context",
+    "assess_citation",
+}
 _ROUTE_CACHE = {}
 _ROUTE_LOCK = threading.Lock()
 
@@ -186,6 +193,15 @@ def sanitize_cached_paper(paper):
     if paper.get("source_kind") == "webpage":
         return False
     sections = paper.get("sections", [])
+    # Physical PDF pages already have trusted boundaries. A References or
+    # Appendix heading inside a page must not strip the rest of that page.
+    if sections and all(re.fullmatch(r"PDF 第 \d+ 页", s["title"]) for s in sections):
+        if any(
+            s["title"] != f"PDF 第 {n} 页" or not s["text"].strip()
+            for n, s in enumerate(sections, 1)
+        ):
+            paper["body_truncated"] = True
+        return False
     clean = []
     for section in sections:
         # Cached passages have collapsed whitespace, but still retain Markdown
@@ -1181,6 +1197,9 @@ class OnlinePaperReader:
     """Keep fetched text in this turn and deliver only requested pages."""
 
     def __init__(self, key, papers, check, tokenizer):
+        self.openalex_enabled = False
+        self.openalex_key: str | None = None
+        self.citation_plan: dict | None = None
         self.key = key
         self.papers = {paper["source"]: paper for paper in papers}
         self.startup_sources = set(self.papers)
@@ -1253,10 +1272,11 @@ class OnlinePaperReader:
             preview.delivered = set(self.delivered)
             preview.accept_catalogue()
             for name, payload in pending:
-                if name in {ONLINE_SEARCH_TOOL, ONLINE_OPEN_TOOL}:
+                if name in {ONLINE_SEARCH_TOOL, ONLINE_OPEN_TOOL, "trace_citations"}:
                     preview.accept_search(payload)
-                elif name == ONLINE_READ_TOOL:
-                    preview.accept(payload)
+                elif name in {ONLINE_READ_TOOL, "read_citation_context"}:
+                    for part in payload.get("full_reading", [payload]):
+                        preview.accept(part)
             return preview.coverage_notice(require_online=True, remember=False)
         state = self.coverage()
         signature = json.dumps(state, sort_keys=True)
@@ -1819,6 +1839,10 @@ class OnlinePaperReader:
         }
 
     def fit(self, result, remaining_input, batch):
+        if "full_reading" in result:
+            from .full_reading import fit
+
+            return fit(self, result, remaining_input, batch)
         cursor = result.get("page_cursor")
         if not result.get("passage"):
             if (

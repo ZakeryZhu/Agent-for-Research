@@ -5,6 +5,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 from .streaming import (
     IncompleteToolStream,
     PublicAnswer,
+    current_turn,
     recognizable_answer,
     text_blocks,
 )
@@ -118,6 +119,23 @@ def continue_main_response(safety, model, messages, *, kind, output_limit):
                     "需要调用工具时，保留本轮所需的多个调用，分别提交完整 JSON 参数。"
                     "证据已足够时，直接输出带回答前缀的正文。"
                 ),
+            ):
+                raise
+            continue
+        except ValueError as exc:
+            # A terse title/DOI may not be valid public prose. Never show or replay
+            # the rejected text. Only a tool-free follow-up may be regenerated.
+            if str(exc) != "missing_public_answer_marker" or retries or gate.tools_seen:
+                raise
+            plan = getattr(current_turn(safety.task_id), "citation_plan", None)
+            if (
+                not plan
+                or not plan.get("recall")
+                or not retry_decision(
+                    str(exc),
+                    "仅用上一轮列表回答，不再检索。回复的第一个字符起写 RESEARCH_COMPLETE: "
+                    "然后换行给出公开答案。无法核实时以 RESEARCH_STALLED: 开头说明缺少的证据。",
+                )
             ):
                 raise
             continue

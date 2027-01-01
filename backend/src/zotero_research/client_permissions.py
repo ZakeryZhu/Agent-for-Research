@@ -6,7 +6,7 @@ from typing import Callable
 
 from .client_process import ClientError
 from .client_actions import Action
-from .tool_contracts import validate_arguments
+from .tool_contracts import CITATION_TOOLS, PUBLIC_PAPER, validate_arguments
 
 Ask = Callable[[dict], dict]
 CHOICES = [{"id": "allow", "label": "允许本次"}, {"id": "reject", "label": "拒绝"}]
@@ -21,6 +21,10 @@ READ_TOOLS = frozenset(
         "document_read",
         "chunk_read",
         "citation_get",
+        # Explicit citation questions only. The backend checks the live scope and
+        # bounds every argument. No arbitrary URL, write or browser command.
+        *CITATION_TOOLS,
+        PUBLIC_PAPER.name,
     }
 )
 
@@ -118,6 +122,10 @@ def verified_read(tool, arguments) -> bool:
         return False
     try:
         validate_arguments(tool, arguments)
+        if tool == PUBLIC_PAPER.name:
+            from .public_pdf import public_url
+
+            return bool(public_url(arguments["url"]))
     except ValueError:
         return False
     return True
@@ -126,6 +134,7 @@ def verified_read(tool, arguments) -> bool:
 @dataclass
 class TurnPermissions:
     mode: str = "native"
+    metadata_only: bool = field(default=False, kw_only=True)
     # Only the workspace can read or record an explicit profile-level grant.
     browser_access: Callable[[str, bool], bool] | None = None
     refused: Callable[[dict], bool] | None = field(default=None, init=False)

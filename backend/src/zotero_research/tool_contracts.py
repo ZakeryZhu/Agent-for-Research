@@ -55,6 +55,7 @@ class Tool:
     name: str
     description: str
     arguments: type[Arguments]
+    online: bool = False
 
     def schema(self) -> dict:
         return {
@@ -65,7 +66,7 @@ class Tool:
                 "readOnlyHint": True,
                 "destructiveHint": False,
                 "idempotentHint": True,
-                "openWorldHint": False,
+                "openWorldHint": self.online,
             },
         }
 
@@ -107,8 +108,93 @@ TOOLS = {
 }
 
 
+class TraceArguments(Arguments):
+    seed: str = Field(default="", max_length=300)
+    direction: Literal["citations", "references", "both"] = "citations"
+    depth: int = Field(default=1, ge=1, le=3)
+    limit: int = Field(default=3, ge=1, le=10)
+    branches: int = Field(default=1, ge=1, le=3)
+    offset: int = Field(default=0, ge=0, le=70)
+
+
+# These tools exist only in an explicitly requested, online citation turn.
+# Standalone MCP/CLI sessions keep the six local tools and no network access.
+CITATION_TOOLS = {
+    tool.name: tool
+    for tool in (
+        Tool(
+            "trace_citations",
+            "Look up OpenAlex citation edges. Omit seed for the single selected paper, or give its document_id, DOI, precise title, W ID or 〔网N〕. citations = who cites it, references = what it cites. Repeat identical arguments with next_offset for more edges. Metadata only. Use your own web tools for full text and quotation checks.",
+            TraceArguments,
+            True,
+        ),
+    )
+}
+
+
+class PublicPaperArguments(Arguments):
+    selection: Literal["choose_one", "specific", "multiple", "unspecified"] = Field(
+        default="unspecified",
+        exclude_if=lambda s: s == "unspecified",
+        description="choose_one for any one eligible paper, specific for a fixed paper, multiple for several.",
+    )
+    title: str = Field(min_length=8, max_length=600)
+    url: str = Field(min_length=12, max_length=1200)
+    offset: int = Field(default=0, ge=0, le=520000)
+
+
+PUBLIC_PAPER = Tool(
+    "read_public_paper",
+    "Read a public research paper without a browser. For a browser result try "
+    "its authorized full text or PDF there first. Use its exact title and "
+    "observed public HTTPS PDF or article URL. No signed URLs, query strings, "
+    "or credentials. Repeat with identical title and URL and the returned "
+    "next_offset until null. Only verified_text contains evidence. "
+    "If unavailable use your own authorized reader, never a shell download.",
+    PublicPaperArguments,
+    True,
+)
+
+
+class AgyPaperArguments(Arguments):
+    selection: Literal["choose_one", "specific", "multiple", "unspecified"] = Field(
+        default="unspecified",
+        exclude_if=lambda s: s == "unspecified",
+        description="choose_one for any one eligible paper, specific for a fixed paper, multiple for several.",
+    )
+    query: str = Field(default="", max_length=100)
+    page: int = Field(default=1, ge=1, exclude_if=lambda p: p == 1)
+    index: int = Field(default=0, ge=0, le=20)
+    offset: int = Field(default=0, ge=0, le=500000)
+    public_links: list[Annotated[str, Field(min_length=10, max_length=1024)]] = Field(
+        default_factory=list, max_length=3, exclude_if=lambda links: not links
+    )
+
+
+# Never advertised by standalone MCP or the other client adapters. A live
+# Antigravity reading turn owns its candidates. Search leads never enter Chrome.
+AGY_PAPER = Tool(
+    "agy_read_paper",
+    "For citing papers call trace_citations first, then use {} to read one "
+    "verified full paper from the shortlist. Only on search_public_sources, "
+    "send public_links (up to three public HTTPS PDFs or author publication pages "
+    "from native search), or {} to continue in managed Chrome. For a requested Chrome site "
+    "send a short public topic query, then use the returned page and 1-based index. "
+    "To see more returned candidates pass next_page as page, without index. "
+    "Follow next_offset for more text. A blocked result is final.",
+    AgyPaperArguments,
+    True,
+)
+
+
 def validate_arguments(name: str, value: dict) -> dict:
-    tool = TOOLS.get(name)
+    tool = (
+        PUBLIC_PAPER
+        if name == PUBLIC_PAPER.name
+        else AGY_PAPER
+        if name == AGY_PAPER.name
+        else TOOLS.get(name) or CITATION_TOOLS.get(name)
+    )
     if tool is None:
         raise ValueError("unknown_tool")
     try:
@@ -117,7 +203,7 @@ def validate_arguments(name: str, value: dict) -> dict:
         # Do not reflect arbitrary caller input or credentials in an error.
         fields = sorted({str(e["loc"][0]) for e in exc.errors() if e["loc"]})
         raise ValueError("invalid_tool_arguments: " + ", ".join(fields)) from None
-    if "query" in result and not result["query"].strip():
+    if name != AGY_PAPER.name and "query" in result and not result["query"].strip():
         raise ValueError("query_must_not_be_blank")
     if name == "citation_get":
         result = {

@@ -11,6 +11,10 @@ var zraT =
 var ZRAChatView = (() => {
   const svgNS = 'http://www.w3.org/2000/svg';
   const paths = {
+    shieldRead: 'M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M8 12l3 3 5-6',
+    shieldWrite:
+      'M20 10V6l-8-4-9 4v5q0 7 8 10 M8 9h7 M8 13h4 M14 19l5-5 2 2-5 5-3 1z',
+    shieldFull: 'M12 2 3 6v5q0 7 9 11 9-4 9-11V6z M12 7v6 M12 16v.2',
     down: 'm6 9 6 6 6-6',
     up: 'm6 14 6-6 6 6',
     plus: 'M12 5v14M5 12h14',
@@ -20,6 +24,8 @@ var ZRAChatView = (() => {
       'M12 8.5a3.5 3.5 0 1 0 0 7 3.5 3.5 0 0 0 0-7z M9.5 3h5l.6 2.3 2 .9 2.1-.7 2 3.5-1.6 1.6.1 2.3 1.5 1.5-2 3.5-2.2-.6-2 .9-.6 2.2h-4.8L9 18.2l-2-.9-2.2.6-2-3.5 1.5-1.5.1-2.3-1.6-1.6 2-3.5 2.1.7 2-.9z',
     send: 'M12 19V5m-6 6 6-6 6 6',
     stop: 'M6 6h12v12H6z',
+    branch:
+      'M6 3v13 M6 16a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5 M18 3a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5 M18 8c0 6-12 3-12 8',
     copy: 'M9 8h10v13H9z M15 8V3H4v13h5',
     source:
       'M3 5.5c3-1.1 6-.6 9 1.4 3-2 6-2.5 9-1.4v13c-3-1.1-6-.6-9 1.4-3-2-6-2.5-9-1.4z M12 7v13',
@@ -175,6 +181,7 @@ var ZRAChatView = (() => {
       this.cid = undefined;
       this.el = (tag, text, cls) => app.el(this.doc, tag, text, cls);
       this.box = this.el('section', undefined, 'zra');
+      if (Zotero.isMac) this.box.classList.add('zra-mac');
       this.box.lang = this.app.uiLocale?.() || 'zh-CN';
       this.box.setAttribute('aria-label', zraT('Agent for Research 聊天'));
       const link = this.el('link');
@@ -315,6 +322,7 @@ var ZRAChatView = (() => {
       this.listeners.push(() => node.removeEventListener(type, fn, options));
     }
     destroy() {
+      this.disposeDsh?.();
       this.paperPicker.close();
       this.closeCitation();
       this.listeners.splice(0).forEach((remove) => remove());
@@ -828,6 +836,15 @@ var ZRAChatView = (() => {
       if (this.navPreview) this.navPreview.hidden = true;
       this.previewMessage = null;
     }
+    canOpenCodex(m) {
+      return (
+        m?.status === 'completed' &&
+        m.client_run?.client === 'codex' &&
+        /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i.test(
+          m.client_run.codex_thread || ''
+        )
+      );
+    }
     jumpToMessage(id) {
       const row = this.items.get(String(id));
       if (!row) return;
@@ -1084,9 +1101,47 @@ var ZRAChatView = (() => {
       this.app.render();
       this.input.focus();
     }
+    buildVerification(footer) {
+      const bar = this.el('section', undefined, 'zra-verify');
+      this.verifyBar = bar;
+      bar.hidden = true;
+      bar.setAttribute('role', 'alert');
+      const copy = this.el('div');
+      this.verifyHint = this.el('span');
+      copy.append(
+        this.el('strong', zraT('浏览器需要您完成验证')),
+        this.verifyHint
+      );
+      this.verifyButton = this.button(
+        zraT('前往浏览器'),
+        () => this.app.showVerification(this.verifyPrompt),
+        'zra-verify-open'
+      );
+      bar.append(copy, this.verifyButton);
+      footer.append(bar);
+    }
+    updateVerification() {
+      if (!this.verifyBar) return;
+      const prompt = this.app.browserPrompts?.get(this.app.active);
+      this.verifyPrompt =
+        prompt &&
+        prompt.cid === this.app.conversation &&
+        !this.app.stopRequests?.has(prompt.cid + '/' + prompt.tid)
+          ? prompt
+          : null;
+      this.verifyBar.hidden = !this.verifyPrompt;
+      if (!this.verifyPrompt) return;
+      const hint = prompt.manual
+        ? zraT('请切换到 {0} 的验证页，完成后会自动继续。', prompt.browser)
+        : zraT('验证完成后，Agent 将自动继续检索。');
+      if (this.verifyHint.textContent !== hint)
+        this.verifyHint.textContent = hint;
+      this.verifyButton.disabled = !!prompt.busy;
+    }
     buildComposer() {
       const footer = this.el('footer', undefined, 'zra-compose');
       this.box.append(footer);
+      this.buildVerification(footer);
       this.composer = this.el('div', undefined, 'zra-composer');
       footer.append(this.composer);
       this.clientRequest = this.el('section', undefined, 'zra-client-request');
@@ -1212,6 +1267,7 @@ var ZRAChatView = (() => {
         this.renderComposer();
       });
       const sendQuestion = async () => {
+        if (this.app.dshSwitching) return;
         if (!this.skillChoices.hidden) {
           this.skillChoices.firstElementChild.focus();
           return;
@@ -1230,6 +1286,7 @@ var ZRAChatView = (() => {
       tools.append(researchTools);
       this.scope = this.scopePicker(researchTools);
       this.paperPicker = new ZRAPaperPicker(this, researchTools, icon);
+      this.buildDeepSeekPermission(tools);
       this.buildModelMenu(tools);
       this.capture = this.button(
         zraT('截图提问：框选当前 PDF 区域'),
@@ -1338,6 +1395,264 @@ var ZRAChatView = (() => {
         this.resizeInput();
       });
     }
+    buildDeepSeekPermission(parent) {
+      const wrap = this.el('div', undefined, 'zra-dsh-control');
+      wrap.hidden = true;
+      parent.append(wrap);
+      const popup = this.el('div', undefined, 'zra-dsh-menu');
+      popup.hidden = true;
+      popup.setAttribute('role', 'menu');
+      popup.setAttribute('aria-label', zraT('当前对话权限'));
+      const toggle = this.button(
+        zraT('当前对话权限'),
+        async () => {
+          if (!popup.hidden) {
+            close();
+            return;
+          }
+          this.closeModelMenu();
+          this.closeHistory();
+          this.closeIndex();
+          await refresh(true);
+          if (wrap.hidden || toggle.disabled || !state) return;
+          popup.hidden = false;
+          toggle.setAttribute('aria-expanded', 'true');
+          (
+            popup.querySelector('[aria-checked="true"]') ||
+            popup.firstElementChild
+          )?.focus();
+        },
+        'zra-dsh-toggle'
+      );
+      toggle.setAttribute('aria-haspopup', 'menu');
+      toggle.setAttribute('aria-expanded', 'false');
+      wrap.append(toggle, popup);
+      const choices = [
+        ['read-only', zraT('仅可查看'), 'shieldRead'],
+        ['workspace-write', zraT('工作区内修改'), 'shieldWrite'],
+        ['danger-full-access', zraT('完全权限'), 'shieldFull']
+      ];
+      let state = null,
+        current = '',
+        generation = 0,
+        last = 0,
+        updating = false,
+        pending = null;
+      const close = () => {
+        popup.hidden = true;
+        toggle.setAttribute('aria-expanded', 'false');
+      };
+      const redraw = () => {
+        const found = choices.find(([id]) => id === state?.mode);
+        const label =
+          found?.[1] ||
+          (state?.mode === 'auto'
+            ? 'Auto review'
+            : state
+              ? zraT('自定义')
+              : zraT('权限'));
+        const title = zraT('当前对话权限') + ' · ' + label;
+        toggle.replaceChildren(
+          icon(this.doc, found?.[2] || 'shieldRead'),
+          this.el('span', label),
+          icon(this.doc, 'up')
+        );
+        toggle.title = title;
+        toggle.setAttribute('aria-label', title);
+        for (const b of popup.children)
+          b.setAttribute(
+            'aria-checked',
+            String(b.dataset.preset === state?.mode)
+          );
+      };
+      const call = async (change) => {
+        const skill = this.app.selectedSkill;
+        const data = skill
+          ? { custom_skill: { name: skill.name, content: skill.content } }
+          : {};
+        if (change) data.change = change;
+        return this.app.api(
+          this.app.path(
+            '/conversations/' +
+              encodeURIComponent(this.app.conversation) +
+              '/deepseek/permission'
+          ),
+          'POST',
+          data
+        );
+      };
+      const refresh = (force = false) => {
+        if (
+          wrap.hidden ||
+          updating ||
+          !current ||
+          this.app.active ||
+          this.app.submitting
+        )
+          return;
+        if (pending) return pending;
+        if (!force && Date.now() - last < 4000) return;
+        last = Date.now();
+        const id = generation;
+        const work = call()
+          .then((value) => {
+            if (id !== generation || updating) return;
+            if (value.revision !== state?.revision) {
+              state = value;
+              redraw();
+            }
+          })
+          .catch((e) => {
+            if (id !== generation) return;
+            state = null;
+            close();
+            redraw();
+            toggle.title = String(e.message || e);
+            if (force) this.app.error(e);
+          })
+          .finally(() => {
+            if (pending === work) pending = null;
+          });
+        pending = work;
+        return work;
+      };
+      const select = async (mode) => {
+        close();
+        toggle.focus();
+        if (!state || wrap.hidden || toggle.disabled || mode === state.mode)
+          return;
+        const full = mode === 'danger-full-access';
+        if (
+          full &&
+          !this.app.confirmProcessing(
+            zraT('确认启用完全权限？'),
+            zraT(
+              'DeepSeek 在当前对话中可以免确认执行命令、修改文件和联网。其他对话和新对话默认权限保持不变。'
+            )
+          )
+        )
+          return;
+        const id = ++generation;
+        updating = true;
+        this.app.dshSwitching = true;
+        toggle.disabled = true;
+        this.app.render();
+        try {
+          const value = await call({
+            mode,
+            revision: state.revision,
+            confirm_full_access: full
+          });
+          if (id === generation) {
+            state = value;
+            last = Date.now();
+            redraw();
+          }
+        } catch (e) {
+          if (id === generation) {
+            last = 0;
+            this.app.error(e);
+          }
+        } finally {
+          updating = false;
+          this.app.dshSwitching = false;
+          this.app.render();
+          for (const view of this.app.visibleViews()) view.refreshDsh?.(true);
+        }
+      };
+      for (const [id, label, shield] of choices) {
+        const item = this.button(label, () => select(id), 'zra-dsh-choice');
+        item.setAttribute('role', 'menuitemradio');
+        item.dataset.preset = id;
+        item.replaceChildren(
+          icon(this.doc, shield),
+          this.el('span', label),
+          icon(this.doc, 'check')
+        );
+        popup.append(item);
+      }
+      this.listen(
+        this.doc,
+        'pointerdown',
+        (e) => {
+          if (!wrap.contains(e.target)) close();
+        },
+        true
+      );
+      this.listen(wrap, 'keydown', (e) => {
+        if (popup.hidden) return;
+        if (e.key === 'Escape') {
+          e.preventDefault();
+          e.stopPropagation();
+          close();
+          toggle.focus();
+        }
+        if (e.key === 'ArrowUp' || e.key === 'ArrowDown') {
+          e.preventDefault();
+          const all = [...popup.children],
+            pos = all.indexOf(this.doc.activeElement);
+          all[
+            (pos + (e.key === 'ArrowUp' ? -1 : 1) + all.length) % all.length
+          ].focus();
+        }
+      });
+      this.listen(wrap, 'focusout', (e) => {
+        if (e.relatedTarget && !wrap.contains(e.relatedTarget)) close();
+      });
+      this.refreshDsh = refresh;
+      this.listen(this.win, 'focus', () => {
+        if (!wrap.hidden) refresh();
+      });
+      this.renderDsh = () => {
+        const cfg = this.app.settings?.external_clients?.clients?.deepseek;
+        const visible = !!(
+          this.app.conversation &&
+          this.app.selectedModelChoice()?.backend === 'deepseek' &&
+          cfg?.desktop_permission_revision
+        );
+        const key = visible
+          ? JSON.stringify([
+              this.app.conversation,
+              this.app.selectedSkill || null,
+              cfg.show_thread,
+              cfg.permission_revision
+            ])
+          : '';
+        if (current !== key) {
+          generation++;
+          pending = null;
+          current = key;
+          state = null;
+          last = 0;
+          close();
+          redraw();
+          if (this.dshTimer) this.win.clearInterval(this.dshTimer);
+          this.dshTimer = null;
+          if (visible)
+            this.dshTimer = this.win.setInterval(() => {
+              if (
+                wrap.isConnected &&
+                wrap.getClientRects().length &&
+                !this.doc.hidden
+              )
+                refresh();
+            }, 5000);
+        }
+        wrap.hidden = !visible;
+        toggle.disabled = !!(
+          this.app.dshSwitching ||
+          this.app.active ||
+          this.app.submitting
+        );
+        if (toggle.disabled) close();
+        if (visible) refresh();
+      };
+      this.disposeDsh = () => {
+        generation++;
+        current = '';
+        if (this.dshTimer) this.win.clearInterval(this.dshTimer);
+      };
+    }
     buildModelMenu(tools) {
       const wrap = this.el('div', undefined, 'zra-model-control'),
         text = this.el('span'),
@@ -1403,8 +1718,6 @@ var ZRAChatView = (() => {
                 buttons.length
         ].focus();
       });
-      const heading = this.el('div', zraT('推理强度'), 'zra-effort-heading');
-      this.effortHeading = heading;
       this.effortChoices = this.el('div', undefined, 'zra-effort-options');
       this.effortChoices.setAttribute('role', 'radiogroup');
       this.effortChoices.setAttribute('aria-label', zraT('推理强度'));
@@ -1427,16 +1740,6 @@ var ZRAChatView = (() => {
         this.budgetInput,
         apply
       );
-      this.effortNote = this.el('p', '', 'zra-effort-note');
-      const settings = this.button(
-        zraT('打开模型高级设置'),
-        () => {
-          this.closeModelMenu();
-          this.app.openSettings();
-        },
-        'zra-model-settings'
-      );
-      settings.textContent = zraT('模型设置');
       this.clientModel = this.el('select', undefined, 'zra-client-model');
       this.clientModel.setAttribute('aria-label', zraT('客户端模型'));
       this.clientModel.addEventListener('change', () =>
@@ -1446,11 +1749,8 @@ var ZRAChatView = (() => {
         label,
         list,
         this.clientModel,
-        heading,
         this.effortChoices,
-        this.effortBudget,
-        this.effortNote,
-        settings
+        this.effortBudget
       );
       this.composer.append(this.modelMenu);
       this.effortChoices.addEventListener('keydown', (e) => {
@@ -1498,16 +1798,10 @@ var ZRAChatView = (() => {
           );
           button.dataset.modelChoice = choice.id;
           button.setAttribute('role', 'radio');
-          const info = this.el('span', undefined, 'zra-model-info');
-          info.append(
-            this.el('span', this.app.chatModelName(choice)),
-            this.el(
-              'small',
-              choice.backend
-                ? zraT('本机客户端')
-                : this.app.chatConnectionName(choice.connection) +
-                    (choice.name !== choice.model ? ' · ' + choice.model : '')
-            )
+          const info = this.el(
+            'span',
+            this.app.chatModelName(choice),
+            'zra-model-info'
           );
           button.replaceChildren(info, icon(this.doc, 'check'));
           m.list.append(button);
@@ -1558,17 +1852,11 @@ var ZRAChatView = (() => {
       this.effortText.textContent = name;
       this.effortButton.title = zraT('推理强度：') + name + zraT(' · 点击调整');
       this.effortButton.setAttribute('aria-label', zraT('推理强度：') + name);
-      const signature = JSON.stringify([
-        this.app.modelChoice,
-        cap,
-        selected,
-        !!this.app.active
-      ]);
+      const signature = JSON.stringify([this.app.modelChoice, cap, selected]);
       if (signature === this.effortSignature) return;
       this.effortSignature = signature;
       this.effortChoices.replaceChildren();
-      this.effortHeading.hidden = this.effortChoices.hidden =
-        cap.mode === 'none';
+      this.effortChoices.hidden = cap.mode === 'none';
       for (const value of cap.choices || ['default']) {
         const button = this.button(
           this.app.reasoningName(value),
@@ -1602,21 +1890,6 @@ var ZRAChatView = (() => {
           ? selected.slice(7)
           : '';
       }
-      this.effortNote.textContent =
-        (choice?.backend
-          ? cap.mode === 'none'
-            ? zraT('客户端未提供独立的推理强度选项。')
-            : zraT('所选强度随下次提问生效。')
-          : cap.mode === 'unknown'
-            ? zraT(
-                '尚未确认此模型的推理选项，当前使用服务商默认。可刷新模型列表或在高级设置填写已确认的能力。'
-              )
-            : cap.mode === 'none'
-              ? zraT('此模型不提供推理强度选项。')
-              : selected === 'default'
-                ? zraT('默认由服务商决定；选择其他选项后随下次提问生效。')
-                : zraT('所选强度随下次提问生效。')) +
-        (this.app.active ? zraT(' 正在执行的任务继续使用启动时的设置。') : '');
     }
     buildProgress() {
       // A temporary turn while the POST is in flight; never insert speculative
@@ -1826,6 +2099,7 @@ var ZRAChatView = (() => {
         ) ||
         (preparing && submission.cancelled);
       const canStop = active || preparing;
+      this.renderDsh?.();
       const clientMode = !!this.app.selectedModelChoice()?.backend;
       const globe = this.onlineSearch;
       globe.hidden = !this.app.settings || clientMode;
@@ -1834,10 +2108,18 @@ var ZRAChatView = (() => {
       if (this.app.onlineReady()) {
         const enabled = this.app.webSearchEnabled();
         globe.setAttribute('aria-pressed', String(enabled));
-        globe.setAttribute('aria-label', zraT('联网检索'));
-        globe.title = enabled
-          ? zraT('联网检索 · 已开启')
-          : zraT('联网检索 · 已关闭');
+        const onlyIndex = this.app.webReady?.() === false;
+        globe.setAttribute(
+          'aria-label',
+          onlyIndex ? zraT('仅引文追踪') : zraT('联网检索')
+        );
+        globe.title = onlyIndex
+          ? enabled
+            ? zraT('仅引文追踪 · 已开启')
+            : zraT('仅引文追踪 · 已关闭')
+          : enabled
+            ? zraT('联网检索 · 已开启')
+            : zraT('联网检索 · 已关闭');
       } else {
         globe.removeAttribute('aria-pressed');
         globe.title = zraT('暂无可用渠道，点击打开联网检索设置');
@@ -1868,7 +2150,8 @@ var ZRAChatView = (() => {
       this.send.disabled =
         stopping ||
         (!canStop &&
-          (!!this.app.submitting ||
+          (!!this.app.dshSwitching ||
+            !!this.app.submitting ||
             !this.app.base ||
             !this.app.selectedModelChoice() ||
             (shot && (q.stage === 'reading' || !q.text.trim()))));
@@ -1883,6 +2166,7 @@ var ZRAChatView = (() => {
       );
     }
     updateStatus() {
+      this.updateVerification();
       if (!this.progress) return;
       const tid = this.app.active,
         submitting = this.app.submitting && this.app.submittingCid === this.cid;
@@ -2564,23 +2848,61 @@ var ZRAChatView = (() => {
       if (m.role === 'assistant') {
         row.clientRun = this.el('span', undefined, 'zra-client-run');
         row.clientRun.hidden = true;
-        meta.append(row.clientRun);
+        row.openCodex = this.button(
+          zraT('在 Codex 中继续'),
+          () => {
+            const id = row.message?.client_run?.codex_thread;
+            if (this.canOpenCodex(row.message))
+              Zotero.launchURL('codex://threads/' + id);
+          },
+          'zra-codex-link'
+        );
+        row.openCodex.hidden = true;
+        meta.append(row.clientRun, row.openCodex);
+        let resetCopy;
         const copy = this.button(
           zraT('复制'),
           () => {
             this.app.copyText(row.message.text || '');
-            copy.title = zraT('已复制');
+            copy.replaceChildren(icon(this.doc, 'check'));
             copy.classList.add('copied');
-            this.win.setTimeout(() => {
-              copy.title = zraT('复制');
+            if (resetCopy) this.win.clearTimeout(resetCopy);
+            resetCopy = this.win.setTimeout(() => {
+              copy.replaceChildren(icon(this.doc, 'copy'));
               copy.classList.remove('copied');
+              resetCopy = null;
             }, 1200);
           },
           'zra-meta-action',
           'copy'
         );
-        copy.append(this.el('span', zraT('复制')));
-        meta.append(copy);
+        copy.removeAttribute('title');
+        row.branch = this.button(
+          zraT('分支到新聊天'),
+          () => this.app.branchChat(row.message),
+          'zra-meta-action zra-branch',
+          'branch'
+        );
+        row.branch.removeAttribute('title');
+        const placeTip = () => {
+          const r = row.branch.getBoundingClientRect();
+          const box = this.box.getBoundingClientRect();
+          const space = this.app.uiLocale().startsWith('en') ? 174 : 122;
+          row.branch.classList.toggle('beside', box.right - r.right >= space);
+          const shift =
+            Math.min(
+              box.right - 86,
+              Math.max(box.left + 86, r.left + r.width / 2)
+            ) - r.left;
+          row.branch.style.setProperty('--branch-center', shift + 'px');
+          row.branch.classList.toggle(
+            'below',
+            r.top < this.header.getBoundingClientRect().bottom + 38
+          );
+        };
+        row.branch.addEventListener('pointerenter', placeTip);
+        row.branch.addEventListener('focus', placeTip);
+        meta.append(copy, row.branch);
       }
       const group = this.groupForItem();
       row.group = group;
@@ -2601,8 +2923,12 @@ var ZRAChatView = (() => {
         m.status === 'running' &&
         !(m.text || '').trim();
       if (row.meta.hidden !== waiting) row.meta.hidden = waiting;
+      if (row.branch) {
+        row.branch.hidden = m.status !== 'completed' || !m.text?.trim();
+      }
       if (row.clientRun) {
         row.clientRun.hidden = !m.client_run;
+        if (row.openCodex) row.openCodex.hidden = !this.canOpenCodex(m);
         row.clientRun.textContent = m.client_run
           ? this.app.clientRunLabel(m.client_run)
           : '';
@@ -2612,11 +2938,31 @@ var ZRAChatView = (() => {
       const detail = this.details.get(m.task_id);
       const incomplete =
         m.role === 'assistant' && m.status !== 'running'
-          ? zraT(m.client_run?.cleanup_warning || m.incomplete_notice || '')
+          ? [m.incomplete_notice, m.client_run?.cleanup_warning]
+              .filter(Boolean)
+              .map((text) => zraT(text))
+              .join(' ')
           : '';
       if (row.incomplete.textContent !== incomplete)
         row.incomplete.textContent = incomplete;
       row.incomplete.hidden = !incomplete;
+      const retryable =
+        m.role === 'assistant' &&
+        m.status === 'failed' &&
+        m.model_retry &&
+        this.app.messages.at(-1)?.id === m.id;
+      if (retryable && !row.retryModel) {
+        row.retryModel = this.button(
+          zraT('继续回答'),
+          () => this.app.retryModel(row.message),
+          'zra-retry-model'
+        );
+        row.article.insertBefore(row.retryModel, row.meta);
+      }
+      if (row.retryModel) {
+        row.retryModel.hidden = !retryable;
+        row.retryModel.disabled = !!(this.app.active || this.app.submitting);
+      }
       const changed =
         row.html !== m.html ||
         row.text !== m.text ||
@@ -2634,7 +2980,12 @@ var ZRAChatView = (() => {
           this.restoreGroup(row.group, true);
           this.restoreBody(row);
           const next = this.el('div');
-          if (m.html) this.app.safeHTML(this.doc, next, m.html);
+          const errorText =
+            m.role === 'assistant' && m.status === 'failed' && m.text
+              ? zraT(m.text)
+              : '';
+          if (errorText && errorText !== m.text) next.textContent = errorText;
+          else if (m.html) this.app.safeHTML(this.doc, next, m.html);
           else next.textContent = m.text || '';
           row.coverage = m.role === 'assistant' ? coverage(next, detail) : null;
           row.body.replaceChildren(...Array.from(next.childNodes));

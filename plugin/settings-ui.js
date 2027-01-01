@@ -51,8 +51,40 @@ var ZRASettingsUI = (() => {
       });
     return r * 0.2126 + g * 0.7152 + b * 0.0722;
   }
+  // The first palette is the original glass background. Keep this separate
+  // from the interface theme so changing a backdrop never clears custom colors.
+  const backgrounds = [
+    ['mist', '雾蓝', '#94cffc', '#c2b3fc', '#8adfef'],
+    ['mint', '薄荷', '#70ddc1', '#86dced', '#b7e48d'],
+    ['lilac', '丁香', '#b898f8', '#ef9fce', '#a394fc'],
+    ['peach', '蜜桃', '#ffab86', '#fa9fac', '#ffcc96'],
+    ['amber', '琥珀', '#ffd270', '#ffc16a', '#f6ab88'],
+    ['white', '纯白', '#ffffff', '#ffffff', '#ffffff'],
+    ['bay', '海湾', '#39aeea', '#53d9de', '#447cf5'],
+    ['lime', '青柠', '#c0e94e', '#81d980', '#f5da66'],
+    ['rose', '樱花', '#ff89bc', '#ffb6cd', '#e88bd2'],
+    ['dusk', '暮霞', '#8370ed', '#ff9887', '#cf7bd2'],
+    ['slate', '月岩', '#889aba', '#acb4ca', '#90abb6'],
+    ['oat', '燕麦', '#dab38b', '#d3c1a5', '#acbfa0']
+  ];
+  const defaultBackground = backgrounds.find(([id]) => id === 'white');
+  function chatBackground(app) {
+    const selected = app.getPref('chatBackground', defaultBackground[0]);
+    return backgrounds.find(([id]) => id === selected) || defaultBackground;
+  }
+  function paintBackground(node, [id, , top, side, bottom]) {
+    node.dataset.chatBackground = id;
+    node.style.setProperty('--chat-top', top);
+    node.style.setProperty('--chat-side', side);
+    node.style.setProperty('--chat-bottom', bottom);
+  }
   function apply(app, node) {
-    const [paper, ink, accent] = colors(app);
+    const chat = node.classList.contains('zra');
+    const background = chatBackground(app);
+    if (chat) paintBackground(node, background);
+    // White stays readable even when the surrounding application is dark.
+    const [paper, ink, accent] =
+      chat && background[0] === 'white' ? palettes.light : colors(app);
     const font = app.getPref('interfaceFont', 'system');
     node.style.setProperty('--paper', paper);
     node.style.setProperty('--ink', ink);
@@ -68,11 +100,12 @@ var ZRASettingsUI = (() => {
     node.style.colorScheme = luminance(paper) < 0.179 ? 'dark' : 'light';
   }
   function appearance(app, doc, panel, language, t, onChange) {
+    const rows = app.el(doc, 'div', undefined, 'zra-appearance-list');
     const row = (name, control) => {
       const label = app.el(doc, 'div', undefined, 'zra-appearance-row');
       control.setAttribute('aria-label', name);
       label.append(app.el(doc, 'strong', name), control);
-      panel.append(label);
+      rows.append(label);
     };
     const select = (name, choices, selected, change, field) => {
       const input = app.el(doc, 'select');
@@ -82,25 +115,64 @@ var ZRASettingsUI = (() => {
       input.value = selected;
       input.addEventListener('change', () => change(input.value));
       row(name, input);
-      return input;
     };
     row(t('界面语言'), language);
-    const preset = select(
-      t('主题'),
-      [
-        ['light', t('浅色')],
-        ['dark', t('深色')],
-        ['paper', t('纸张')]
-      ],
-      theme(app),
-      (value) => {
+    const preset = app.el(
+      doc,
+      'div',
+      undefined,
+      'zra-segments zra-theme-options'
+    );
+    preset.setAttribute('role', 'radiogroup');
+    for (const [value, text] of [
+      ['light', t('浅色')],
+      ['dark', t('深色')],
+      ['paper', t('纸张')]
+    ]) {
+      const option = app.el(doc, 'input');
+      option.type = 'radio';
+      option.name = 'zra-theme';
+      option.value = value;
+      option.dataset.field = 'interface-theme';
+      option.checked = theme(app) === value;
+      option.addEventListener('change', () => {
+        if (!option.checked) return;
         app.setPref('interfaceTheme', value);
         for (const name of colorNames)
           app.setPref('interfaceColor-' + name, '');
         repaint();
-      },
-      'interface-theme'
-    );
+      });
+      const choice = app.el(doc, 'label');
+      choice.append(option, app.el(doc, 'span', text));
+      preset.append(choice);
+    }
+    row(t('外观主题'), preset);
+    const choices = app.el(doc, 'div', undefined, 'zra-chat-backgrounds');
+    choices.setAttribute('role', 'radiogroup');
+    const current = chatBackground(app)[0];
+    for (const background of backgrounds) {
+      const [value, name] = background;
+      const choice = app.el(doc, 'label');
+      const option = app.el(doc, 'input');
+      option.type = 'radio';
+      option.name = 'zra-chat-background';
+      option.dataset.field = 'chat-background';
+      option.value = value;
+      option.checked = current === value;
+      option.addEventListener('change', () => {
+        if (!option.checked) return;
+        app.setPref('chatBackground', value);
+        onChange();
+      });
+      const sample = app.el(doc, 'span', undefined, 'zra-background-swatch');
+      sample.setAttribute('aria-hidden', 'true');
+      paintBackground(sample, background);
+      choice.append(option, sample, app.el(doc, 'span', t(name)));
+      choices.append(choice);
+    }
+    row(t('聊天背景'), choices);
+    const swatches = app.el(doc, 'div', undefined, 'zra-swatches');
+    swatches.setAttribute('role', 'group');
     const colorInputs = colorNames.map((name, i) => {
       const input = app.el(doc, 'input');
       input.type = 'color';
@@ -111,14 +183,20 @@ var ZRASettingsUI = (() => {
           app.setPref('interfaceColor-' + name, input.value);
         onChange();
       });
-      row(t(['背景', '前景', '强调色'][i]), input);
+      const label = app.el(doc, 'label');
+      label.append(
+        input,
+        app.el(doc, 'span', t(['背景', '前景', '强调色'][i]))
+      );
+      swatches.append(label);
       return input;
     });
+    row(t('配色微调'), swatches);
     const preferredFont = app.getPref('interfaceFont', 'system');
-    const font = select(
-      t('字体'),
+    select(
+      t('界面字体'),
       [
-        ['system', t('系统字体')],
+        ['system', t('系统字体（默认）')],
         ['sans', t('无衬线')],
         ['serif', t('衬线')],
         ['mono', t('等宽')],
@@ -146,9 +224,12 @@ var ZRASettingsUI = (() => {
       },
       'interface-font'
     );
-    const size = select(
-      t('聊天字号'),
-      app.chatFontSizes.map((n) => [String(n), n + ' px']),
+    select(
+      t('聊天正文字号'),
+      app.chatFontSizes.map((n) => [
+        String(n),
+        n === 17 ? t('17 px（推荐）') : n + ' px'
+      ]),
       String(app.chatFontSize()),
       (value) => app.setChatFont(Number(value)),
       'chat-font-size'
@@ -159,45 +240,151 @@ var ZRASettingsUI = (() => {
       });
       onChange();
     };
-    const reset = app.button(doc, t('恢复默认外观'), () => {
-      app.setPref('interfaceTheme', 'light');
-      app.setPref('interfaceFont', 'system');
-      for (const name of colorNames) app.setPref('interfaceColor-' + name, '');
-      app.setChatFont(17);
-      preset.value = 'light';
-      font.value = 'system';
-      size.value = '17';
-      repaint();
-    });
-    reset.classList.add('zra-appearance-reset');
-    panel.append(reset);
+    panel.append(rows);
   }
-  function navigationIcon(doc, id) {
-    const paths = {
-      interface: 'M4 3h16v12H4z M8 21h8 M12 15v6 M7 7h10 M7 11h6',
-      models:
-        'M7 7h10v10H7z M10 10h4v4h-4z M9 3v4 M15 3v4 M9 17v4 M15 17v4 M3 9h4 M3 15h4 M17 9h4 M17 15h4',
-      online:
-        'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0 M3 12h18 M12 3c-5 5-5 13 0 18 M12 3c5 5 5 13 0 18',
-      processing: 'M14 3H5v18h14V8z M14 3v5h5 M8 12h8 M8 16h6',
-      skills:
-        'M9 3H4v6a3 3 0 1 1 0 6v5h5a3 3 0 1 1 6 0h5v-5a3 3 0 1 0 0-6V3h-5a3 3 0 1 1-6 0'
+  // Keep the help text in the same document as its control, including in
+  // detached Zotero preferences windows. Register outside listeners only while open.
+  let tipNumber = 0;
+  const activeTips = new WeakMap();
+  function help(app, doc, caption, ...paragraphs) {
+    const wrap = app.el(doc, 'span', undefined, 'zra-help');
+    const button = app.el(doc, 'button', '?', 'zra-help-trigger');
+    button.type = 'button';
+    button.setAttribute('aria-label', caption + ' ?');
+    const tip = app.el(doc, 'span', undefined, 'zra-help-pop');
+    tip.setAttribute('role', 'tooltip');
+    tip.id = 'zra-help-' + ++tipNumber;
+    tip.hidden = true;
+    button.setAttribute('aria-describedby', tip.id);
+    button.setAttribute('aria-controls', tip.id);
+    button.setAttribute('aria-expanded', 'false');
+    const list = app.el(doc, 'ol', undefined, 'zra-help-list');
+    for (const part of paragraphs) {
+      const item = app.el(doc, 'li');
+      item.append(typeof part === 'string' ? app.el(doc, 'p', part) : part);
+      list.append(item);
+    }
+    tip.append(list);
+    wrap.append(button, tip);
+    let pinned = false;
+    const win = doc.defaultView;
+    function close() {
+      if (tip.hidden) return;
+      tip.hidden = true;
+      pinned = false;
+      button.setAttribute('aria-expanded', 'false');
+      activeTips.delete(doc);
+      doc.removeEventListener('pointerdown', outside, true);
+      doc.removeEventListener('keydown', dismiss, true);
+      win.removeEventListener('resize', close);
+      win.removeEventListener('blur', close);
+    }
+    function outside(event) {
+      if (!wrap.contains(event.target)) close();
+    }
+    function dismiss(event) {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      close();
+    }
+    function show() {
+      if (!tip.hidden) return;
+      activeTips.get(doc)?.();
+      activeTips.set(doc, close);
+      tip.hidden = false;
+      button.setAttribute('aria-expanded', 'true');
+      const panel = wrap.closest('.zra-settings') || doc.documentElement;
+      const bounds = panel.getBoundingClientRect();
+      const anchor = wrap.getBoundingClientRect();
+      const left = Math.max(8, bounds.left + 18);
+      const right = Math.min(win.innerWidth - 12, bounds.right - 18);
+      tip.style.width = Math.min(360, right - left) + 'px';
+      tip.style.left =
+        Math.max(
+          left - anchor.left,
+          Math.min(-12, right - anchor.left - tip.offsetWidth)
+        ) + 'px';
+      const below = win.innerHeight - anchor.bottom - 22;
+      const above = anchor.top - 22;
+      const up = tip.scrollHeight > below && above > below;
+      tip.dataset.above = String(up);
+      tip.style.maxHeight = Math.max(72, up ? above : below) + 'px';
+      tip.scrollTop = 0;
+      doc.addEventListener('pointerdown', outside, true);
+      doc.addEventListener('keydown', dismiss, true);
+      win.addEventListener('resize', close);
+      win.addEventListener('blur', close);
+    }
+    wrap.addEventListener('mouseenter', () => {
+      // Moving across another question mark must not dismiss a pinned explanation.
+      if (!activeTips.has(doc)) show();
+    });
+    wrap.addEventListener('mouseleave', () => {
+      if (!pinned && !button.matches(':focus-visible')) close();
+    });
+    button.addEventListener('focus', () => {
+      if (button.matches(':focus-visible')) show();
+    });
+    wrap.addEventListener('focusout', (e) => {
+      if (!wrap.contains(e.relatedTarget)) close();
+    });
+    button.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      if (pinned) close();
+      else {
+        show();
+        pinned = true;
+      }
+    });
+    return wrap;
+  }
+  function serviceDisclosure(app, doc, panel, heading, enable, tip) {
+    const head = app.el(doc, 'div', undefined, 'zra-online-head');
+    const toggle = app.el(doc, 'button', undefined, 'zra-disclose');
+    toggle.type = 'button';
+    const body = app.el(doc, 'div', undefined, 'zra-online-body');
+    body.id = heading.id + '-options';
+    toggle.setAttribute('aria-labelledby', heading.id);
+    toggle.setAttribute('aria-controls', body.id);
+    const fold = (hide) => {
+      body.hidden = hide;
+      toggle.setAttribute('aria-expanded', String(!hide));
     };
-    const svg = doc.createElementNS('http://www.w3.org/2000/svg', 'svg');
+    fold(true);
+    head.addEventListener('click', (event) => {
+      if (event.target.closest('.zra-help, .zra-toggle, [role=alert]')) return;
+      fold(!body.hidden);
+    });
+    head.append(heading, tip, enable, toggle);
+    panel.append(head, body);
+    return body;
+  }
+  const tabIcons = {
+    interface:
+      'M6 4h12a3 3 0 0 1 3 3v10a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V7a3 3 0 0 1 3-3ZM9 4v16',
+    models: 'm12 3 10 5-10 5L2 8zM2 12l10 5 10-5M2 16l10 5 10-5',
+    online:
+      'M12 2.7a9.3 9.3 0 1 1 0 18.6 9.3 9.3 0 1 1 0-18.6ZM12 2.7a4 9.3 0 1 1 0 18.6 4 9.3 0 1 1 0-18.6ZM3 12h18',
+    processing:
+      'M7 2H4a2 2 0 0 0-2 2v3m15-5h3a2 2 0 0 1 2 2v3M2 17v3a2 2 0 0 0 2 2h3m15-5v3a2 2 0 0 1-2 2h-3M8 5h8q1.5 0 1.5 1.5v11Q17.5 19 16 19H8q-1.5 0-1.5-1.5v-11Q6.5 5 8 5ZM10 10h4m-4 4h3',
+    skills:
+      'M3 7a2 2 0 0 1 2-2h4V4a2.5 2.5 0 0 1 5 0v1h3a2 2 0 0 1 2 2v3h1a2.5 2.5 0 0 1 0 5h-1v4a2 2 0 0 1-2 2h-4v-1a2.5 2.5 0 0 0-5 0v1H5a2 2 0 0 1-2-2v-4h1a2.5 2.5 0 0 0 0-5H3z'
+  };
+  function tabIcon(doc, id) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = doc.createElementNS(ns, 'svg');
     svg.setAttribute('viewBox', '0 0 24 24');
-    svg.setAttribute('class', 'zra-nav-icon');
     svg.setAttribute('aria-hidden', 'true');
     svg.setAttribute('focusable', 'false');
-    const path = doc.createElementNS(svg.namespaceURI, 'path');
-    for (const [name, value] of Object.entries({
-      d: paths[id] || paths.interface,
-      fill: 'none',
-      stroke: 'currentColor',
-      'stroke-width': '1.6',
-      'stroke-linecap': 'round',
-      'stroke-linejoin': 'round'
-    }))
-      path.setAttribute(name, value);
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    const path = doc.createElementNS(ns, 'path');
+    path.setAttribute('d', tabIcons[id]);
     svg.append(path);
     return svg;
   }
@@ -208,6 +395,7 @@ var ZRASettingsUI = (() => {
     const panels = {};
     const available = [];
     const select = (id, focus = false) => {
+      activeTips.get(doc)?.();
       for (const { tab, panel } of available) {
         const selected = tab.dataset.settingsTab === id;
         tab.setAttribute('aria-selected', String(selected));
@@ -221,7 +409,7 @@ var ZRASettingsUI = (() => {
     for (const [id, name] of labels) {
       const panel = app.el(doc, 'section', undefined, 'zra-settings-panel');
       const tab = app.button(doc, name, () => select(id));
-      tab.replaceChildren(navigationIcon(doc, id), app.el(doc, 'span', name));
+      tab.replaceChildren(tabIcon(doc, id), app.el(doc, 'span', name));
       tab.id = 'zra-tab-' + id;
       tab.dataset.settingsTab = id;
       panel.id = 'zra-panel-' + id;
@@ -351,44 +539,191 @@ var ZRASettingsUI = (() => {
     button.append(app.el(doc, 'span', undefined, 'zra-toggle-track'));
     return button;
   }
-  function processingHeader(app, doc, caption) {
+  function processingHeader(app, doc, caption, ...hints) {
     const head = app.el(doc, 'div', undefined, 'zra-processing-heading');
     const title = app.el(doc, 'div', undefined, 'zra-card-heading');
-    const status = app.el(doc, 'span', '', 'zra-processing-status');
-    status.setAttribute('role', 'status');
-    title.append(app.el(doc, 'h3', caption), status);
+    title.append(app.el(doc, 'h3', caption), help(app, doc, caption, ...hints));
     head.append(title);
-    return {
-      head,
-      state(text, active = false) {
-        status.textContent = text;
-        status.dataset.active = String(active);
-      }
-    };
+    return head;
   }
-  function secretField(app, doc, id) {
+  // Gecko exposes its native password eye only to agent sheets. Scope the
+  // rule to the settings document and to this plugin's password inputs.
+  const styledDocuments = new WeakSet();
+  function hidePasswordEye(doc) {
+    if (styledDocuments.has(doc)) return;
+    const utils = doc.defaultView?.windowUtils;
+    if (!utils?.loadSheetUsingURIString) return;
+    const rule =
+      '.zra-settings input[type="password"]::-moz-reveal {display:none !important;visibility:hidden !important;width:0 !important;pointer-events:none !important;}';
+    try {
+      utils.loadSheetUsingURIString(
+        'data:text/css;charset=utf-8,' + encodeURIComponent(rule),
+        utils.AGENT_SHEET
+      );
+      styledDocuments.add(doc);
+    } catch (error) {
+      // Older Gecko builds can lack this sheet API. Keep the native mask.
+      Zotero.debug('ZRA: ' + error.message);
+    }
+  }
+  // Saved keys never cross the service boundary. The password control holds
+  // one inert character per saved character, so selection and deletion work.
+  function secretField(app, doc, id, t, settings = app.settings) {
+    hidePasswordEye(doc);
     const field = app.el(doc, 'div', undefined, 'zra-secret-field');
     const input = app.el(doc, 'input');
-    input.id = id;
+    if (id) input.id = id;
     input.type = 'password';
     input.autocomplete = 'off';
-    const dots = app.el(doc, 'span', '••••••••••••••••', 'zra-secret-dots');
-    dots.setAttribute('aria-hidden', 'true');
-    const update = () => {
-      dots.hidden = field.dataset.saved !== 'true' || !!input.value;
+    input.placeholder = '';
+    const session = toggle(app, doc, t('仅本次使用'), true);
+    const temporary =
+      settings?.credential_store_available === false ||
+      !!settings?.credential_store_error;
+    session.label.hidden = true;
+    let stored = false,
+      mask = '',
+      edited = false,
+      usable = true;
+    const display = () => {
+      if (edited) return;
+      const value = usable ? mask : '';
+      input.type = 'password';
+      if (input.value !== value) input.value = value;
     };
-    input.addEventListener('input', update);
-    field.append(input, dots);
+    const read = () => input.value.replace(/•/g, '').trim();
+    input.addEventListener('input', () => {
+      // Pasting over, typing into, or deleting part of an opaque mask
+      // replaces the whole credential. Never send a partial mask.
+      if (input.value.includes('•'))
+        input.value = input.value.replace(/•/g, '');
+      edited = true;
+      if (!input.value) input.type = 'password';
+    });
+    field.append(input);
     return {
       field,
       input,
-      setSaved(saved) {
-        field.dataset.saved = String(!!saved);
-        update();
+      session,
+      read,
+      clearing: () => stored && edited && !input.value,
+      setUsable(value) {
+        usable = value;
+        display();
+      },
+      saved(config) {
+        stored = !!config?.has_key;
+        const length = config?.key_length;
+        mask =
+          stored && Number.isSafeInteger(length) && length > 0
+            ? '•'.repeat(length)
+            : '';
+        edited = false;
+        usable = true;
+        session.input.checked = config?.key_storage === 'session';
+        session.label.hidden = !temporary && !session.input.checked;
+        display();
+      },
+      onError(error) {
+        if (/凭据|钥匙串|keychain|credential/i.test(error.message))
+          session.label.hidden = false;
       }
     };
   }
+  function serviceHeading(app, doc, assetRoot, name, id) {
+    const heading = app.el(doc, 'h3', undefined, 'zra-service-heading');
+    const icon = app.el(doc, 'img');
+    icon.src = assetRoot + 'icons/' + id + '.png';
+    icon.alt = '';
+    icon.setAttribute('aria-hidden', 'true');
+    icon.width = icon.height = 28;
+    heading.append(icon, app.el(doc, 'span', name));
+    return heading;
+  }
+  function openAlexPanel(app, doc, action, t, assetRoot) {
+    const field = (kind, text, style) => app.el(doc, kind, text, style);
+    const panel = field('fieldset', undefined, 'zra-online-subsection');
+    const heading = serviceHeading(app, doc, assetRoot, 'OpenAlex', 'openalex');
+    heading.id = 'zra-openalex-title';
+    panel.setAttribute('aria-labelledby', heading.id);
+    const secret = secretField(app, doc, 'zra-openalex-key', t);
+    const label = field('label', 'OpenAlex API Key');
+    label.htmlFor = secret.input.id;
+    const { session } = secret;
+    const status = field('p', undefined, 'zra-note');
+    status.setAttribute('role', 'status');
+    const footer = field('div', undefined, 'zra-key-actions');
+    async function update(body) {
+      if (enabled.disabled) return;
+      const inputs = [enabled, save, secret.input, session.input];
+      inputs.forEach((x) => {
+        x.disabled = true;
+      });
+      status.textContent = '';
+      try {
+        app.settings.openalex = await app.api(
+          app.path('/settings/openalex'),
+          'PUT',
+          body
+        );
+        if (body.api_key || body.clear) secret.saved(app.settings.openalex);
+        paint();
+        app.render();
+      } catch (error) {
+        secret.onError(error);
+        throw error;
+      } finally {
+        inputs.forEach((x) => {
+          x.disabled = false;
+        });
+      }
+    }
+    const enabled = switchButton(app, doc, action, t('启用 OpenAlex'), () =>
+      update({ enabled: !app.settings.openalex.enabled })
+    );
+    enabled.dataset.action = 'toggle-openalex';
+    const save = action(t('保存'), async () => {
+      if (secret.clearing()) return update({ clear: true });
+      const value = secret.read();
+      if (!value) {
+        secret.input.focus();
+        return;
+      }
+      await update({ api_key: value, session_only: session.input.checked });
+    });
+    save.dataset.action = 'save-openalex';
+    save.classList.add('zra-primary');
+    function paint() {
+      const config = app.settings.openalex;
+      enabled.setAttribute('aria-checked', String(config.enabled));
+    }
+    const instructions = help(
+      app,
+      doc,
+      'OpenAlex',
+      t('为Agent提供查证和分析文献引文网络的能力'),
+      t('可查询一篇文献引用了谁、又被谁引用。仅查引文关系时无需打开浏览器。')
+    );
+    const body = serviceDisclosure(
+      app,
+      doc,
+      panel,
+      heading,
+      enabled,
+      instructions
+    );
+    secret.saved(app.settings.openalex);
+    footer.append(session.label, save);
+    body.append(label, secret.field, footer);
+    panel.append(status);
+    paint();
+    return panel;
+  }
   return {
+    help,
+    serviceDisclosure,
+    serviceHeading,
+    openAlexPanel,
     apply,
     appearance,
     tabs,

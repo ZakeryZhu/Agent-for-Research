@@ -245,14 +245,17 @@ async function runChecks() {
     const panel = root.querySelector('.zra-browser-settings');
 
     check(
-      'Browser settings contain title and separate browser buttons with descriptions',
+      'Browser settings group instructions in one tooltip and preserve distinct browser buttons',
       panel.querySelectorAll('h3').length === 1 &&
-        panel.querySelectorAll('button').length === 2 &&
+        panel.querySelectorAll('.zra-browser-stores button').length === 2 &&
         !panel.querySelector(
           'details,ol,[data-action="refresh-browser-connection"]'
         ) &&
-        panel.querySelectorAll('p:not([hidden])').length === 2 &&
-        panel.querySelectorAll('.zra-browser-store-note').length === 2
+        panel.querySelectorAll('.zra-browser-stores [role=switch]').length ===
+          2 &&
+        panel.querySelector('[role=tooltip]').hidden &&
+        panel.querySelector('[role=tooltip]').textContent.includes('Chrome') &&
+        !panel.querySelector('.zra-browser-store-note')
     );
     a.settings.tinyfish.has_key = false;
     a.browserSessions = [];

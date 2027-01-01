@@ -160,4 +160,5 @@ def _extract_pdf(data, title, check, alternate_titles, verify_title):
         len(normal(t)) >= 8 and normal(t) in first for t in titles
     ):
         raise ValueError("PDF 的前页未核对到目标题名，未将该文件算作这篇文献的正文。")
-    return sections, truncated or page_count > 200
+    # Blank or scanned pages have no text receipt. Never count them as read.
+    return sections, truncated or len(sections) != page_count

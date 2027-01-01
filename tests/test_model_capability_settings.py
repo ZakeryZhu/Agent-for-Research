@@ -152,8 +152,111 @@ def test_ui_removes_memory_picker_and_exposes_capabilities():
         r"\[\s*['\"]memory['\"]\s*,\s*['\"]记忆模型['\"]\s*,\s*['\"]chat['\"]\s*\]",
         source,
     )
-    assert "添加并测试所选模型" in source and "/settings/test-model/" in source
+    assert "添加并测试所选模型" not in source
+    assert "add-discovered-model" in source and "test_chat_model" in source
     assert re.search(r"\binput\.type\s*=\s*['\"]number['\"]", source)
     assert re.search(r"\binput\.dataset\.field\s*=\s*key\b", source)
     assert re.search(r"['\"]context_window['\"]\s*,\s*contextWindow\b", source)
     assert re.search(r"['\"]max_output_tokens['\"]\s*,\s*maxOutput\b", source)
+
+
+@pytest.mark.parametrize("success", [True, False])
+def test_one_click_add_tests_only_target_before_saving(tmp_path, monkeypatch, success):
+    settings = configured(tmp_path)
+    before = settings.path.read_bytes()
+    payload = settings.public()
+    choice = dict(id="extra", name="Extra", model="extra-1", connection="custom-b")
+    payload["chat_models"].append(choice)
+    payload["test_chat_model"] = choice["id"]
+    row = next(c for c in payload["connections"] if c["id"] == "custom-b")
+    row["api_key"] = "new-test-key"
+    original = settings.vault.get("custom-b")
+    calls = []
+
+    def check(role, cfg):
+        assert role == "main" and cfg["model"] == "extra-1"
+        assert cfg["base_url"].startswith("https://b.example.invalid")
+        assert cfg["key"] == "new-test-key"
+        assert settings.path.read_bytes() == before
+        assert settings.vault.get("custom-b") == original
+        calls.append(cfg["model"])
+        return {"ok": success, "error": "validation failed"}
+
+    monkeypatch.setattr(settings, "_test_config", check)
+    if success:
+        saved = settings.save(payload)
+        assert [m["id"] for m in saved["chat_models"]].count("extra") == 1
+        assert settings.vault.get("custom-b") == "new-test-key"
+        assert "test_chat_model" not in settings.read()
+    else:
+        with pytest.raises(ValueError, match="validation failed"):
+            settings.save(payload)
+        assert settings.path.read_bytes() == before
+        assert settings.vault.get("custom-b") == original
+    assert calls == ["extra-1"]
+
+
+@pytest.mark.parametrize("role", ["embedding", "rerank"])
+@pytest.mark.parametrize("success", [True, False])
+def test_processing_add_validates_before_committing(
+    tmp_path, monkeypatch, role, success
+):
+    settings = configured(tmp_path)
+    before = settings.path.read_bytes()
+    previous = settings.public()
+    draft = settings.public()
+    draft["test_role"] = role
+    draft["roles"][role] = {"connection": "custom-b", "model": "next-model"}
+    row = next(c for c in draft["connections"] if c["id"] == "custom-b")
+    row["api_key"] = "new-test-key"
+    key_before = settings.vault.get("custom-b")
+    tested = []
+
+    def probe(target, cfg):
+        tested.append(target)
+        assert cfg["model"] == "next-model"
+        assert cfg["base_url"].startswith("https://b.example.invalid")
+        assert cfg["key"] == "new-test-key"
+        assert settings.path.read_bytes() == before
+        assert settings.vault.get("custom-b") == key_before
+        return {"ok": success, "error": "unsupported model"}
+
+    monkeypatch.setattr(settings, "_test_config", probe)
+    if success:
+        saved = settings.save(draft)
+        assert saved["roles"][role]["model"] == "next-model"
+        assert saved["roles"]["main"] == previous["roles"]["main"]
+        other = "rerank" if role == "embedding" else "embedding"
+        assert saved["roles"][other] == previous["roles"][other]
+        assert settings.vault.get("custom-b") == "new-test-key"
+        assert "test_role" not in settings.read()
+    else:
+        with pytest.raises(ValueError, match="unsupported model"):
+            settings.save(draft)
+        assert settings.path.read_bytes() == before
+        assert settings.vault.get("custom-b") == key_before
+    assert tested == [role]
+
+
+def test_processing_probe_rechecks_key_and_rejects_mixed_requests(
+    tmp_path, monkeypatch
+):
+    settings = configured(tmp_path)
+    before = settings.path.read_bytes()
+    draft = settings.public()
+    draft["roles"]["rerank"] = {"connection": "custom-b", "model": "rerank-next"}
+    draft["test_role"] = "rerank"
+    with pytest.raises(ValueError):
+        settings.save(dict(draft, test_chat_model="any"))
+    with pytest.raises(ValueError):
+        settings.save(dict(draft, test_role="memory"))
+
+    def change(target, cfg):
+        settings.vault.put("custom-b", "rotated")
+        return {"ok": True}
+
+    monkeypatch.setattr(settings, "_test_config", change)
+    with pytest.raises(ValueError, match="服务配置已改变"):
+        settings.save(draft)
+    assert settings.path.read_bytes() == before
+    assert settings.vault.get("custom-b") == "rotated"

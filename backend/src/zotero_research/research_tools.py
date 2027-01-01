@@ -7,7 +7,7 @@ from .channels import catalogue_id
 from .client_history import record
 from .client_results import inline_result
 from .scopes import ScopedRAG
-from .tool_contracts import validate_arguments
+from .tool_contracts import CITATION_TOOLS, PUBLIC_PAPER, validate_arguments
 
 if TYPE_CHECKING:
     from .runtime import ProfileRuntime
@@ -46,6 +46,27 @@ def evidence(row: dict, offset: int = 0, max_chars: int = 6000) -> dict:
     }
 
 
+def _same_attachment(original, live, *, metadata_only):
+    """Accept completion of the initial file digest for a metadata-only lookup.
+
+    This exception never grants access to PDF text and never replaces a known hash.
+    """
+    if not original or original["source_id"] != live["source_id"]:
+        return False
+    if original.get("sha256") == live.get("sha256"):
+        return True
+    if (
+        not metadata_only
+        or original.get("sha256") is not None
+        or not live.get("sha256")
+    ):
+        return False
+    keys = ("library_id", "attachment_key", "path", "revision", "size", "mtime")
+    return all(
+        original.get(k) is not None and original[k] == live.get(k) for k in keys
+    ) and original.get("metadata") == live.get("metadata")
+
+
 class ResearchTools:
     def __init__(self, runtime: "ProfileRuntime", task_id: str | None = None):
         self.runtime = runtime
@@ -55,7 +76,8 @@ class ResearchTools:
         value = self._call(name, arguments)
         if self.task_id:
             # The read receipts must cover only what actually reached the client.
-            value = inline_result(name, value, arguments.get("offset", 0))
+            if name not in {"agy_read_paper", PUBLIC_PAPER.name}:
+                value = inline_result(name, value, arguments.get("offset", 0))
             chunks = (
                 [value]
                 if "chunk_id" in value
@@ -77,6 +99,7 @@ class ResearchTools:
         rt = self.runtime
         # Refresh authorization and publication state for every invocation.
         scope = None
+        turn = None
         if self.task_id:
             if not re.fullmatch(r"research_[0-9a-f]{16}", self.task_id):
                 raise ValueError("invalid_client_task")
@@ -92,17 +115,45 @@ class ResearchTools:
                 or turn.cancelled.is_set()
             ):
                 raise ValueError("client_task_not_active")
-        snapshot = rt.registry.snapshot(
-            scope["selection"] if scope else {"mode": "all"}
-        )
+        if name == PUBLIC_PAPER.name:
+            reading = getattr(turn, "public_reading", None)
+            if not reading or not scope or not self.task_id:
+                raise ValueError("public_paper_task_required")
+            return reading.call(**args)
+        if name == "agy_read_paper":
+            guided = getattr(turn, "agy_reading", None)
+            if not guided or not scope or not self.task_id:
+                raise ValueError("antigravity_reading_task_required")
+            return guided.call(args)
+        citation = name in CITATION_TOOLS
+        handler = getattr(turn, "client_citations", None)
+        if citation:
+            if not handler or not self.task_id or not scope:
+                raise ValueError("citation_task_required")
+            snapshot = rt.registry.snapshot(scope["selection"], allow_online_only=True)
+        else:
+            snapshot = rt.registry.snapshot(
+                scope["selection"] if scope else {"mode": "all"}
+            )
         rows = [
             row
             for row in snapshot["attachments"]
             if rt.registry.visible(row, snapshot["selection"])
         ]
         if scope:
-            allowed = {(r["source_id"], r["sha256"]) for r in scope["attachments"]}
-            rows = [r for r in rows if (r["source_id"], r["sha256"]) in allowed]
+            allowed = {r["source_id"]: r for r in scope["attachments"]}
+            rows = [
+                r
+                for r in rows
+                if _same_attachment(
+                    allowed.get(r["source_id"]), r, metadata_only=citation
+                )
+            ]
+        if citation:
+            assert scope is not None and handler is not None
+            if len(rows) != len(scope["attachments"]):
+                raise ValueError("citation_selection_changed")
+            return handler.call(name, args, rows)
         document_id = args.get("document_id")
         if document_id:
             rows = [row for row in rows if catalogue_id(row) == document_id]
@@ -179,7 +230,6 @@ class ResearchTools:
                 "title",
                 "authors",
                 "year",
-                "doi",
                 "url",
                 "publicationTitle",
                 "venue",
@@ -189,14 +239,23 @@ class ResearchTools:
                 "pages",
                 "itemType",
             )
+
+            def citation_metadata(meta: dict) -> dict:
+                result = {k: meta[k] for k in fields if meta.get(k)}
+                # Zotero syncs DOI, while the public tool returns doi.
+                for key in ("DOI", "doi"):
+                    value = meta.get(key)
+                    if isinstance(value, str) and value.strip():
+                        # Chat compaction keeps fields in order until space runs out.
+                        return {"doi": value.strip(), **result}
+                return result
+
             return {
                 "document_id": document_id,
                 "records": [
                     {
                         "source": source_info(r),
-                        "metadata": {
-                            k: r["metadata"][k] for k in fields if r["metadata"].get(k)
-                        },
+                        "metadata": citation_metadata(r["metadata"]),
                     }
                     for r in rows
                 ],

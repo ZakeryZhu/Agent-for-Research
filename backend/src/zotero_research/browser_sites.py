@@ -4,7 +4,11 @@ import re
 from urllib.parse import urlsplit
 
 SITES = {"cnki.net": "知网", "webofscience.com": "Web of Science"}
-PUBLIC_SITES = {"wikipedia.org": "维基百科"}
+PUBLIC_SITES = {
+    "wikipedia.org": "维基百科",
+    "researchgate.net": "ResearchGate",
+    "arxiv.org": "arXiv",
+}
 
 
 def host_matches(host, domain):
@@ -30,6 +34,8 @@ def requested_domains(question):
         ),
         (r"(?:华中科技大学|华科)图书馆", "lib.hust.edu.cn"),
         (r"维基百科|\bWikipedia\b", "wikipedia.org"),
+        (r"(?<![a-z])researchgate(?![a-z])", "researchgate.net"),
+        (r"(?<![a-z])arxiv(?![a-z])", "arxiv.org"),
     ):
         for match in re.finditer(pattern, question, re.I):
             if re.search(

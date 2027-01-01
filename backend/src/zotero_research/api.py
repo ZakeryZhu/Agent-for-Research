@@ -42,7 +42,9 @@ class CustomSkill(BaseModel):
 
 
 class TaskInput(BaseModel):
-    agent_backend: Literal["api", "codex", "claude", "antigravity", "deepseek"] = "api"
+    agent_backend: Literal[
+        "api", "codex", "claude", "antigravity", "deepseek", "workbuddy"
+    ] = "api"
     question: str = Field(min_length=1, max_length=30000)
     custom_skill: CustomSkill | None = None
     model: str | None = Field(default=None, max_length=180)
@@ -85,6 +87,9 @@ def create_app(token, runtime_factory=None, shutdown=None):
         try:
             yield
         finally:
+            from .client_links import release
+
+            release()
             logins.close()
             if installer:
                 installer.close()
@@ -199,6 +204,21 @@ def create_app(token, runtime_factory=None, shutdown=None):
         rt = runtime(ns)
         with rt.settings.lock:
             return save(rt.directory, payload)
+
+    @app.post("/v1/{ns}/conversations/{cid}/deepseek/permission")
+    def deepseek_permission(ns: str, cid: str, payload: dict):
+        from .deepseek_session import access
+
+        skill = payload.get("custom_skill")
+        change = payload.get("change")
+        if change is not None and not isinstance(change, dict):
+            raise ValueError("无效的权限请求。")
+        return access(
+            runtime(ns),
+            cid,
+            CustomSkill.model_validate(skill).prompt() if skill is not None else "",
+            change,
+        )
 
     @app.post("/v1/{ns}/clients/{kind}/install")
     def client_install(ns: str, kind: str):
@@ -318,9 +338,27 @@ def create_app(token, runtime_factory=None, shutdown=None):
             raise ValueError("TinyFish Key 配置格式无效") from None
         return await run_in_threadpool(runtime(ns).settings.save_tinyfish, payload)
 
+    @app.put("/v1/{ns}/settings/openalex")
+    async def save_openalex(ns: str, request: Request):
+        try:
+            body = await request.body()
+            if len(body) > 8192:
+                raise ValueError()
+            payload = await request.json()
+            if not isinstance(payload, dict):
+                raise ValueError()
+        except (ValueError, UnicodeError):
+            raise ValueError("OpenAlex Key 配置格式无效") from None
+        return await run_in_threadpool(runtime(ns).settings.save_openalex, payload)
+
     @app.put("/v1/{ns}/settings/review-skill")
     def save_review_skill(ns: str, payload: dict):
         return runtime(ns).settings.save_review_skill(payload)
+
+    @app.post("/v1/{ns}/settings/roles/{role}/remove")
+    def remove_processing_model(ns: str, role: str, payload: dict):
+        rt = runtime(ns)
+        return rt.settings.remove_processing_model(role, payload, rt.registry)
 
     @app.put("/v1/{ns}/settings/rerank")
     def save_rerank(ns: str, payload: dict):
@@ -526,6 +564,22 @@ def create_app(token, runtime_factory=None, shutdown=None):
     def create(ns: str):
         return {"id": runtime(ns).store.create_conversation()}
 
+    @app.post("/v1/{ns}/conversations/{cid}/fork")
+    def fork(ns: str, cid: str, payload: dict):
+        mid, rid = payload.get("message_id"), payload.get("request_id")
+        if (
+            type(mid) is not int
+            or not 0 < mid < 2**63
+            or not isinstance(rid, str)
+            or not 1 <= len(rid) <= 80
+        ):
+            raise HTTPException(422, "分支请求无效。")
+        prefix = "Branch" if payload.get("english") is True else "分支"
+        try:
+            return {"id": runtime(ns).store.fork_conversation(cid, mid, rid, prefix)}
+        except ValueError as exc:
+            raise HTTPException(422, str(exc)) from None
+
     @app.get("/v1/{ns}/conversations/{cid}")
     def conversation(ns: str, cid: str):
         return runtime(ns).chat.conversation(cid)
@@ -560,11 +614,32 @@ def create_app(token, runtime_factory=None, shutdown=None):
 
     @app.get("/v1/{ns}/conversations/{cid}/tasks/{tid}")
     def detail(ns: str, cid: str, tid: str):
-        return runtime(ns).chat.detail(cid, tid)
+        rt = runtime(ns)
+        return rt.chat.detail(rt.store.history_owner(cid, tid), tid)
 
     @app.post("/v1/{ns}/conversations/{cid}/tasks/{tid}/stop")
     def stop(ns: str, cid: str, tid: str):
         return runtime(ns).chat.stop(cid, tid)
+
+    @app.post("/v1/{ns}/conversations/{cid}/tasks/{tid}/show-verification")
+    def show_verification(ns: str, cid: str, tid: str, payload: dict):
+        chat = runtime(ns).chat
+        task = chat._task(cid, tid)
+        with chat.lock:
+            gate = getattr(chat.jobs.get(tid), "browser_verification", None)
+        if not gate or task["status"] != "running":
+            return {"status": "expired"}
+        if type(payload.get("automatic")) is not bool:
+            raise HTTPException(422, "Invalid verification request")
+        status = gate.reveal(payload.get("id"), payload["automatic"])
+        if status != "expired":
+            chat.store.record_event(
+                tid,
+                "浏览器",
+                "验证窗口提示",
+                {"automatic": payload["automatic"], "status": status},
+            )
+        return {"status": status}
 
     @app.post("/v1/{ns}/conversations/{cid}/tasks/{tid}/client-requests/{rid}")
     def answer_client(ns: str, cid: str, tid: str, rid: str, payload: dict):
@@ -583,7 +658,7 @@ def create_app(token, runtime_factory=None, shutdown=None):
     @app.get("/v1/{ns}/conversations/{cid}/tasks/{tid}/source/{chunk_id}")
     def source(ns: str, cid: str, tid: str, chunk_id: str):
         rt = runtime(ns)
-        rt.chat._task(cid, tid)
+        rt.chat._task(rt.store.history_owner(cid, tid), tid)
         refs = rt.facade.get_task(tid)["references"]
         if not any(r["chunk_id"] == chunk_id for r in refs):
             raise HTTPException(404, "不是此回答的核查来源")

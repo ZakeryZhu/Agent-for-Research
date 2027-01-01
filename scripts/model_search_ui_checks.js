@@ -159,15 +159,16 @@ async function runChecks() {
     const base = (await req()).length;
     check(
       'Model discovery is bound to its API connection',
-      connection.hidden &&
-        connection.value === 'search-a' &&
-        win.getComputedStyle(connection).display === 'none'
+      !connection &&
+        !service.querySelector('.zra-provider') &&
+        fetch.nextElementSibling === search
     );
     check(
       'Search is visible and usable before fetching',
       !search.hidden &&
         !search.disabled &&
-        search.placeholder.includes(label('模型名称', 'model name'))
+        !search.placeholder &&
+        Boolean(search.getAttribute('aria-label'))
     );
     check(
       'Opening empty picker sends no requests',
@@ -203,15 +204,20 @@ async function runChecks() {
       'Clearing query displays all loaded models',
       shown('compact-chat') && shown('shared-chat')
     );
-    type('shared');
-    await click(picker.querySelector('[data-model-id=shared-chat]'));
-    type('compact');
-    await click(picker.querySelector('[data-model-id=compact-chat]'));
-    type('');
-    check(
-      'Changing search preserves checked models',
-      [...picker.querySelectorAll('[data-model-id]')].every((i) => i.checked)
-    );
+    const addButton = (id) =>
+      picker.querySelector(
+        '[data-action=add-discovered-model][data-model-id="' + id + '"]'
+      );
+    for (const id of ['shared-chat', 'compact-chat']) {
+      type(id);
+      const button = addButton(id);
+      check(
+        'Filtering retains an individual Add action for ' + id,
+        shown(id) &&
+          button.textContent === label('添加', 'Add') &&
+          !button.disabled
+      );
+    }
     type('');
     change();
     type('shared');
@@ -270,7 +276,7 @@ async function runChecks() {
       'Changing credentials discards prior late response and uses the latest configuration',
       (await req()).at(-1).body.connection.api_key ===
         service.querySelector('[data-field=api_key]').value &&
-        connection.value === 'search-a' &&
+        (await req()).at(-1).body.connection.id === 'search-a' &&
         shown('shared-chat')
     );
     type('');
@@ -360,72 +366,62 @@ async function runChecks() {
       () => shown('shared-chat') && shown('compact-chat') && !fetch.disabled,
       'both model choices'
     );
-    const apply = picker.querySelector('[data-action=apply-model-selection]');
     check(
-      'The picker has a single add and test action',
-      apply.textContent ===
-        label('添加并测试所选模型', 'Add and test selected models') &&
-        !root.querySelector(
-          '[data-action=default-chat-model],[data-action=test-chat-model]'
-        )
+      'Each model has its own action with no batch button',
+      picker.querySelectorAll('[data-action=add-discovered-model]').length ===
+        2 && !picker.querySelector('[data-action=apply-model-selection]')
     );
-    for (const box of picker.querySelectorAll('[data-model-id]'))
-      if (!box.checked) await click(box);
     const beforeCommit = (await fx('state')).requests.length;
     const realAPI = a.api;
     try {
-      a.api = async function (path, ...args) {
-        const result = await realAPI.call(this, path, ...args);
-        if (path.includes('/settings/test-model/')) {
-          const id = path.split('/').at(-1);
-          if (
-            this.settings.chat_models.find((model) => model.id === id)
-              ?.model === 'compact-chat'
-          )
-            return { ok: false, error: 'fixture connection rejected' };
-        }
-        return result;
+      a.api = async function (path, method, body, ...rest) {
+        if (method === 'PUT' && body?.test_chat_model)
+          throw Error('fixture connection rejected');
+        return realAPI.call(this, path, method, body, ...rest);
       };
-      await click(apply);
+      await click(addButton('compact-chat'));
       await wait(
-        () => picker.textContent.includes('fixture connection rejected'),
-        'batch tests'
+        () =>
+          picker.textContent.includes('fixture connection rejected') &&
+          !fetch.disabled,
+        'failed addition'
       );
     } finally {
       a.api = realAPI;
     }
+    check(
+      'A failed test preserves the prior settings and allows retry',
+      JSON.stringify(await a.api(a.path('/settings'))) === original &&
+        !addButton('compact-chat').disabled
+    );
+    for (const id of ['compact-chat', 'shared-chat']) {
+      type(id);
+      await click(addButton(id));
+      await wait(
+        () => !fetch.disabled && addButton(id)?.disabled && search.value === id,
+        'added ' + id
+      );
+    }
     const committed = (await fx('state')).requests.slice(beforeCommit);
-    const saveIndex = committed.findIndex(
+    const writes = committed.filter(
       (r) => r.method === 'PUT' && r.path.endsWith('/settings')
     );
-    const saved = await a.api(a.path('/settings'));
-    const selected = saved.chat_models.filter(
+    const selected = (await a.api(a.path('/settings'))).chat_models.filter(
       (m) => m.connection === 'search-a'
     );
     check(
-      'A single save precedes exactly one test per checked model',
-      saveIndex >= 0 &&
-        committed.filter(
-          (r) => r.method === 'PUT' && r.path.endsWith('/settings')
-        ).length === 1 &&
-        selected.length === 2 &&
-        committed
-          .slice(saveIndex + 1)
-          .filter((r) => r.path.includes('/settings/test-model/')).length ===
-          2 &&
-        selected.every((m) =>
-          committed.some((r) => r.path.endsWith('/settings/test-model/' + m.id))
+      'Each model is tested as part of its own save and appears in chat once',
+      selected.length === 2 &&
+        writes.length === 2 &&
+        selected.every(
+          (m) =>
+            writes.some((r) => r.body.test_chat_model === m.id) &&
+            a.chatModelChoices().filter((c) => c.id === m.id).length === 1
         ) &&
-        !committed.some((r) => r.path.endsWith('/tasks'))
-    );
-    check(
-      'Models appear in chat and failure is reported for its own model',
-      selected.every((m) => a.chatModelChoices().some((c) => c.id === m.id)) &&
-        picker.textContent.includes(
-          label(
-            '模型已添加，以下连接测试未通过',
-            'Models added. Connection tests failed for'
-          )
+        !committed.some(
+          (r) =>
+            r.path.endsWith('/tasks') ||
+            r.path.includes('/settings/test-model/')
         )
     );
     report.phase = 'passed';

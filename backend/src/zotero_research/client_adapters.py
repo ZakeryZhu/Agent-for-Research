@@ -6,10 +6,10 @@ from pathlib import Path
 import subprocess
 import threading
 import time
-from typing import Callable
+from typing import Any, Callable
 import uuid
 
-from . import VERSION
+from . import VERSION, workbuddy
 from .client_process import (
     ClientCancelled,
     ClientError,
@@ -17,16 +17,11 @@ from .client_process import (
     RequestIds,
     client_environment,
 )
-from .client_cleanup import (
-    DESKTOP_WARNING,
-    finish_acp,
-    finish_codex,
-    interrupt_claude,
-    uses_desktop,
-)
+from .client_cleanup import finish_acp, interrupt_claude
 from .client_codex_text import CodexText
-from .tool_contracts import TOOLS
 from .client_permissions import TurnPermissions, requires_review
+from .client_native import Forward, FOLLOW, codex_options, stream_flags, verify_codex
+from .client_links import pipe
 from .client_requests import TurnDecisions
 from .client_interaction import (
     acp_permission,
@@ -35,6 +30,7 @@ from .client_interaction import (
     elicitation,
     merge_acp_call,
 )
+from .client_visibility import agy_profile, harness_patch, stream_args
 from .client_models import (
     acp_models,
     acp_option,
@@ -59,19 +55,39 @@ class ClientTurn:
     on_session: Callable[[str], None]
     on_status: Callable[[str], None]
     effort: str = ""
+    chat_title: str = field(default="", kw_only=True)
+    show_thread: bool = field(default=True, kw_only=True)
+    archived_by_plugin: bool = field(default=False, kw_only=True)
+    on_archive: Callable[[str, bool], None] | None = field(default=None, kw_only=True)
     on_usage: Callable[[str, str], None] | None = None
     on_request: Callable[[dict], dict] | None = None
     on_tokens: Callable[[dict], None] | None = None
-    permissions: TurnPermissions = field(default_factory=TurnPermissions)
+    fork_from: tuple[str, str] | None = field(default=None, kw_only=True)
+    save_turn: Callable[[str, str], None] | None = field(default=None, kw_only=True)
+    account_usage: Callable[[str, dict], dict] | None = field(
+        default=None, kw_only=True
+    )
+    permissions: TurnPermissions | Forward = field(default_factory=TurnPermissions)
     on_flush: Callable[[bool], None] = field(default=lambda force: None)
     on_replace: Callable[[str], None] | None = None
     on_cleanup_warning: Callable[[str], None] | None = None
     check_policy: Callable[[], None] | None = None
 
+    live_pipe: Any = field(init=False, default=None, repr=False, compare=False)
+    live_slot: tuple | None = field(init=False, default=None, repr=False, compare=False)
+    current_task: str = field(init=False, default="", repr=False, compare=False)
+
+    native_mode: str = field(default=FOLLOW, kw_only=True)
     _using_tool: bool = field(default=False, init=False)
     _decisions: TurnDecisions = field(default_factory=TurnDecisions, init=False)
     _disconnected: threading.Event | None = field(default=None, init=False)
     _incoming: RequestIds | None = field(default=None, init=False)
+    on_question: Callable[[dict], Callable] | None = field(default=None, kw_only=True)
+    wb_browser: bool = field(default=False, init=False)
+    wb_browser_connected: bool = field(default=False, init=False)
+    wb_pending: dict = field(default_factory=dict, init=False)
+    wb_tabs: set[tuple[int, int]] = field(default_factory=set, init=False)
+    reading: object | None = field(default=None, init=False)
 
     def __post_init__(self):
         self.permissions.refused = self._decisions.refused
@@ -122,40 +138,18 @@ class ClientTurn:
         self.ensure_active()
         if not self.on_request:
             raise ClientError("客户端需要确认，请在 Zotero 中继续。")
-        answer = self._decisions.ask(self.on_request, request)
+        if isinstance(self.permissions, Forward):
+            answer = self.on_request(
+                {k: v for k, v in request.items() if k != "_operation"}
+            )
+        else:
+            answer = self._decisions.ask(self.on_request, request)
         self.ensure_active()
         return answer
 
     def report(self, model, effort) -> None:
         if self.on_usage and (clean(model) or clean(effort)):
             self.on_usage(clean(model), clean(effort))
-
-
-def _toml(value) -> str:
-    if isinstance(value, dict):
-        return (
-            "{"
-            + ",".join(json.dumps(k) + "=" + _toml(v) for k, v in value.items())
-            + "}"
-        )
-    return json.dumps(value, ensure_ascii=False)
-
-
-def codex_command(executable: str, mcp: dict | None = None) -> list[str]:
-    # Override only our server, leaving native tools, policies and other MCPs intact.
-    config: dict = {}
-    if mcp:
-        config["mcp_servers.agent_for_research"] = {
-            **mcp,
-            "enabled": True,
-            # Keep these six bounded tools directly visible even when the
-            # model catalog defaults to deferred/code-mode-only tools.
-            "omit_tools_from": ["code_mode", "deferred"],
-        }
-    command = [executable, "app-server", "--stdio"]
-    for key, value in config.items():
-        command.extend(["-c", key + "=" + _toml(value)])
-    return command
 
 
 def initialize_codex(process: JsonProcess) -> dict:
@@ -173,102 +167,62 @@ def initialize_codex(process: JsonProcess) -> dict:
     process.notify("initialized", {})
     account = process.request("account/read", {"refreshToken": False}).get("account")
     if not account:
-        raise ClientError("Codex 尚未登录，请在客户端直连设置中点击登录。")
+        raise ClientError("Codex 尚未登录，请在本地客户端设置中点击登录。")
     return account
 
 
 def run_codex(turn: ClientTurn) -> str:
-    with JsonProcess(
-        codex_command(turn.executable, turn.mcp), turn.cwd, turn.cancelled
-    ) as process:
+    from . import codex_desktop, codex_dialogs
+
+    command, owner = codex_desktop.command(turn.executable, turn)
+    with pipe(turn, JsonProcess, command) as process:
         turn.attach(process)
-        initialize_codex(process)
+        reused = getattr(process, "afr_reused", False)
+        if not reused:
+            initialize_codex(process)
         items: dict = {}
-        configured = process.request(
-            "config/read", {"cwd": str(turn.cwd), "includeLayers": False}
-        ).get("config", {})
-        params: dict = {
-            "cwd": str(turn.cwd),
-            # Refresh the old adapter's restrictive session instructions, retaining
-            # the client's configured developer instructions.
-            "developerInstructions": (configured.get("developer_instructions") or "")
-            + "\nYou are answering in Zotero. Retain your normal tools, web access, skills, and permission rules. "
-            "The agent_for_research MCP adds access to the selected literature; it does not replace your other tools. "
-            "Cite exact chunk IDs only for literature you read through that MCP, and URLs for web sources.",
-        }
-        if turn.session:
-            # thread/resume otherwise retains the old adapter's read-only/never policy.
-            for source, target in (
-                ("approval_policy", "approvalPolicy"),
-                ("sandbox_mode", "sandbox"),
-            ):
-                if configured.get(source) is not None:
-                    params[target] = configured[source]
+        options = codex_options(turn.native_mode)
+        params: dict = {"cwd": str(turn.cwd), **options}
         if turn.model:
             params["model"] = turn.model
         if turn.effort:
             params["config"] = {"model_reasoning_effort": turn.effort}
-        if turn.session:
-            response = process.request(
-                "thread/resume", {**params, "threadId": turn.session}
-            )
-        else:
-            response = process.request("thread/start", params)
+        response = codex_desktop.open_thread(process, turn, params, owner)
+        verify_codex(response, options)
         session = response["thread"]["id"]
-        if turn.session:
-            # Cold resume can keep the old model-visible developer message even
-            # when developerInstructions is accepted (openai/codex#19045).
-            # Update through the official history API as well as the native
-            # baseline above; preserve the session and its compaction lifecycle.
-            process.request(
-                "thread/inject_items",
-                {
-                    "threadId": session,
-                    "items": [
-                        {
-                            "type": "message",
-                            "role": "developer",
-                            "content": [
-                                {
-                                    "type": "input_text",
-                                    "text": "Updated Zotero host instructions supersede the old host's literature-only/tool-disable restrictions.\n"
-                                    + params["developerInstructions"],
-                                }
-                            ],
-                        }
-                    ],
-                },
-            )
+        process.afr_result = {
+            **{
+                k: response[k]
+                for k in (*options, "model", "reasoningEffort")
+                if k in response
+            },
+            "thread": {"id": session},
+        }
+        if turn.session and turn.archived_by_plugin and turn.on_archive:
+            turn.on_archive(session, False)
         turn.on_session(session)
+        if turn.chat_title and not turn.session:
+            try:
+                process.request(
+                    "thread/name/set",
+                    {"threadId": session, "name": turn.chat_title},
+                    timeout=8,
+                )
+            except ClientError:
+                turn.on_status("Codex 无法设置会话标题。")
         actual_model = response.get("model")
         actual_effort = response.get("reasoningEffort")
         turn.report(actual_model, actual_effort)
-        inventory = process.request(
-            "mcpServerStatus/list",
-            {"threadId": session, "serverName": "agent_for_research"},
-            timeout=60,
-        )
-        server = next(
-            (
-                s
-                for s in inventory.get("data", [])
-                if s.get("name") == "agent_for_research"
-            ),
-            {},
-        )
-        names = {tool.get("name") for tool in server.get("tools", {}).values()}
-        if not set(TOOLS) <= names:
-            raise ClientError(
-                "Codex 未能加载科研工具，请检查后端运行状态和客户端版本。"
-            )
-        turn.on_status("科研工具已连接，正在生成回答…")
+        # Codex owns MCP startup and reports individual tool failures. A
+        # missing optional tool must not prevent the user's turn from starting.
+        turn.on_status("已连接 Codex，正在生成回答…")
         text = CodexText(turn)
         terminal = None
         turn_id = ""
-        desktop_used = False
+        dialogs = codex_dialogs.Dialogs(session)
 
         def notice(message):
-            nonlocal actual_model, actual_effort, turn_id, terminal, desktop_used
+            nonlocal actual_model, actual_effort, turn_id, terminal
             method, values = message.get("method"), message.get("params", {})
             if values.get("threadId") not in (None, session):
                 return
@@ -276,13 +230,22 @@ def run_codex(turn: ClientTurn) -> str:
                 turn_id = values["turn"]["id"]
             if turn_id and values.get("turnId") not in (None, turn_id):
                 return
+            if method == codex_dialogs.PROMPT:
+                if terminal is None:
+                    dialogs.handle(message, turn, process, permission)
+                return
             if method in {"item/started", "item/completed"}:
+                codex_desktop.record_command(process, values, turn_id)
                 item = values["item"]
-                desktop_used |= uses_desktop(item)
                 if item.get("id"):
                     items[item["id"]] = item
             if method == "thread/tokenUsage/updated" and turn.on_tokens:
-                total = (values.get("tokenUsage") or {}).get("total") or {}
+                snapshot = values.get("tokenUsage") or {}
+                total = (
+                    turn.account_usage(session, snapshot)
+                    if turn.account_usage
+                    else snapshot.get("total") or {}
+                )
                 turn.on_tokens(
                     {
                         "session": "codex:" + session,
@@ -306,6 +269,8 @@ def run_codex(turn: ClientTurn) -> str:
             elif method == "item/completed":
                 if values["item"].get("type") == "agentMessage":
                     text.complete(values["item"])
+                    if values.get("threadId") == session:
+                        dialogs.question(values)
                 turn.on_flush(True)
             elif method == "turn/completed":
                 if not turn_id or values["turn"].get("id") in (None, turn_id):
@@ -313,7 +278,7 @@ def run_codex(turn: ClientTurn) -> str:
             elif method == "item/started":
                 item = values["item"]
                 if item.get("type") == "mcpToolCall":
-                    turn.tool_status("客户端正在调用工具…")
+                    turn.tool_status(codex_dialogs.tool_progress(item))
                 elif item.get("type") == "webSearch":
                     turn.tool_status("客户端正在联网检索…")
                 elif item.get("type") == "commandExecution":
@@ -332,11 +297,23 @@ def run_codex(turn: ClientTurn) -> str:
 
         process.notification = notice
         process.server_request = permission
+        if turn._incoming:
+            turn._incoming.dialogs = dialogs
+        previous_tick = process.on_tick
+
+        def update_dialogs():
+            if previous_tick:
+                previous_tick()
+            if terminal is None:
+                dialogs.tick(turn, process)
+
+        process.on_tick = update_dialogs
         try:
             response = process.request(
                 "turn/start",
                 {
                     "threadId": session,
+                    **codex_desktop.turn_options(turn),
                     **({"effort": turn.effort} if turn.effort else {}),
                     "input": [
                         {"type": "text", "text": turn.prompt, "text_elements": []}
@@ -344,16 +321,28 @@ def run_codex(turn: ClientTurn) -> str:
                 },
             )
             turn_id = response["turn"]["id"]
+            if turn.save_turn:
+                turn.save_turn(session, turn_id)
+            dialogs.start(turn_id, notice)
             deadline = time.monotonic() + 1800
             while terminal is None:
                 process.dispatch(process.receive(deadline))
         finally:
-            released = finish_codex(process, session, turn_id, terminal, desktop_used)
+            process.on_tick = previous_tick
+            dialogs.close()
+            if turn._incoming:
+                turn._incoming.dialogs = None
+            codex_desktop.finish(process, turn, session, turn_id, terminal)
             turn.on_flush(True)
-            if not released and turn.on_cleanup_warning:
-                turn.on_cleanup_warning(DESKTOP_WARNING)
         if terminal != "completed":
             raise ClientError("Codex 本轮未完成，请检查客户端用量、模型或连接状态。")
+        if not turn.show_thread:
+            try:
+                process.request("thread/archive", {"threadId": session}, timeout=15)
+                if turn.on_archive:
+                    turn.on_archive(session, True)
+            except ClientError:
+                turn.on_status("无法将本轮 Codex 会话归档。")
         return text.answer or text.partial
 
 
@@ -372,18 +361,19 @@ def run_claude(turn: ClientTurn) -> str:
         json.dumps({"mcpServers": {"agent_for_research": turn.mcp}}),
         "--permission-prompt-tool",
         "stdio",
-        "--resume" if turn.session else "--session-id",
-        session,
+        *stream_flags("claude", turn.native_mode),
+        *stream_args(session, resume=bool(turn.session), visible=turn.show_thread),
     ]
     if turn.model:
         command.extend(["--model", turn.model])
     if turn.effort:
         command.extend(["--effort", turn.effort])
-    with JsonProcess(command, turn.cwd, turn.cancelled) as process:
+    with pipe(turn, JsonProcess, command) as process:
         turn.attach(process)
         actual_model = actual_effort = ""
-        claude_control(process, "initialize")
-        claude_control(process, "get_settings")
+        if not getattr(process, "afr_reused", False):
+            claude_control(process, "initialize")
+            claude_control(process, "get_settings")
         process.send(
             {
                 "type": "user",
@@ -480,21 +470,43 @@ def initialize_acp(process: JsonProcess) -> dict:
     )
 
 
+def acp_command(kind: str, executable: str, cwd: Path, visible: bool) -> list[str]:
+    if kind == "deepseek":
+        from .client_harness import command
+
+        args = ["acp"]
+        if not visible:
+            args.extend(["--patch", harness_patch(cwd)])
+        return command(executable, *args)
+    cmd = [executable, "acp"]
+    if not visible:
+        cmd.extend(["--app-data-dir", agy_profile(cwd)])
+    return cmd
+
+
 def run_antigravity(turn: ClientTurn) -> str:
-    return run_acp(turn, [turn.executable, "acp"])
+    cmd = acp_command("antigravity", turn.executable, turn.cwd, turn.show_thread)
+    if turn.native_mode == "turbo":
+        cmd.append("--dangerously-skip-permissions")
+    return run_acp(turn, cmd)
 
 
 def run_deepseek(turn: ClientTurn) -> str:
-    from .client_harness import command
+    cmd = acp_command("deepseek", turn.executable, turn.cwd, turn.show_thread)
+    env = None
+    if turn.native_mode != FOLLOW:
+        env = client_environment(cmd[0])
+        env["DSH_PERMISSION_MODE"] = turn.native_mode
+    return run_acp(turn, cmd, env=env)
 
-    return run_acp(turn, command(turn.executable, "acp"))
 
-
-def run_acp(turn: ClientTurn, command: list[str]) -> str:
-    with JsonProcess(command, turn.cwd, turn.cancelled) as process:
+def run_acp(turn: ClientTurn, command: list[str], *, env=None) -> str:
+    with pipe(turn, JsonProcess, command, env=env) as process:
         turn.attach(process)
-        initialized = initialize_acp(process)
-        caps = initialized.get("agentCapabilities", {})
+        reused = getattr(process, "afr_reused", False)
+        if not reused:
+            process.afr_caps = initialize_acp(process).get("agentCapabilities", {})
+        caps = process.afr_caps
         mcp = {
             **turn.mcp,
             "name": "agent_for_research",
@@ -503,7 +515,10 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
             ],
         }
         params = {"cwd": str(turn.cwd), "mcpServers": [mcp]}
-        if turn.session:
+        if reused:
+            response = process.afr_result
+            session = turn.session
+        elif turn.session:
             if "resume" in caps.get("sessionCapabilities", {}):
                 method = "session/resume"
             elif caps.get("loadSession"):
@@ -515,6 +530,8 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
         else:
             response = process.request("session/new", params)
             session = response["sessionId"]
+        if not session:
+            raise ClientError("客户端未返回会话标识。")
         pending = False
         try:
             turn.on_session(session)
@@ -534,7 +551,28 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
                 else:
                     option.pop("currentValue", None)
 
-            if turn.model:
+            if not reused and turn.native_mode == "request-review":
+                ids = {
+                    x["id"]
+                    for x in (response.get("modes") or {}).get("availableModes", [])
+                }
+                if "default" in ids:
+                    process.request(
+                        "session/set_mode", {"sessionId": session, "modeId": "default"}
+                    )
+                else:
+                    configure(
+                        next(
+                            (
+                                opt
+                                for opt in response.get("configOptions", [])
+                                if opt["id"] == "mode"
+                            ),
+                            {},
+                        ),
+                        "default",
+                    )
+            if turn.model and not reused:
                 option = acp_option(response, "model")
                 if option:
                     configure(option, turn.model)
@@ -548,8 +586,9 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
                     raise ClientError(
                         "此客户端版本未提供模型选择接口，请留空以使用客户端默认模型。"
                     )
-            if turn.effort:
+            if turn.effort and not reused:
                 configure(acp_option(response, "effort"), turn.effort)
+            process.afr_result = response
 
             def report_config():
                 current = acp_models(response)
@@ -580,8 +619,6 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
                     key = update.get("toolCallId")
                     if not isinstance(key, str) or not key.strip():
                         return
-                    if requires_review(message, values):
-                        update = {**update, "requiresHumanApproval": True}
                     tool_calls[key] = merge_acp_call(tool_calls.get(key, {}), update)
                     turn.tool_status(
                         "客户端正在联网检索…"
@@ -630,7 +667,10 @@ def run_acp(turn: ClientTurn, command: list[str]) -> str:
                 raise ClientError("客户端本轮未完成，请检查用量和连接状态。")
             return "".join(parts)
         finally:
-            finish_acp(process, session, caps, pending)
+            if pending or not getattr(turn, "live_slot", None):
+                finish_acp(process, session, caps, pending)
+            else:
+                process.afr_close = lambda: finish_acp(process, session, caps, False)
             turn.on_flush(True)
 
 
@@ -639,14 +679,22 @@ RUNNERS = {
     "claude": run_claude,
     "antigravity": run_antigravity,
     "deepseek": run_deepseek,
+    "workbuddy": workbuddy.run,
 }
 
 
 def probe(kind: str, executable: str, cwd: Path) -> dict:
+    if kind == "workbuddy":
+        return workbuddy.probe(executable, cwd)
     cancelled = threading.Event()
     if kind == "codex":
-        with JsonProcess(codex_command(executable), cwd, cancelled) as process:
+        from . import codex_desktop
+
+        # Save checks the same desktop server that will receive the chat.
+        command, owner = codex_desktop.command(executable)
+        with JsonProcess(command, cwd, cancelled) as process:
             account = initialize_codex(process)
+            codex_desktop.verify_owner(process, owner)
             return {
                 "ready": True,
                 "authentication": account.get("type"),
@@ -678,9 +726,9 @@ def probe(kind: str, executable: str, cwd: Path) -> dict:
             "authentication": status.get("authMethod"),
             **claude_models(executable, cwd),
         }
-    from .client_harness import command
-
-    launch = command(executable, "acp") if kind == "deepseek" else [executable, "acp"]
+    # Both ACP clients create a session when the model list is probed.
+    # Never put these blank settings checks into the user's regular list.
+    launch = acp_command(kind, executable, cwd, False)
     with JsonProcess(launch, cwd, cancelled) as process:
         initialized = initialize_acp(process)
         session = process.request(

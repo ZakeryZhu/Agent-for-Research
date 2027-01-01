@@ -301,12 +301,19 @@ async function runChecks() {
         storeButtons[1].querySelector('img').src.endsWith('/edge.svg')
     );
     check(
-      'Each browser row has its own localized connection description',
-      browserPanel.querySelectorAll('p:not([hidden])').length === 2 &&
+      'Browser instructions are grouped in a localized tooltip and switches keep accessible labels',
+      browserPanel.querySelector('[role=tooltip]').hidden &&
+        browserPanel
+          .querySelector('[role=tooltip]')
+          .textContent.includes(en ? 'institutional' : '机构') &&
+        !browserPanel.querySelector('.zra-browser-store-note') &&
         storeButtons.every((button, index) => {
           const browser = index === 0 ? 'Chrome' : 'Edge';
           return (
-            button.querySelector('.zra-browser-store-note')?.textContent ===
+            button
+              .closest('.zra-browser-store')
+              .querySelector('[role=switch]')
+              .getAttribute('aria-label') ===
             (en
               ? 'Allow Agent to connect to ' + browser + ' to find answers'
               : '允许Agent连接' + browser + '查找答案')
@@ -356,7 +363,8 @@ async function runChecks() {
         );
         check(
           'Successful setup adds no persistent status paragraph: ' + index,
-          browserPanel.querySelectorAll('p:not([hidden])').length === 2
+          !browserPanel.querySelector(':scope > p:not([hidden])') &&
+            browserPanel.querySelector('[role=tooltip]').hidden
         );
       }
       for (const failure of ['fail', 'old']) {
@@ -432,11 +440,23 @@ async function runChecks() {
         browserState.sessions.some((session) => session.browser === 'Edge')
     );
     const previousCloudKey = a.settings.tinyfish.has_key;
+    const previousOpenAlex = a.settings.openalex.enabled;
+    a.settings.openalex.enabled = true;
     a.settings.tinyfish.has_key = false;
     await switchBrowser(1, false);
     await a.refreshBrowsers();
+    v.renderComposer();
     check(
-      'Turning off both browsers disables browser search without a cloud key',
+      'OpenAlex alone keeps citation tracking available without browser search',
+      !a.webReady() &&
+        a.onlineReady() &&
+        globe.getAttribute('aria-label') ===
+          (en ? 'Citation tracking only' : '仅引文追踪')
+    );
+    a.settings.openalex.enabled = false;
+    v.renderComposer();
+    check(
+      'Turning off browsers and OpenAlex disables online search without a cloud key',
       !a.onlineReady() && browserSwitches.every((input) => !input.checked)
     );
     check(
@@ -487,6 +507,8 @@ async function runChecks() {
     }
     await switchBrowser(0, true);
     a.settings.tinyfish.has_key = previousCloudKey;
+    a.settings.openalex.enabled = previousOpenAlex;
+    v.renderComposer();
     browserState = await a.api('/v1/browser');
     check(
       'Both browser switches recover',
@@ -513,12 +535,19 @@ async function runChecks() {
       );
     }
     check(
-      'Skills show just a localized name and switch under Import',
+      'Skills header is localized without badges, built-in switch stays independent',
       !skillPanel.querySelector('img,.zra-note,button') &&
         skillPanel.querySelector('h3').textContent ===
           skillSwitch.getAttribute('aria-label') &&
-        skillPanel.closest('.zra-skill-import').firstElementChild
-          .textContent === (en ? 'Import skill' : '导入技能')
+        !skillPanel.querySelector('.zra-skill-badge') &&
+        skillPanel
+          .closest('.zra-skill-import')
+          .querySelector('.zra-section-header h2').textContent ===
+          (en ? 'Installed skills' : '已安装技能') &&
+        skillPanel
+          .closest('.zra-skill-import')
+          .querySelector('.zra-import-skill').textContent ===
+          (en ? '+ Import skill' : '+ 导入技能')
     );
     skillPanel.scrollIntoView({ block: 'start' });
     await sleep(100);

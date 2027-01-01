@@ -292,9 +292,9 @@ def test_four_clients_task_reads_verified_again_on_every_call(client):
 
 def test_mode_round_trip_legacy_update_and_bad_mode_do_not_relax_choice(tmp_path):
     cfg = client_settings.read(tmp_path)
-    assert all(c["permission_mode"] == "ask" for c in cfg["clients"].values())
-    cfg["clients"]["antigravity"]["permission_mode"] = "ask"
-    cfg["clients"]["codex"]["permission_mode"] = "task"
+    assert all(c["permission_mode"] == "follow" for c in cfg["clients"].values())
+    cfg["clients"]["antigravity"]["permission_mode"] = "request-review"
+    cfg["clients"]["codex"]["permission_mode"] = "auto_review"
     client_settings.save(tmp_path, cfg)
     del cfg["clients"]["antigravity"]["permission_mode"]
     client_settings.save(tmp_path, cfg)
@@ -303,9 +303,9 @@ def test_mode_round_trip_legacy_update_and_bad_mode_do_not_relax_choice(tmp_path
         with pytest.raises(ClientError):
             client_settings.save(tmp_path, cfg)
     saved = client_settings.read(tmp_path)["clients"]
-    assert saved["codex"]["permission_mode"] == "task"
-    assert saved["antigravity"]["permission_mode"] == "ask"
-    assert saved["claude"]["permission_mode"] == "ask"
+    assert saved["codex"]["permission_mode"] == "auto_review"
+    assert saved["antigravity"]["permission_mode"] == "request-review"
+    assert saved["claude"]["permission_mode"] == "follow"
 
 
 @pytest.mark.parametrize("client", list(client_settings.CLIENTS))
@@ -334,52 +334,46 @@ def test_one_setting_applies_to_new_and_resumed_turns_and_can_be_revoked(
 ):
     cfg = client_settings.read(tmp_path)
     row = cfg["clients"][client]
-    row["permission_mode"] = "auto"
+    mode = client_settings.choices(client)[1]
+    row["permission_mode"] = mode
     client_settings.save(tmp_path, cfg)
-
-    def reload():
-        return TurnPermissions(
-            client_settings.read(tmp_path)["clients"][client]["permission_mode"]
-        )
+    from zotero_research.client_native import Forward
 
     seen = []
     for _ in range(3):
-        p = reload()
-        assert read(client, p, chooser("reject", seen))
-        assert read(
-            client,
-            p,
-            chooser("reject", seen),
-            tool="library_search",
-            args={"query": "water"},
+        assert (
+            client_settings.read(tmp_path)["clients"][client]["permission_mode"] == mode
         )
-    assert not seen
-    for changes in (
-        {"server": "another"},
-        {"args": {"namespace": "other"}},
-        {"tool": "write_file"},
-    ):
-        assert not read(client, reload(), chooser("reject", seen), **changes)
+        policy = Forward()
+        assert (
+            policy.choose(
+                chooser("reject", seen),
+                {"options": [{"id": "allow"}, {"id": "reject"}]},
+                read_once="allow",
+            )
+            == "reject"
+        )
     assert len(seen) == 3
-    row["permission_mode"] = "ask"
+    row["permission_mode"] = "follow"
     client_settings.save(tmp_path, cfg)
-    assert not read(client, reload(), chooser("reject", seen))
-    assert len(seen) == 4
+    assert (
+        client_settings.read(tmp_path)["clients"][client]["permission_mode"] == "follow"
+    )
 
 
 def test_upgrade_keeps_old_values_and_full_access_requires_specific_confirmation(
-    tmp_path,
+    tmp_path, monkeypatch
 ):
+    # A standalone CLI has no desktop default. Never import the developer's profile.
+    monkeypatch.setenv("DSH_HOME", str(tmp_path / "no-desktop"))
     cfg = client_settings.read(tmp_path)
     rows = cfg["clients"]
-    rows["codex"]["permission_mode"] = "task"
-    rows["antigravity"]["permission_mode"] = "native"
+    rows["codex"]["permission_mode"] = "user"
+    rows["antigravity"]["permission_mode"] = "request-review"
     first = client_settings.save(tmp_path, cfg)
-    assert all(
-        row["permission_modes"] == ["ask", "auto", "full"]
-        for row in first["clients"].values()
-    )
-    rows["claude"]["permission_mode"] = "full"
+    for k, row in first["clients"].items():
+        assert row["permission_modes"] == list(client_settings.choices(k))
+    rows["claude"]["permission_mode"] = "bypassPermissions"
     rows["codex"]["confirm_full_access"] = True
     for invalid in (1, False, "true", None):
         rows["claude"]["confirm_full_access"] = invalid
@@ -387,22 +381,23 @@ def test_upgrade_keeps_old_values_and_full_access_requires_specific_confirmation
             client_settings.save(tmp_path, cfg)
         assert (
             client_settings.read(tmp_path)["clients"]["claude"]["permission_mode"]
-            == "ask"
+            == "follow"
         )
     rows["claude"]["confirm_full_access"] = True
     client_settings.save(tmp_path, cfg)
     saved = client_settings.read(tmp_path)
     assert all("confirm_full_access" not in r for r in saved["clients"].values())
     # Saving another client or an older XPI payload needs no repeated approval.
-    saved["clients"]["deepseek"]["permission_mode"] = "auto"
+    saved["clients"]["deepseek"]["permission_mode"] = "read-only"
     del saved["clients"]["claude"]["permission_mode"]
     client_settings.save(tmp_path, saved)
     result = client_settings.read(tmp_path)["clients"]
     assert {k: v["permission_mode"] for k, v in result.items()} == {
-        "codex": "task",
-        "antigravity": "native",
-        "claude": "full",
-        "deepseek": "auto",
+        "codex": "user",
+        "antigravity": "request-review",
+        "claude": "bypassPermissions",
+        "deepseek": "read-only",
+        "workbuddy": "follow",
     }
 
 

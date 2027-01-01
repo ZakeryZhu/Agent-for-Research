@@ -88,26 +88,28 @@ async function runChecks() {
     root.querySelector('[data-settings-tab=models]').click();
     await new Promise((resolve) => win.setTimeout(resolve, 100));
     const row = root.querySelector('[data-chat-model-id="capacity-glm"]');
-    row.querySelector('details').open = true;
+    row.closest('.zra-service-card').open = true;
+    root.querySelector('[aria-controls="' + row.id + '"]').click();
+    await wait(() => !row.hidden, 'edit capacity');
     const ctx = row.querySelector('[data-field="context_window"]'),
       out = row.querySelector('[data-field="max_output_tokens"]'),
-      save = root.querySelector('[data-action="save-model-settings"]');
+      save = row.querySelector('[data-action="save-chat-model"]');
     check(
       'Known model uses automatic placeholders with blank overrides',
       ctx.value === '' &&
         out.value === '' &&
-        ctx.placeholder.includes('1,000,000') &&
-        out.placeholder.includes('128,000')
+        ctx.placeholder === '1,000,000' &&
+        out.placeholder === '128,000'
     );
     check(
       'Official default explanation is visible',
       row.textContent.includes('自动匹配') &&
-        row.textContent.includes('容量已自动配置')
+        row.querySelector('[data-action=restore-auto-capacity]').hidden
     );
     check(
-      'Capacity labels mark manual override optional',
-      ctx.parentElement.textContent.includes('可选覆盖') &&
-        out.parentElement.textContent.includes('可选覆盖')
+      'Capacity fields have concise labels',
+      ctx.parentElement.textContent.includes('上下文窗口') &&
+        out.parentElement.textContent.includes('最大输出')
     );
     const changed = (node, value) => {
       node.value = value;
@@ -176,7 +178,7 @@ async function runChecks() {
     const restore = row.querySelector('[data-action="restore-auto-capacity"]');
     check(
       'Manual override enables restore automatic',
-      !restore.disabled && row.textContent.includes('手动覆盖')
+      !restore.disabled && !restore.hidden
     );
     await click(restore);
     check(
@@ -203,8 +205,7 @@ async function runChecks() {
 
     check(
       'Clearing overrides restores manufacturer defaults',
-      ctx.placeholder.includes('1,000,000') &&
-        out.placeholder.includes('128,000')
+      ctx.placeholder === '1,000,000' && out.placeholder === '128,000'
     );
     for (const width of [320, 700]) {
       root.style.width = width + 'px';
@@ -228,29 +229,24 @@ async function runChecks() {
       .getContext('2d')
       .drawWindow(win, b.x, b.y, canvas.width, canvas.height, 'white');
     await IOUtils.write(
-      dir + '/capacity-settings.png',
+      PathUtils.join(dir, 'capacity-settings.png'),
       Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (c) =>
         c.charCodeAt(0)
       )
     );
-    const model = row.querySelector('[data-field="model"]');
-    changed(model, 'unknown-model-variant');
     check(
-      'Changing to unknown model clears stale automatic values',
-      !ctx.placeholder.includes('1,000,000') &&
-        row.textContent.includes('待补充：上下文窗口、最大输出')
+      'Display name is separate from the saved service identity',
+      !!row.querySelector('[data-field=name]') &&
+        !row.querySelector('[data-field=model]')
     );
+    changed(row.querySelector('[data-field=name]'), 'Local GLM');
     await saveSettings();
+    const renamed = a.settings.chat_models.find((c) => c.id === 'capacity-glm');
     check(
-      'Missing fields are shown on save and unavailable restore cannot erase values',
-      root
-        .querySelector('[data-status=save]')
-        .textContent.includes('使用前请补充') && restore.disabled
-    );
-    const unknown = a.settings.chat_models.find((c) => c.id === 'capacity-glm');
-    check(
-      'Unknown ID does not receive unrelated defaults',
-      unknown.model === 'unknown-model-variant' && !unknown.capacity_defaults
+      'Renaming keeps both the real ID and the matching capacity',
+      renamed.name === 'Local GLM' &&
+        renamed.model === 'zai-org/GLM-5.3-Flash' &&
+        renamed.capacity_defaults
     );
     check(
       'Original default and auxiliary roles stay unchanged',
@@ -266,7 +262,7 @@ async function runChecks() {
     report.error = String(e) + '\n' + e.stack;
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

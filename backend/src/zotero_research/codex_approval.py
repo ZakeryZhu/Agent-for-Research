@@ -2,6 +2,7 @@
 
 from .client_actions import codex_command_action, command_preview, origin_action
 from .client_settings import BROWSER_APPS
+from .client_native import Forward
 from .client_permissions import (
     Ask,
     TurnPermissions,
@@ -123,7 +124,7 @@ def _computer_use_app(params: dict, meta: dict) -> str | None:
 
 
 def _app_approval(
-    app: str, meta: dict, request: dict, policy: TurnPermissions, ask: Ask
+    app: str, meta: dict, request: dict, policy: TurnPermissions | Forward, ask: Ask
 ) -> dict:
     scopes = meta["persist"]
     store = policy.browser_access if "always" in scopes else None
@@ -191,7 +192,9 @@ def _mcp_operation(params: dict, meta: dict, message) -> list:
     ]
 
 
-def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | None:
+def tool_approval(
+    params: dict, policy: TurnPermissions | Forward, ask: Ask
+) -> dict | None:
     """Only tagged empty forms are approvals. Leave questions and URL flows alone."""
     meta = params.get("_meta")
     schema = params.get("requestedSchema")
@@ -207,6 +210,47 @@ def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | Non
     ):
         return None
     server, tool = params.get("serverName"), meta.get("tool_name")
+    if policy.mode == "forward":
+        scopes = meta.get("persist", [])
+        if isinstance(scopes, str):
+            scopes = [scopes]
+        if not isinstance(scopes, list):
+            scopes = []
+        choices = _choices("session" in scopes)
+        website = server == "cua_repl" and tool == "access_browser_origin"
+        if "always" in scopes:
+            choices.insert(
+                -2,
+                {
+                    "id": "always",
+                    "label": "始终允许",
+                    "target": ""
+                    if website
+                    else str(meta.get("tool_params_display") or tool or server),
+                },
+            )
+        choice = ask(
+            {
+                "title": "网站访问"
+                if website
+                else f"{server} / {tool}"
+                if tool
+                else "Codex",
+                "action": summary(params.get("message", "")),
+                "detail": summary(
+                    meta.get("tool_params") or meta.get("tool_params_display") or {}
+                ),
+                "options": choices,
+                "access_request": True,
+            }
+        )["option"]
+        if choice in ("session", "always") and choice in scopes:
+            return {"action": "accept", "_meta": {"persist": choice}}
+        return {
+            "action": {"allow": "accept", "reject": "decline", "cancel": "cancel"}[
+                choice
+            ]
+        }
     browser = meta["codex_approval_kind"] == "browser_auth"
     arguments = meta.get("tool_params")
     origin = (
@@ -280,7 +324,9 @@ def tool_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | Non
     }
 
 
-def question_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict | None:
+def question_approval(
+    params: dict, policy: TurnPermissions | Forward, ask: Ask
+) -> dict | None:
     """Older Codex clients send fixed MCP decisions as a single input question."""
     questions = params.get("questions") or []
     if (
@@ -341,7 +387,7 @@ def question_approval(params: dict, policy: TurnPermissions, ask: Ask) -> dict |
 
 
 def action_approval(
-    method: str, params: dict, detail: dict, policy: TurnPermissions, ask: Ask
+    method: str, params: dict, detail: dict, policy: TurnPermissions | Forward, ask: Ask
 ) -> dict:
     extra = method == "item/permissions/requestApproval"
     legacy = method in {"execCommandApproval", "applyPatchApproval"}
@@ -377,6 +423,8 @@ def action_approval(
         and policy.mode != "task"
         and available.count("acceptForSession") == 1
     )
+    if policy.mode == "forward":
+        session = available.count("acceptForSession") == 1
     decisions, options = {}, []
     for i, decision in enumerate(available):
         if isinstance(decision, str) and decision in LABELS:
@@ -389,8 +437,7 @@ def action_approval(
                 continue
         elif (
             isinstance(decision, dict)
-            and policy.mode == "native"
-            and group
+            and (policy.mode == "forward" or (policy.mode == "native" and group))
             and list(decision)
             in (["acceptWithExecpolicyAmendment"], ["applyNetworkPolicyAmendment"])
         ):

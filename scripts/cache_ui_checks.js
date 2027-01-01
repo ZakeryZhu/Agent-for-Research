@@ -91,21 +91,42 @@ async function runChecks() {
     );
     const ds = a.settings.chat_models.find((c) => c.connection === 'ds').id;
     check(
-      'Unconfirmed provider keeps only default',
-      JSON.stringify(values(ds)) === '["default"]'
+      'No single-choice cache menu for unsupported providers',
+      !field(ds, 'cache_retention') && !row(ds).querySelector('.zra-cache-edit')
+    );
+    const openSol = async () => {
+      row('sol').closest('.zra-service-card').open = true;
+      root.querySelector('[aria-controls="' + row('sol').id + '"]').click();
+      await wait(() => !row('sol').hidden, 'expand Sol');
+    };
+    await openSol();
+    check(
+      'Default remains the provider default',
+      field('sol', 'cache_retention').value === 'default'
+    );
+    const retention = field('sol', 'cache_retention');
+    const english = a.uiLocale() === 'en-US';
+    const extended = field('older', 'cache_retention').title;
+    check(
+      'Localized retention tooltip keeps both write rates',
+      retention.title.includes('1.25') &&
+        retention.title.includes('2.5') &&
+        (english
+          ? !/[一-鿿]/.test(retention.title) &&
+            retention.title.includes('30 minutes') &&
+            retention.title.includes('12 hours')
+          : retention.title.includes('30 分钟') &&
+            retention.title.includes('12 小时'))
     );
     check(
-      'Default unchanged and write pricing visible',
-      field('sol', 'cache_retention').value === 'default' &&
-        row('sol').textContent.includes('2.5') &&
-        row('sol').textContent.includes('读取价不变')
+      'Localized 24h tooltip names the maximum',
+      english
+        ? !/[一-鿿]/.test(extended) && extended.includes('24 hours')
+        : extended.includes('最长可保留 24 小时')
     );
-    row('sol').querySelector('.zra-model-edit').open = true;
-    row('sol').querySelector('.zra-cache-edit').open = true;
-    const retention = field('sol', 'cache_retention');
     retention.value = '12h';
     retention.dispatchEvent(new win.Event('change', { bubbles: true }));
-    const save = root.querySelector('[data-action="save-model-settings"]');
+    const save = row('sol').querySelector('[data-action="save-chat-model"]');
     save.click();
     await wait(
       () =>
@@ -123,8 +144,7 @@ async function runChecks() {
       'Reopening settings retains 12h',
       field('sol', 'cache_retention').value === '12h'
     );
-    row('sol').querySelector('.zra-model-edit').open = true;
-    row('sol').querySelector('.zra-cache-edit').open = true;
+    await openSol();
     row('sol').scrollIntoView();
     await sleep(100);
     const b = root.getBoundingClientRect(),
@@ -145,7 +165,7 @@ async function runChecks() {
         'white'
       );
     await IOUtils.write(
-      dir + '/cache-settings.png',
+      PathUtils.join(dir, 'cache-settings.png'),
       Uint8Array.from(atob(canvas.toDataURL('image/png').split(',')[1]), (x) =>
         x.charCodeAt(0)
       )
@@ -181,14 +201,19 @@ async function runChecks() {
     await wait(() => !a.active, 'complete two');
     win.document.documentElement.append(root);
     await a.renderSettings(win, root);
-    field('sol', 'model').value = 'different-model';
-    field('sol', 'model').dispatchEvent(
-      new win.Event('input', { bubbles: true })
+    const base = row('sol')
+      .closest('.zra-service-card')
+      .querySelector('[data-field=base_url]');
+    base.value = 'https://test.invalid/v1';
+    base.dispatchEvent(new win.Event('input', { bubbles: true }));
+    check(
+      'Changing the provider hides stale cache options',
+      !field('sol', 'cache_retention')
     );
     check(
-      'Changed identity clears stale UI policy',
-      field('sol', 'cache_retention').value === 'default' &&
-        JSON.stringify(values('sol')) === '["default"]'
+      'Unknown capacities have no placeholder text',
+      field('sol', 'context_window').placeholder === '' &&
+        field('sol', 'max_output_tokens').placeholder === ''
     );
     check(
       'No provider request or auto test on settings edits',
@@ -201,7 +226,7 @@ async function runChecks() {
     report.error = String(e) + '\n' + e.stack;
   }
   await IOUtils.writeUTF8(
-    dir + '/report.json',
+    PathUtils.join(dir, 'report.json'),
     JSON.stringify(report, null, 2)
   );
   win.setTimeout(

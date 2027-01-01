@@ -9,6 +9,7 @@ from test_research_tools import literature as literature
 from zotero_research import client_settings, client_workspace
 from zotero_research.client_interaction import codex_request
 from zotero_research.client_permissions import TurnPermissions
+from zotero_research.client_native import Forward
 from zotero_research.client_process import ClientError
 
 
@@ -74,60 +75,64 @@ def choose(option):
 @pytest.mark.parametrize("browser", list(client_settings.BROWSER_APPS))
 @pytest.mark.parametrize("server", ["node_repl", "cua_repl"])
 @pytest.mark.parametrize("environment", [None, "local"])
-def test_explicit_browser_grant_survives_reopen_and_is_individually_revocable(
+def test_legacy_app_grants_never_authorize_a_native_browser_request(
     tmp_path, mode, browser, server, environment
 ):
-    def update(**payload):
-        return client_settings.save(tmp_path, {"clients": {"codex": payload}})[
-            "clients"
-        ]["codex"]
+    import json
 
-    row = update(permission_mode=mode, confirm_full_access=True)
-    policy = permissions(tmp_path)
+    # Simulate each legacy configuration with its old executable-specific grant.
+    file = tmp_path / "clients.json"
+    file.write_text(
+        json.dumps(
+            {
+                "clients": {
+                    "codex": {
+                        "permission_mode": mode,
+                        "browser_grants": {browser: sys.executable},
+                    }
+                }
+            }
+        )
+    )
+    row = client_settings.public(tmp_path)["clients"]["codex"]
+    assert row["permission_mode"] == ("user" if mode == "ask" else "follow")
+    assert "allowed_browsers" not in row and "browser_grants" not in row
+    assert "remember_browser" not in row["permission_modes"]
+    policy = Forward()
     req = challenge(browser, server=server, environment=environment)
     assert invoke(policy, choose("allow"), req) == {"action": "accept"}
-    assert invoke(policy, choose("session"), req) == {
-        "action": "accept",
-        "_meta": {"persist": "session"},
-    }
-    assert invoke(policy, choose("remember_browser"), req) == {"action": "accept"}
-    assert update(model="other-model")["allowed_browsers"] == {
-        browser: client_settings.BROWSER_APPS[browser]
-    }
-    for i in range(2, 14):
-        assert invoke(
-            permissions(tmp_path),
-            unexpected,
-            challenge(browser, i, server, environment),
-        ) == {"action": "accept"}
-    other = "msedge.exe" if browser != "msedge.exe" else "chrome.exe"
-    assert invoke(policy, choose("remember_browser"), challenge(other)) == {
-        "action": "accept"
-    }
-    assert invoke(
-        permissions(tmp_path, path="another-binary"), choose("reject"), req
-    ) == {"action": "decline"}
-    for kind in ("claude", "antigravity", "deepseek"):
-        assert not permissions(tmp_path, kind).browser_access(browser, False)
-    saved = update(
-        revoke_browser=browser, expected_permission_revision=row["permission_revision"]
-    )
-    assert list(saved["allowed_browsers"]) == [other]
-    with pytest.raises(ClientError, match="已更改"):
-        invoke(policy, unexpected, req)
+    for scope in ("session", "always"):
+        assert invoke(policy, choose(scope), req) == {
+            "action": "accept",
+            "_meta": {"persist": scope},
+        }
+        # Only Codex can remember the decision. If it asks again we must relay it.
+        assert invoke(policy, choose("reject"), req) == {"action": "decline"}
+    saved = client_settings.save(
+        tmp_path,
+        {
+            "clients": {
+                "codex": {
+                    "revoke_browser": browser,
+                    "expected_permission_revision": row["permission_revision"],
+                }
+            }
+        },
+    )["clients"]["codex"]
+    assert saved["permission_revision"] == row["permission_revision"] + 1
+    assert not json.loads(file.read_text())["clients"]["codex"].get("browser_grants")
     with pytest.raises(ClientError, match="其他窗口"):
-        update(
-            revoke_browser=other,
-            expected_permission_revision=row["permission_revision"],
+        client_settings.save(
+            tmp_path,
+            {
+                "clients": {
+                    "codex": {
+                        "permission_mode": "follow",
+                        "expected_permission_revision": row["permission_revision"],
+                    }
+                }
+            },
         )
-    update(
-        browser_grants={browser: sys.executable}, allowed_browsers={browser: "Injected"}
-    )
-    assert invoke(permissions(tmp_path), choose("reject"), req) == {"action": "decline"}
-    assert invoke(permissions(tmp_path), unexpected, challenge(other)) == {
-        "action": "accept"
-    }
-    assert not update(enabled=False)["allowed_browsers"]
 
 
 @pytest.mark.parametrize(
@@ -210,7 +215,7 @@ def test_grant_is_shared_by_local_browser_transports_only(tmp_path):
             ) == {"action": "decline"}
 
 
-def test_approval_broker_multiple_calls_conversations_and_revoke(
+def test_approval_broker_forwards_native_persistence_across_conversations(
     client_runtime, monkeypatch
 ):
     rt, _ = client_runtime
@@ -227,36 +232,29 @@ def test_approval_broker_multiple_calls_conversations_and_revoke(
     monkeypatch.setitem(client_workspace.RUNNERS, "codex", runner)
     broker = rt.chat.client_requests
     cid = rt.store.create_conversation()
-    first = ask(rt, cid)
-    ui = wait_request(broker, first)
-    assert {o["id"] for o in ui["options"]} == {
-        "allow",
-        "session",
-        "remember_browser",
-        "reject",
-        "cancel",
-    }
-    assert ui["action"] == "Google Chrome"
-    broker.answer(first, ui["id"], {"option": "remember_browser"})
-    assert finish(rt, first)["status"] == "completed"
     for conversation in (cid, rt.store.create_conversation()):
-        assert finish(rt, ask(rt, conversation))["status"] == "completed"
-    assert replies == [{"action": "accept"}] * 18
-    saved = client_settings.public(rt.directory)["clients"]["codex"]
-    assert saved["allowed_browsers"] == {"chrome.exe": "Google Chrome"}
-    client_settings.save(
-        rt.directory,
-        {
-            "clients": {
-                "codex": {
-                    "revoke_browser": "chrome.exe",
-                    "expected_permission_revision": saved["permission_revision"],
-                }
+        tid = ask(rt, conversation)
+        for option in ("always", "session", "reject"):
+            ui = wait_request(broker, tid)
+            assert {o["id"] for o in ui["options"]} == {
+                "allow",
+                "session",
+                "always",
+                "reject",
+                "cancel",
             }
-        },
+            assert "Chrome" in ui["action"]
+            broker.answer(tid, ui["id"], {"option": option})
+        assert finish(rt, tid)["status"] == "completed"
+    assert (
+        replies
+        == [
+            {"action": "accept", "_meta": {"persist": "always"}},
+            {"action": "accept", "_meta": {"persist": "session"}},
+            {"action": "decline"},
+        ]
+        * 2
     )
-    last = ask(rt, cid)
-    again = wait_request(broker, last)
-    broker.answer(last, again["id"], {"option": "reject"})
-    assert finish(rt, last)["status"] == "completed"
-    assert replies[-1] == {"action": "decline"}
+    assert not client_settings.read(rt.directory)["clients"]["codex"].get(
+        "browser_grants"
+    )

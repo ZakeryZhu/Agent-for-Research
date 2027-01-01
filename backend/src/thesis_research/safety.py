@@ -5,7 +5,7 @@ import json
 import time
 from collections.abc import Callable
 from typing import Any
-from openai import APITimeoutError, RateLimitError
+from openai import APITimeoutError, InternalServerError, RateLimitError
 from .config import TASK_TIME_LIMIT_SECONDS
 from .streaming import (
     IncompleteToolStream,
@@ -22,6 +22,8 @@ from .tool_arguments import ToolArgumentGuard, ToolArgumentRunaway
 from .model_retries import (
     CONNECTION_ERRORS,
     CONNECTION_RETRY_DELAYS,
+    SERVER_RETRY_DELAYS,
+    server_diagnostics,
     HTTP_TRANSPORT_ERRORS,
     connection_diagnostics,
     RATE_LIMIT_RETRY_DELAYS,
@@ -39,6 +41,9 @@ RETRIEVAL_TOOLS = {
     "read_online_paper",
     "search_online_papers",
     "open_online_source",
+    "trace_citations",
+    "read_citation_context",
+    "assess_citation",
 }
 
 
@@ -48,6 +53,36 @@ class SafetyStop(RuntimeError):
 
 class FinalizeRequired(SafetyStop):
     pass
+
+
+class SilentStream(TimeoutError):
+    """The transport provided no new model data. Safe to retry before output only."""
+
+
+class ModelWait:
+    def __init__(self, started, notify):
+        self.started = self.last_chunk = started
+        self.next_notice = started + 15
+        self.notify = notify
+        self.action = False
+
+    def received(self, action):
+        self.last_chunk = time.monotonic()
+        self.action |= action
+
+    def check(self, published, final):
+        now = time.monotonic()
+        if now - self.last_chunk >= 30:
+            raise SilentStream("no_model_data")
+        if published or self.action:
+            return
+        if now - self.started >= 90:
+            if final:
+                raise TimeoutError("final_answer_unavailable")
+            raise FinalizeRequired("model_wait")
+        if now >= self.next_notice:
+            self.next_notice = now + 15
+            self.notify(int(now - self.started))
 
 
 def _prompt_cache_usage(usage, response_metadata=None):
@@ -85,6 +120,7 @@ class TaskSafety:
         self.answer_draft = ""
         self.context_preflight: Callable[..., Any] | None = None
         self.repairing_citations = False
+        self.watch_online = False
         with store.connect() as c:
             c.execute(
                 "CREATE TABLE IF NOT EXISTS task_safety(task_id TEXT PRIMARY KEY, state_json TEXT NOT NULL)"
@@ -532,12 +568,18 @@ class TaskSafety:
                         "max_retries": len(RATE_LIMIT_RETRY_DELAYS),
                     },
                 )
-            except CONNECTION_ERRORS as exc:
-                if (
-                    gate.published
-                    or continuation
-                    or attempt == len(CONNECTION_RETRY_DELAYS)
-                ):
+            except (*CONNECTION_ERRORS, InternalServerError) as exc:
+                server = server_diagnostics(exc)
+                delays = SERVER_RETRY_DELAYS if server else CONNECTION_RETRY_DELAYS
+                max_retries = len(delays)
+                retry_after = retry_after_seconds(exc) if server else None
+                # Never override a long provider cooldown with a shorter delay.
+                if server and (not server["retryable"] or (retry_after or 0) > 30):
+                    max_retries = 0
+                if getattr(self, "watch_online", False) and kind in {"main", "final"}:
+                    if isinstance(exc, (TimeoutError, APITimeoutError)):
+                        max_retries = 0 if kind == "final" else 1
+                if gate.published or continuation or attempt >= max_retries:
                     reason = (
                         "public_answer_started"
                         if gate.published or continuation
@@ -551,6 +593,7 @@ class TaskSafety:
                             "kind": kind,
                             "retries": attempt,
                             "reason": reason,
+                            **server,
                             **connection_diagnostics(exc),
                         },
                     )
@@ -558,7 +601,7 @@ class TaskSafety:
                         raise ConnectionError("model_transport_failed") from exc
                     raise
                 self._check_retry_budget(kind)
-                delay = CONNECTION_RETRY_DELAYS[attempt]
+                delay = max(delays[attempt], retry_after or 0)
                 self.store.record_event(
                     self.task_id,
                     "模型",
@@ -566,8 +609,9 @@ class TaskSafety:
                     {
                         "kind": kind,
                         "attempt": attempt + 1,
-                        "max_retries": len(CONNECTION_RETRY_DELAYS),
+                        "max_retries": max_retries,
                         "delay_seconds": delay,
+                        **server,
                         **connection_diagnostics(exc),
                     },
                 )
@@ -582,7 +626,7 @@ class TaskSafety:
                     {
                         "kind": kind,
                         "attempt": attempt + 1,
-                        "max_retries": len(CONNECTION_RETRY_DELAYS),
+                        "max_retries": max_retries,
                     },
                 )
             else:
@@ -666,10 +710,14 @@ class TaskSafety:
         )
         from .cancellable_io import request_check
 
+        wait = None
+
         def check_wait():
             check_cancelled(self.task_id)
             if time.time() >= deadline:
                 self.stop("time_limit")
+            if wait is not None and gate is not None:
+                wait.check(gate.published, kind == "final")
 
         interrupt_token = request_check.set(check_wait)
         try:
@@ -714,6 +762,13 @@ class TaskSafety:
                     self.task_id, "模型", "主模型请求开始", {"kind": kind}
                 )
                 gate = gate if gate is not None else PublicAnswer()
+                if getattr(self, "watch_online", False) and not continuation:
+                    wait = ModelWait(
+                        time.monotonic(),
+                        lambda seconds: self.store.record_event(
+                            self.task_id, "模型", "等待模型响应", {"seconds": seconds}
+                        ),
+                    )
                 segment = ContinuationText() if continuation else None
                 answer = None
                 argument_guard = ToolArgumentGuard()
@@ -751,6 +806,8 @@ class TaskSafety:
                         raise ValueError("mixed_public_answer_and_tools")
                     argument_guard.add_chunk(chunk)
                     chunk_text = text_blocks(chunk.content)
+                    if wait is not None:
+                        wait.received(is_tool or bool(chunk_text.strip()))
                     delta = gate.add(
                         segment.add(chunk_text) if segment else chunk_text,
                         tools=is_tool,
@@ -857,6 +914,8 @@ class TaskSafety:
                     "模型工具参数异常，本次调用未执行",
                     diagnostics,
                 )
+            if isinstance(exc, InternalServerError):
+                diagnostics = {**diagnostics, **server_diagnostics(exc)}
             if isinstance(exc, CONNECTION_ERRORS):
                 diagnostics = {**diagnostics, **connection_diagnostics(exc)}
             if isinstance(exc, RateLimitError):
