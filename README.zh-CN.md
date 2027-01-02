@@ -15,8 +15,10 @@
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/latest"><img src="https://img.shields.io/github/v/release/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Release&amp;color=1f6feb" width="88" height="17" alt="最新发行版" /></a>
   <a href="https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil" title="从 Chrome 应用商店安装浏览器扩展"><img src="https://img.shields.io/badge/Chrome-Install-1967d2?style=flat-square" width="81" height="17" alt="从 Chrome 应用商店安装浏览器扩展" /></a>
   <a href="https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg" title="从 Microsoft Edge 加载项商店安装浏览器扩展"><img src="https://img.shields.io/badge/Edge-Install-087c8b?style=flat-square" width="67" height="17" alt="从 Microsoft Edge 加载项商店安装浏览器扩展" /></a>
+  <br />
   <a href="https://zotero-chinese.com/plugins/ZakeryZhu/Agent-for-Research" title="Zotero 中文社区 · 已收录"><img src="https://zotero-chinese.com/badges/listed.svg" width="117" height="17" alt="Zotero 中文社区 · 已收录" /></a>
   <a href="https://github.com/0xsline/awesome-deepseek-harness/blob/main/README.zh-CN.md#ide--clients" title="已收录于 Awesome DeepSeek Harness"><img src="https://awesome.re/mentioned-badge-flat.svg" width="94" height="17" alt="已收录于 Awesome DeepSeek Harness" /></a>
+  <a href="https://mcpservers.org/zh-CN/servers/github-com-zakeryzhu-agent-for-research-blob-main-docs-mcpandcli-md" title="已收录于 MCPServers.org"><img src="https://mcpservers.org/badge.svg" width="139" height="17" alt="已收录于 MCPServers.org" /></a>
   <br />
   <a href="#快速安装"><img src="https://img.shields.io/badge/Zotero-8%20%7C%209%20%7C%2010%20%7C%2011-cc2936?style=flat-square" width="117" height="17" alt="Zotero 8 | 9 | 10 | 11" /></a>
   <a href="#快速安装"><img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-4b5563?style=flat-square" width="116" height="17" alt="macOS (Apple Silicon) | Windows x64" /></a>
