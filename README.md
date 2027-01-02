@@ -15,8 +15,10 @@
   <a href="https://github.com/ZakeryZhu/Agent-for-Research/releases/latest"><img src="https://img.shields.io/github/v/release/ZakeryZhu/Agent-for-Research?style=flat-square&amp;label=Release&amp;color=1f6feb" width="88" height="17" alt="Latest release" /></a>
   <a href="https://chromewebstore.google.com/detail/kicpmaiahhhhnebkneanhnfhfagnbgil" title="Install the extension from the Chrome Web Store"><img src="https://img.shields.io/badge/Chrome-Install-1967d2?style=flat-square" width="81" height="17" alt="Install the extension from the Chrome Web Store" /></a>
   <a href="https://microsoftedge.microsoft.com/addons/detail/ljjlhhokbinopdkjeioeodejpmhibdbg" title="Install the extension from Microsoft Edge Add-ons"><img src="https://img.shields.io/badge/Edge-Install-087c8b?style=flat-square" width="67" height="17" alt="Install the extension from Microsoft Edge Add-ons" /></a>
+  <br />
   <a href="https://zotero-chinese.com/plugins/ZakeryZhu/Agent-for-Research" title="Listed in Zotero Chinese"><img src="https://zotero-chinese.com/badges/listed.svg" width="117" height="17" alt="Listed in Zotero Chinese" /></a>
   <a href="https://github.com/0xsline/awesome-deepseek-harness#ide--clients" title="Mentioned in Awesome DeepSeek Harness"><img src="https://awesome.re/mentioned-badge-flat.svg" width="94" height="17" alt="Mentioned in Awesome DeepSeek Harness" /></a>
+  <a href="https://mcpservers.org/servers/github-com-zakeryzhu-agent-for-research-blob-main-docs-mcpandcli-md" title="Listed on mcpservers.org"><img src="https://mcpservers.org/badge.svg" width="139" height="17" alt="Listed on mcpservers.org" /></a>
   <br />
   <a href="#quick-install"><img src="https://img.shields.io/badge/Zotero-8%20%7C%209%20%7C%2010%20%7C%2011-cc2936?style=flat-square" width="117" height="17" alt="Zotero 8 | 9 | 10 | 11" /></a>
   <a href="#quick-install"><img src="https://img.shields.io/badge/OS-macOS%20%7C%20Windows-4b5563?style=flat-square" width="116" height="17" alt="macOS (Apple Silicon) | Windows x64" /></a>
